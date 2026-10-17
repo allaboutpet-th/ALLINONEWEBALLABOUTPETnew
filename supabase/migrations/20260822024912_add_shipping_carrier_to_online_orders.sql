@@ -1,0 +1,1 @@
+ALTER TABLE online_orders ADD COLUMN IF NOT EXISTS shipping_carrier text;
