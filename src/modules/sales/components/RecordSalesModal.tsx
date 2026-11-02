@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { Modal, Button } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { CustomerPhoneInput, ensureCustomer } from '@/components/customers/CustomerPhoneInput';
+import { CustomerPhoneInput } from '@/components/customers/CustomerPhoneInput';
+import { saveSalesRecord } from '../saveSalesRecord';
 import type { SalesRecord } from '@/lib/types';
 import { bangkokToday } from '@/lib/timezone';
 
@@ -52,45 +53,24 @@ export function RecordSalesModal({ editRecord, onClose, onSaved }: RecordSalesMo
   const submit = async () => {
     if (!branchId || !date) return;
     setSaving(true);
-    const payload = {
-      branch_id: branchId,
-      date,
-      total_amount: total,
-      bill_count: bills,
-      amount_storefront: parseFloat(storefront) || 0,
-      amount_line_branch: parseFloat(lineBranch) || 0,
-      amount_line_oa: parseFloat(lineOa) || 0,
-      target_amount: targetNum,
-      note: note || null,
-      created_by: user?.id,
-      updated_by: user?.id,
-    };
-
-    if (customerPhone) {
-      await ensureCustomer(customerPhone, undefined, branchId);
-      payload.customer_phone = customerPhone;
+    try {
+      await saveSalesRecord({
+        branch_id: branchId,
+        date,
+        total_amount: total,
+        bill_count: bills,
+        amount_storefront: parseFloat(storefront) || 0,
+        amount_line_branch: parseFloat(lineBranch) || 0,
+        amount_line_oa: parseFloat(lineOa) || 0,
+        target_amount: targetNum,
+        note: note || null,
+        created_by: user?.id,
+        updated_by: user?.id,
+        customer_phone: customerPhone || undefined,
+      }, editRecord);
+    } finally {
+      setSaving(false);
     }
-
-    if (editRecord) {
-      const { error } = await supabase.from('sales_records').update(payload).eq('id', editRecord.id);
-      if (!error) {
-        await supabase.rpc('log_audit', {
-          p_table_name: 'sales_records', p_record_id: editRecord.id, p_action: 'update',
-          p_old_value: JSON.stringify(editRecord), p_new_value: JSON.stringify(payload),
-        });
-      }
-    } else {
-      const { error } = await supabase.from('sales_records').insert(payload);
-      if (error && error.code === '23505') {
-        // Duplicate — update existing for that branch+date
-        const { data: existing } = await supabase.from('sales_records')
-          .select('id').eq('branch_id', branchId).eq('date', date).maybeSingle();
-        if (existing) {
-          await supabase.from('sales_records').update({ ...payload, created_by: undefined }).eq('id', (existing as { id: string }).id);
-        }
-      }
-    }
-    setSaving(false);
     onSaved();
   };
 
