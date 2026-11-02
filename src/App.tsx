@@ -1,10 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { ThemeProvider } from '@/lib/theme';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { PendingApprovalScreen } from '@/components/auth/PendingApprovalScreen';
-import { AppShell } from '@/components/shell/AppShell';
+import { Layout, NavContext } from '@/components/mobile/Layout';
+import { Spinner } from '@/components/mobile/ui';
+import { HomePage } from '@/modules/mobile/HomePage';
+import { CheckInPage } from '@/modules/mobile/CheckInPage';
+import { ScanPage } from '@/modules/mobile/ScanPage';
+import { SalesRecordPage, SalesHistoryPage, SalesStatsPage } from '@/modules/mobile/SalesRecordPage';
+import { MePage } from '@/modules/mobile/MePage';
 import { Dashboard } from '@/modules/dashboard/Dashboard';
 import { MyDay } from '@/modules/myday/MyDay';
 import { Attendance } from '@/modules/attendance/Attendance';
@@ -25,84 +31,74 @@ import { SystemSettings } from '@/modules/systemsettings/SystemSettings';
 import { MyProfile } from '@/modules/profile/MyProfile';
 import type { ModuleKey } from '@/lib/types';
 
+const SUB_TITLES: Record<string, string> = {
+  'sales-history': 'ประวัติการบันทึก',
+  'sales-stats': 'ยอดขายทั้งหมด',
+  my_profile: 'โปรไฟล์ของฉัน',
+};
+
 function AppContent() {
-  const { session, profile, loading } = useAuth();
-  const [activeModule, setActiveModule] = useState<ModuleKey | 'my_profile' | null>(null);
+  const { session, profile, loading, modules } = useAuth();
+  const [page, setPage] = useState<string>(() => (history.state?.page as string) || 'home');
 
+  // Phone back button / swipe-back walks the in-app stack.
   useEffect(() => {
-    if (session && profile?.status === 'active' && !activeModule) {
-      setActiveModule('attendance');
-    }
-  }, [session, profile, activeModule]);
+    const onPop = (e: PopStateEvent) => setPage((e.state?.page as string) || 'home');
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-surface-soft">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-900 border-t-transparent" />
-      </div>
-    );
-  }
+  if (loading) return <Spinner className="min-h-[100dvh]" />;
+  if (!session) return <AuthScreen />;
+  if (profile && profile.status === 'pending') return <PendingApprovalScreen />;
 
-  if (!session) {
-    return <AuthScreen />;
-  }
+  const go = (p: string) => {
+    if (p === page) return;
+    history.pushState({ page: p }, '');
+    setPage(p);
+    window.scrollTo(0, 0);
+  };
+  const back = () => (history.state?.page ? history.back() : setPage('home'));
 
-  if (profile && profile.status === 'pending') {
-    return <PendingApprovalScreen />;
-  }
-
-  const handleNavigate = (key: ModuleKey | 'my_profile') => {
-    setActiveModule(key);
+  const pages: Record<string, ReactNode> = {
+    home: <HomePage />,
+    checkin: <CheckInPage />,
+    scan: <ScanPage />,
+    sales: <SalesRecordPage />,
+    me: <MePage />,
+    'sales-history': <SalesHistoryPage />,
+    'sales-stats': <SalesStatsPage />,
+    my_profile: <MyProfile />,
+    dashboard: <Dashboard onNavigateModule={(k) => go(k)} />,
+    my_day: <MyDay />,
+    attendance: <Attendance />,
+    salary: <Salary />,
+    sales_module: <Sales />,
+    stock: <Stock />,
+    purchasing: <Purchasing />,
+    online: <Online />,
+    marketing: <Marketing />,
+    customer_service: <CustomerService />,
+    order_center: <OrderCenter />,
+    store_evaluation: <StoreEvaluation />,
+    user_management: <UserManagement />,
+    branch_management: <BranchManagement />,
+    data_tables: <DataTables />,
+    calculator: <CalculatorModule />,
+    system_settings: <SystemSettings onNavigate={(k) => go(k as string)} />,
   };
 
-  const renderModule = () => {
-    switch (activeModule) {
-      case 'dashboard':
-        return <Dashboard onNavigateModule={(k) => handleNavigate(k as ModuleKey)} />;
-      case 'my_day':
-        return <MyDay />;
-      case 'attendance':
-        return <Attendance />;
-      case 'salary':
-        return <Salary />;
-      case 'sales':
-        return <Sales />;
-      case 'stock':
-        return <Stock />;
-      case 'purchasing':
-        return <Purchasing />;
-      case 'online':
-        return <Online />;
-      case 'marketing':
-        return <Marketing />;
-      case 'customer_service':
-        return <CustomerService />;
-      case 'order_center':
-        return <OrderCenter />;
-      case 'store_evaluation':
-        return <StoreEvaluation />;
-      case 'user_management':
-        return <UserManagement />;
-      case 'branch_management':
-        return <BranchManagement />;
-      case 'data_tables':
-        return <DataTables />;
-      case 'calculator':
-        return <CalculatorModule />;
-      case 'system_settings':
-        return <SystemSettings onNavigate={handleNavigate} />;
-      case 'my_profile':
-        return <MyProfile />;
-      default:
-        return null;
-    }
-  };
+  const current = pages[page] ? page : 'home';
+  const moduleKey = (current === 'sales_module' ? 'sales' : current) as ModuleKey;
+  const title = SUB_TITLES[current] ?? modules.find((m) => m.key === moduleKey)?.name ?? '';
 
   return (
     <ErrorBoundary>
-      <AppShell activeModule={activeModule} onNavigate={handleNavigate}>
-        {renderModule()}
-      </AppShell>
+      <NavContext.Provider value={{ go, back }}>
+        <Layout current={current} title={title} onNavigate={go} onBack={back}>
+          {pages[current]}
+        </Layout>
+      </NavContext.Provider>
     </ErrorBoundary>
   );
 }

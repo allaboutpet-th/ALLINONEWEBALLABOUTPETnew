@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Clock, MapPin, LogIn, LogOut, AlertTriangle, CheckCircle, Timer } from 'lucide-react';
+import { MapPin, MapPinOff, Fingerprint, LogOut, AlertTriangle, CheckCircle } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { toBangkokDate, formatDuration } from '@/lib/timezone';
-import { Button, Card, CardBody, Badge, StatCard, Modal } from '@/components/ui';
+import { Button, Card, CardBody, Badge, Modal } from '@/components/ui';
 import type { Shift, AttendanceRecord, OTRequest } from '@/lib/types';
 
 const LATE_THRESHOLD_MINUTES = 5;
@@ -22,7 +22,7 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
   const [selectedShiftId, setSelectedShiftId] = useState<string | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
   const [gpsLat, setGpsLat] = useState<number | null>(null);
-  const [gpsLng, setGpsLng] = useState<number | null>(null);
+  const [, setGpsLng] = useState<number | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [now, setNow] = useState(new Date());
   const [actionLoading, setActionLoading] = useState(false);
@@ -111,12 +111,16 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
         resolve(pos.coords);
       },
       (err) => {
-        setGpsError(`กรุณากดยอมรับการเข้าถึง GPS เพื่อเช็คอิน: ${err.message}`);
+        setGpsError(err.code === err.PERMISSION_DENIED ? 'ไม่ได้อนุญาตตำแหน่ง' : 'หาตำแหน่งไม่ได้');
         reject(err);
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     ));
   }, []);
+
+  useEffect(() => {
+    getGPS().catch(() => {});
+  }, [getGPS]);
 
   const selectedShift = shifts.find((s) => s.id === selectedShiftId) ?? null;
 
@@ -259,6 +263,11 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
     }
   }, []);
 
+  const [clockHM, clockS] = (() => {
+    const t = now.toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour12: false });
+    return [t.slice(0, 5), t.slice(6, 8)];
+  })();
+
   const handleCheckIn = async () => {
     if (!user) return;
 
@@ -283,13 +292,8 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
 
   const doCheckIn = async () => {
     setActionLoading(true);
-    let coordinates: GeolocationCoordinates;
-    try {
-      coordinates = await getGPS();
-    } catch {
-      setActionLoading(false);
-      return;
-    }
+    // GPS is best-effort: staff who deny location can still check in (coords stay null).
+    const coordinates = await getGPS().catch(() => null);
 
     const checkInTime = new Date();
     const shiftToUse = shifts.find((s) => s.id === (selectedShiftId ?? currentShift?.id)) ?? null;
@@ -302,8 +306,8 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
         shift_id: selectedShiftId ?? currentShift?.id ?? null,
         branch_id: selectedBranchId,
         check_in_at: checkInTime.toISOString(),
-        gps_lat_in: coordinates.latitude,
-        gps_lng_in: coordinates.longitude,
+        gps_lat_in: coordinates?.latitude ?? null,
+        gps_lng_in: coordinates?.longitude ?? null,
         is_late: lateMin > 0,
         late_minutes: lateMin,
         status: 'present',
@@ -445,148 +449,120 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
 
   return (
     <div className="space-y-5">
-      {/* Main Clock and Control Section */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-gray-50 via-white to-gray-50 border-2 border-gray-300 shadow-xl">
-        {/* Background animated decoration */}
-        <div className="absolute inset-0 opacity-15">
-          <div className="absolute top-0 right-0 h-96 w-96 rounded-full bg-gradient-to-br from-cyan-400 to-blue-400 blur-3xl" />
-          <div className="absolute bottom-0 left-0 h-80 w-80 rounded-full bg-gradient-to-tr from-blue-300 to-cyan-300 blur-3xl" />
+      {/* Hero: clock + big check-in button */}
+      <div className="relative overflow-hidden rounded-[32px] px-4 pb-8 pt-6 text-white shadow-[0_14px_36px_rgba(242,78,10,.28)]" style={{ background: 'var(--brand-grad)' }}>
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -left-10 bottom-24 h-40 w-40 rounded-full bg-white/[.07]" />
+
+        <div className="relative text-center">
+          <p className="num text-[clamp(48px,15vw,76px)] font-extrabold leading-none tracking-tight">
+            {clockHM}
+            <span className="ml-1 align-top text-[0.42em] font-bold text-white/75">{clockS}</span>
+          </p>
+          <p className="mt-2 text-[16px] font-medium">
+            {now.toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+          </p>
         </div>
 
-        <div className="relative z-10 px-3 py-6 sm:px-10 sm:py-12">
-          {/* Current Time Display */}
-          <div className="text-center mb-8">
-            <p className="text-stone-700 text-[11px] sm:text-sm font-black tracking-widest mb-1 sm:mb-2 uppercase">เวลาปัจจุบัน</p>
-            <p className="font-display text-4xl sm:text-7xl text-transparent bg-clip-text bg-gradient-to-r from-stone-700 via-stone-600 to-stone-700 font-black tracking-tight">
-              {now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-            </p>
-            <p className="text-stone-800 text-xs sm:text-sm font-bold mt-2">
-              {now.toLocaleDateString('th-TH', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' })}
-            </p>
-          </div>
-
-          {/* Work Status Section - Only show when checked in */}
-          {isCheckedIn && !isCheckedOut && (
-            <div className="grid grid-cols-3 gap-1 sm:gap-4 mb-8">
-              <div className="rounded-2xl bg-gradient-to-br from-green-100 to-emerald-100 px-2 py-3 sm:px-5 sm:py-6 text-center border-2 border-green-300 shadow-sm hover:shadow-md transition-shadow">
-                <p className="text-green-700 text-[10px] sm:text-xs font-black mb-1 sm:mb-2 uppercase tracking-wider">เข้า</p>
-                <p className="text-green-900 text-base sm:text-3xl font-black font-mono">
-                  {new Date(todayRecord!.check_in_at!).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
-                </p>
-              </div>
-              <div className="rounded-2xl bg-gradient-to-br from-sky-100 to-cyan-100 px-2 py-3 sm:px-5 sm:py-6 text-center border-2 border-sky-300 shadow-sm hover:shadow-md transition-shadow">
-                <p className="text-sky-700 text-[10px] sm:text-xs font-black mb-1 sm:mb-2 uppercase tracking-wider">ทำแล้ว</p>
-                <p className="text-sky-900 text-base sm:text-3xl font-black font-mono">{liveWorkDuration}</p>
-              </div>
-              <div className="rounded-2xl bg-gradient-to-br from-orange-100 to-amber-100 px-2 py-3 sm:px-5 sm:py-6 text-center border-2 border-orange-300 shadow-sm hover:shadow-md transition-shadow">
-                <p className="text-orange-700 text-[10px] sm:text-xs font-black mb-1 sm:mb-2 uppercase tracking-wider">เหลือ</p>
-                <p className="text-orange-900 text-base sm:text-3xl font-black font-mono">{timeRemainingShift}</p>
-              </div>
-            </div>
+        <div className="relative mt-7 grid place-items-center">
+          {!isCheckedOut && (
+            <>
+              <span className="animate-ring absolute h-[clamp(190px,56vw,230px)] w-[clamp(190px,56vw,230px)] rounded-full bg-white/35" />
+              <span className="animate-ring absolute h-[clamp(190px,56vw,230px)] w-[clamp(190px,56vw,230px)] rounded-full bg-white/25 [animation-delay:1.1s]" />
+            </>
           )}
+          <button
+            onClick={!isCheckedIn ? handleCheckIn : !isCheckedOut ? handleCheckOut : undefined}
+            disabled={actionLoading || isCheckedOut}
+            aria-label={!isCheckedIn ? 'กดเพื่อเช็คอิน' : !isCheckedOut ? 'กดเพื่อเช็คเอาท์' : 'วันนี้เช็คเอาท์แล้ว'}
+            className="relative grid h-[clamp(190px,56vw,230px)] w-[clamp(190px,56vw,230px)] place-items-center rounded-full bg-white p-3 shadow-[0_18px_40px_rgba(0,0,0,.18)] transition-transform active:scale-95"
+          >
+            <span
+              className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-full text-white"
+              style={{
+                background: !isCheckedIn
+                  ? 'var(--brand-grad)'
+                  : !isCheckedOut
+                    ? 'linear-gradient(160deg,#3B4256,#1F2430)'
+                    : 'linear-gradient(160deg,#22C55E,#12A150)',
+              }}
+            >
+              {actionLoading ? (
+                <span className="h-12 w-12 animate-spin rounded-full border-4 border-white/40 border-t-white" />
+              ) : !isCheckedIn ? (
+                <Fingerprint className="h-16 w-16" strokeWidth={1.6} />
+              ) : !isCheckedOut ? (
+                <LogOut className="h-14 w-14" strokeWidth={1.8} />
+              ) : (
+                <CheckCircle className="h-14 w-14" strokeWidth={1.8} />
+              )}
+              <span className="text-[26px] font-extrabold leading-tight">{!isCheckedIn ? 'เช็คอิน' : !isCheckedOut ? 'เช็คเอาท์' : 'เรียบร้อย'}</span>
+              <span className="text-[13px] text-white/85">{!isCheckedIn ? 'แตะเพื่อเข้างาน' : !isCheckedOut ? `ทำแล้ว ${liveWorkDuration}` : 'วันนี้ครบแล้ว'}</span>
+            </span>
+          </button>
+        </div>
 
-          {/* Shift and Branch Selectors */}
-          <div className="grid grid-cols-1 gap-2 mb-5 sm:grid-cols-2 sm:gap-4">
-            <div>
-              <label className="block text-stone-800 text-[10px] sm:text-xs font-black mb-1 sm:mb-2 uppercase tracking-widest">สาขา</label>
-              <select
-                value={selectedBranchId ?? ''}
-                onChange={(e) => setSelectedBranchId(e.target.value || null)}
-                className="w-full rounded-xl bg-white border-2 border-stone-300 text-stone-900 px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm placeholder-stone-400 hover:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:border-transparent disabled:opacity-60 disabled:cursor-not-allowed transition-all font-semibold"
-                disabled={isCheckedIn}
-              >
-                <option value="">เลือกสาขา</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-stone-800 text-[10px] sm:text-xs font-black mb-1 sm:mb-2 uppercase tracking-widest">กะ</label>
-              <select
-                value={selectedShiftId ?? ''}
-                onChange={(e) => { setSelectedShiftId(e.target.value || null); setNoShiftError(false); }}
-                className={`w-full rounded-xl bg-white text-stone-900 px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-sm placeholder-stone-400 hover:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:border-transparent disabled:opacity-60 disabled:cursor-not-allowed transition-all font-semibold ${
-                  noShiftError ? 'border-2 border-red-500' : 'border-2 border-stone-300'
-                }`}
-                disabled={isCheckedIn || !selectedBranchId}
-              >
-                <option value="">{selectedBranchId ? 'ไม่ระบุกะ' : 'กรุณาเลือกสาขาก่อน'}</option>
-                {filteredShifts.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({s.start_time.slice(0, 5)}-{s.end_time.slice(0, 5)}){s.id === usualShiftId ? ' — กะประจำ' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Current Shift Info */}
-          {isCheckedIn && todayRecord?.shift_id && (
-            <div className="mb-5 rounded-2xl bg-gradient-to-r from-stone-100 to-stone-50 border-2 border-stone-300 px-3 py-3 sm:px-6 sm:py-5">
-              <p className="text-stone-700 text-[10px] sm:text-xs font-black uppercase tracking-wider mb-1">กะการทำงาน</p>
-              <p className="text-stone-900 text-sm sm:text-lg font-black">
-                {(() => { const s = shifts.find((s) => s.id === todayRecord.shift_id); return s ? `${s.name} (${s.start_time.slice(0,5)}-${s.end_time.slice(0,5)})` : '—'; })()}
-              </p>
-            </div>
-          )}
-
-          {/* GPS Status */}
-          <div className="flex items-center gap-2 text-[10px] sm:text-sm mb-5 text-stone-700 font-semibold px-2 py-1">
-            <MapPin className={`h-4 w-4 sm:h-5 sm:w-5 ${gpsLat ? 'text-green-600' : 'text-stone-400'}`} />
-            {gpsError ? (
-              <span className="text-red-600 font-black">{gpsError}</span>
-            ) : gpsLat ? (
-              <span className="font-mono text-stone-800">
-                GPS: {gpsLat.toFixed(4)}, {gpsLng?.toFixed(4)}
+        {/* GPS state — check-in works either way */}
+        <div className="relative mt-6 flex flex-wrap items-center justify-center gap-2 text-sm">
+          {gpsLat ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 font-medium text-[var(--success)]">
+              <MapPin className="h-4 w-4" /> ยืนยันตำแหน่งแล้ว
+            </span>
+          ) : gpsError ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-2 font-medium text-amber-700">
+                <MapPinOff className="h-4 w-4" /> {gpsError} · เช็คอินได้ตามปกติ
               </span>
-            ) : (
-              <span className="text-stone-600">กำลังรอ GPS...</span>
-            )}
-          </div>
-
-          {/* Action Buttons */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-center sm:gap-4">
-            {!isCheckedIn ? (
-              <>
-                <Button 
-                  size="lg" 
-                  onClick={handleCheckIn} 
-                  loading={actionLoading} 
-                  leftIcon={<LogIn className="h-5 w-5" />}
-                  className="flex-1 bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 text-white shadow-lg hover:shadow-xl font-black text-sm sm:text-lg"
-                >
-                  เช็คอิน
-                </Button>
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  onClick={openManualEntry}
-                  leftIcon={<span className="text-lg leading-none">＋</span>}
-                  className="min-w-[110px] font-black text-sm sm:text-lg"
-                >
-                  เพิ่ม
-                </Button>
-              </>
-            ) : !isCheckedOut ? (
-              <Button 
-                size="lg" 
-                variant="danger" 
-                onClick={handleCheckOut} 
-                loading={actionLoading} 
-                leftIcon={<LogOut className="h-5 w-5" />}
-                className="flex-1 shadow-lg hover:shadow-xl font-black text-sm sm:text-lg"
-              >
-                เช็คเอาท์
-              </Button>
-            ) : (
-              <div className="flex items-center justify-center gap-2 text-white bg-gradient-to-r from-green-500 to-emerald-500 rounded-xl px-4 py-3 sm:px-6 sm:py-5 font-black shadow-lg text-sm sm:text-base">
-                <CheckCircle className="h-5 w-5 sm:h-6 sm:w-6" />
-                <span>ทำงานเสร็จ</span>
-              </div>
-            )}
-          </div>
+              <button onClick={() => getGPS().catch(() => {})} className="min-h-[40px] px-2 font-semibold underline underline-offset-2">
+                ลองอีกครั้ง
+              </button>
+            </>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-2">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" /> กำลังหาตำแหน่ง…
+            </span>
+          )}
         </div>
+      </div>
+
+      {/* Branch + shift */}
+      <div className="m-card grid grid-cols-1 gap-3 p-4 min-[420px]:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-sm text-[var(--ink-2)]">สาขา</span>
+          <select value={selectedBranchId ?? ''} onChange={(e) => setSelectedBranchId(e.target.value || null)} className="m-input" disabled={isCheckedIn}>
+            <option value="">เลือกสาขา</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm text-[var(--ink-2)]">กะ</span>
+          <select
+            value={selectedShiftId ?? ''}
+            onChange={(e) => { setSelectedShiftId(e.target.value || null); setNoShiftError(false); }}
+            className={`m-input ${noShiftError ? '!border-[var(--danger)]' : ''}`}
+            disabled={isCheckedIn || !selectedBranchId}
+          >
+            <option value="">{selectedBranchId ? 'ไม่ระบุกะ' : 'กรุณาเลือกสาขาก่อน'}</option>
+            {filteredShifts.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.start_time.slice(0, 5)}-{s.end_time.slice(0, 5)}){s.id === usualShiftId ? ' — กะประจำ' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {noShiftError && <p className="text-sm text-[var(--danger)] min-[420px]:col-span-2">กรุณาเลือกสาขาและกะก่อนเช็คอิน</p>}
+        {isCheckedIn && !isCheckedOut && (
+          <p className="text-sm text-[var(--ink-2)] min-[420px]:col-span-2">
+            เหลือเวลาในกะ <span className="num font-semibold text-[var(--ink)]">{timeRemainingShift}</span>
+          </p>
+        )}
+        {!isCheckedIn && (
+          <button onClick={openManualEntry} className="min-h-[40px] text-left text-sm font-semibold text-[var(--link)] min-[420px]:col-span-2">
+            + เพิ่มเวลาเช็คอินเอง (กรณีระบบมีปัญหา)
+          </button>
+        )}
       </div>
 
       {/* Status Details Section */}
