@@ -163,14 +163,14 @@
   }
 
   .auth-grid {
-    background-image: linear-gradient(rgba(82, 42, 56, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(82, 42, 56, 0.045) 1px, transparent 1px);
+    background-image: linear-gradient(rgba(31, 36, 48, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(31, 36, 48, 0.045) 1px, transparent 1px);
     background-size: 56px 56px;
     mask-image: linear-gradient(to bottom, black, transparent 90%);
     animation: gridDrift 18s linear infinite;
   }
 
   .auth-orbit {
-    border: 1px solid rgba(82, 42, 56, 0.12);
+    border: 1px solid rgba(31, 36, 48, 0.12);
     border-radius: 50%;
     pointer-events: none;
     transform: rotate(-22deg);
@@ -206,7 +206,7 @@
   }
 
   .auth-label {
-    color: rgba(82, 42, 56, 0.58);
+    color: rgba(31, 36, 48, 0.58);
     font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: 10px;
     letter-spacing: 0.16em;
@@ -215,18 +215,18 @@
 
   .auth-input {
     width: 100%;
-    border: 1px solid rgba(82, 42, 56, 0.14);
+    border: 1px solid rgba(31, 36, 48, 0.14);
     border-radius: 12px;
     background: rgba(255, 255, 255, 0.7);
     padding: 13px 15px;
-    color: #522a38;
+    color: #1F2430;
     font-size: 14px;
     outline: none;
     transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
   }
 
   .auth-input::placeholder {
-    color: rgba(82, 42, 56, 0.32);
+    color: rgba(31, 36, 48, 0.32);
   }
 
   .auth-input:focus {
@@ -320,7 +320,7 @@
   }
 
   .myday-page > .flex:first-child {
-    border-bottom: 1px solid rgba(82, 42, 56, 0.1);
+    border-bottom: 1px solid rgba(31, 36, 48, 0.1);
     padding-bottom: 1.25rem;
   }
 
@@ -402,8 +402,8 @@
   }
 
   .attendance-page [class~="rounded-card"] {
-    border-color: rgba(82, 42, 56, 0.1);
-    box-shadow: 0 1px 2px rgba(82, 42, 56, 0.025), 0 8px 24px rgba(82, 42, 56, 0.035);
+    border-color: rgba(31, 36, 48, 0.1);
+    box-shadow: 0 1px 2px rgba(31, 36, 48, 0.025), 0 8px 24px rgba(31, 36, 48, 0.035);
   }
 
   .attendance-page [class~="rounded-card"]:has(> .p-4),
@@ -414,11 +414,11 @@
   .attendance-page [class~="rounded-card"]:has(> .p-4):hover,
   .attendance-page [class~="rounded-card"]:has(> .p-5):hover {
     border-color: rgb(var(--brand-rgb)/0.22);
-    box-shadow: 0 8px 28px rgba(82, 42, 56, 0.06);
+    box-shadow: 0 8px 28px rgba(31, 36, 48, 0.06);
   }
 
   .attendance-page .input-field {
-    border-color: rgba(82, 42, 56, 0.14);
+    border-color: rgba(31, 36, 48, 0.14);
     background-color: rgba(255, 255, 255, 0.78);
   }
 
@@ -857,7 +857,7 @@
 
   /* --- Backdrop / overlay --- */
 .dark .bg-primary-900\/40 {
-  background-color: rgba(82, 42, 56, 0.6);
+  background-color: rgba(31, 36, 48, 0.6);
 }
 
   /* --- Table row hover --- */

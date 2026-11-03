@@ -5,6 +5,7 @@ import { NoAccess } from '@/components/NoAccess';
 import { OnlineOrders } from './components/OnlineOrders';
 import { OnlineCustomers } from './components/OnlineCustomers';
 import { setHash } from '@/lib/hash';
+import { TabRail } from '@/components/ui';
 
 type TabKey = 'orders' | 'customers';
 
@@ -30,38 +31,9 @@ export function Online() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Breadcrumb + heading */}
-      <div>
-        <p style={{ fontSize: '12px', color: 'var(--ink-3)', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600 }}>
-          LINE OA
-        </p>
-        <h1 style={{ fontSize: '28px', fontWeight: 700, color: 'var(--ink)', marginTop: '2px', lineHeight: 1.2 }}>
-          LINE OA
-        </h1>
-      </div>
-
-      {/* Tab bar */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b pb-px" style={{ borderColor: 'var(--line)' }}>
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => handleTabChange(tab.key)}
-              className="flex items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition"
-              style={{
-                borderBottom: isActive ? '2px solid #06C755' : '2px solid transparent',
-                color: isActive ? '#06C755' : 'var(--ink-2)',
-              }}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <h2 className="section-heading">LINE OA</h2>
+      <TabRail id="online" label="เมนู LINE OA" tabs={TABS} active={activeTab} onChange={handleTabChange} />
 
       {activeTab === 'orders' && <OnlineOrders />}
       {activeTab === 'customers' && <OnlineCustomers />}

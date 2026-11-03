@@ -139,7 +139,7 @@ export function MyDay() {
         t.due_date && t.due_date >= monthStart && t.due_date <= monthEnd,
       );
     } else if (activeTab === 'pending') {
-      result = result.filter((t) => t.status === 'todo' || t.status === 'in_progress');
+      result = result.filter((t) => t.status !== 'done' /* todo, doing, review */);
     } else if (activeTab === 'overdue') {
       result = result.filter((t) =>
         t.status !== 'done' && t.due_date && t.due_date < today,
@@ -170,7 +170,7 @@ export function MyDay() {
       if (t.due_date === today || (t.status !== 'done' && !t.due_date)) counts.today++;
       if (t.due_date && t.due_date >= weekStart && t.due_date <= weekEnd) counts.week++;
       if (t.due_date && t.due_date >= monthStart && t.due_date <= monthEnd) counts.month++;
-      if (t.status === 'todo' || t.status === 'in_progress') counts.pending++;
+      if (t.status !== 'done' /* todo, doing, review */) counts.pending++;
       if (t.status !== 'done' && t.due_date && t.due_date < today) counts.overdue++;
       if (t.status === 'done') counts.done++;
     }

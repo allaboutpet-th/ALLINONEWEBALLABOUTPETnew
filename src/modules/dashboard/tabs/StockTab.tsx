@@ -355,7 +355,7 @@ export function StockTab({ dateRange, branchId, userBranchIds }: {
 
   if (loading) return <div className="flex justify-center py-16"><div className="h-6 w-6 animate-spin rounded-full border-2 border-primary-600 border-t-transparent" /></div>;
 
-  const sellTagColor = (tag: SellTag) => tag === 'ขายดี' ? 'success' : tag === 'ปานกลาง' ? 'warning' : 'default';
+  const sellTagColor = (tag: SellTag) => tag === 'ขายดี' ? 'success' : tag === 'ปานกลาง' ? 'warning' : 'neutral';
 
   return (
     <div className="space-y-6">
