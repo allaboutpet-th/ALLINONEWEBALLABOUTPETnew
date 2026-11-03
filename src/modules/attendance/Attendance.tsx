@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Clock, CalendarDays, History as HistoryIcon, GanttChart, Calendar, CheckSquare, CalendarHeart } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
@@ -46,36 +47,19 @@ export function Attendance() {
     window.location.hash = `att-${key}`;
   };
 
-  return (
-    <div className="attendance-page space-y-5 sm:space-y-6">
-      <div className="flex items-start gap-3 border-b border-surface-100 pb-4 sm:items-center sm:justify-between sm:pb-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-900 text-primary-50 shadow-primary-btn">
-            <Clock className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="label-mono">เวลาทำงาน / WORKSPACE</p>
-            <h2 className="section-heading truncate">
-              <span className="font-display">เวลาการทำงาน</span>
-            </h2>
-          </div>
-        </div>
-        <div className="hidden rounded-pill bg-success-50 px-3 py-1.5 text-xs font-medium text-success-700 sm:block">
-          ระบบพร้อมใช้งาน
-        </div>
-      </div>
+  const current = visibleTabs.find((t) => t.key === activeTab);
 
-      <div className="border-b border-surface-200 bg-transparent pb-1 sm:rounded-2xl sm:border sm:border-surface-100 sm:bg-surface-soft/60 sm:p-2">
-        {(['บันทึกเวลา', 'จัดการ'] as TabGroup[]).map((group, groupIndex) => {
-          const groupTabs = visibleTabs.filter((tab) => tab.group === group);
-          if (groupTabs.length === 0) return null;
-          return (
-            <div key={group} className={`flex flex-col gap-1.5 sm:flex-row sm:items-center ${groupIndex > 0 ? 'mt-1.5 border-t border-surface-200 pt-1.5 dark:border-surface-700' : ''}`}>
-              <div className="flex shrink-0 items-center gap-2 px-2 sm:w-[92px]">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-surface-400">{group}</p>
-                <span className="font-mono text-[10px] text-surface-400 sm:hidden">{groupTabs.length}</span>
-              </div>
-              <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto pb-0.5">
+  return (
+    <div className="attendance-page space-y-4 sm:space-y-5">
+      {/* Tab bar: one scrollable rail on phones, two labelled groups side by side on wide screens */}
+      <nav aria-label="เมนูเวลาทำงาน" className="m-card sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.5rem)] z-20 p-1.5 sm:p-2">
+        <div className="no-scrollbar flex gap-1 overflow-x-auto lg:gap-2">
+          {(['บันทึกเวลา', 'จัดการ'] as TabGroup[]).map((group, gi) => {
+            const groupTabs = visibleTabs.filter((tab) => tab.group === group);
+            if (groupTabs.length === 0) return null;
+            return (
+              <div key={group} className={`flex shrink-0 items-center gap-1 ${gi > 0 ? 'ml-1 border-l border-[var(--line)] pl-2 lg:ml-2 lg:pl-3' : ''}`}>
+                <span className="hidden px-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-3)] lg:inline">{group}</span>
                 {groupTabs.map((tab) => {
                   const Icon = tab.icon;
                   const isActive = activeTab === tab.key;
@@ -84,26 +68,38 @@ export function Attendance() {
                       key={tab.key}
                       onClick={() => handleTabChange(tab.key)}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`group relative flex min-w-[92px] shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium transition sm:min-w-0 sm:px-2.5 sm:text-xs ${
-                        isActive
-                          ? 'bg-primary-900 text-primary-50 shadow-primary-btn'
-                          : 'text-surface-600 hover:bg-white hover:text-primary-900 hover:shadow-sm dark:text-surface-400 dark:hover:bg-surface-800 dark:hover:text-primary-50'
+                      className={`relative flex min-h-[44px] shrink-0 items-center gap-2 rounded-2xl px-3.5 text-sm font-semibold transition-colors ${
+                        isActive ? 'text-white' : 'text-[var(--ink-2)] hover:bg-[var(--bg)] hover:text-[var(--ink)]'
                       }`}
                     >
-                      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition sm:h-6 sm:w-6 ${isActive ? 'bg-white/10 text-accent-300' : 'bg-surface-100 text-surface-400 group-hover:bg-primary-50 group-hover:text-accent-600 dark:bg-surface-700'}`}>
-                        <Icon className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1 whitespace-nowrap">{tab.label}</span>
-                      {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-300 shadow-[0_0_0_3px_rgba(197,115,142,0.18)]" />}
+                      {isActive && (
+                        <motion.span
+                          layoutId="att-tab-pill"
+                          className="absolute inset-0 rounded-2xl shadow-[0_8px_18px_rgba(242,78,10,.28)]"
+                          style={{ background: 'var(--brand-grad)' }}
+                          transition={{ type: 'spring', stiffness: 480, damping: 38 }}
+                        />
+                      )}
+                      <Icon className="relative h-[18px] w-[18px]" />
+                      <span className="relative whitespace-nowrap">{tab.label}</span>
                     </button>
                   );
                 })}
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </nav>
 
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          aria-label={current?.label}
+        >
       {activeTab === 'checkin' && <CheckInOut onRecorded={() => {}} />}
       {activeTab === 'leave_ot' && <LeaveOT />}
       {activeTab === 'history' && <History />}
@@ -112,6 +108,8 @@ export function Attendance() {
       {activeTab === 'calendar' && (isPrivileged || attAccess !== 'none') && <AttendanceCalendar />}
       {activeTab === 'shifts' && isManager && <ShiftManagement />}
       {activeTab === 'holidays' && isManager && <HolidayManagement />}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

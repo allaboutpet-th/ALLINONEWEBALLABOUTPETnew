@@ -1,22 +1,61 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Trash2, Pencil, MapPin, Clock, Navigation } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { Trash2, Pencil, MapPin, Clock, Navigation, ChevronLeft, ChevronRight, Search, Timer, AlarmClock, Zap, CalendarCheck } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Badge, Button, Modal, EmptyState } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
 import type { AttendanceRecord, Profile, Shift } from '@/lib/types';
-import { formatBangkokDate, formatBangkokTime, formatDuration, toBangkokDatetimeLocal, fromBangkokDatetimeLocal } from '@/lib/timezone';
+import { formatBangkokTime, formatDuration, toBangkokDatetimeLocal, fromBangkokDatetimeLocal } from '@/lib/timezone';
+
+type Row = AttendanceRecord & { profile?: Profile };
+type Filter = 'all' | 'working' | 'late' | 'ot' | 'missing';
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'all', label: 'ทั้งหมด' },
+  { value: 'working', label: 'กำลังทำงาน' },
+  { value: 'late', label: 'มาสาย' },
+  { value: 'ot', label: 'มี OT' },
+  { value: 'missing', label: 'ข้อมูลไม่ครบ' },
+];
+
+const TZ = 'Asia/Bangkok';
+const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(iso));
+const bkkMinutes = (iso: string) => {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).split(':').map(Number);
+  return (h % 24) * 60 + m;
+};
+const dayLabel = (key: string) =>
+  new Date(`${key}T12:00:00+07:00`).toLocaleDateString('th-TH', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
+// First letter after a Thai honorific, as a whole grapheme so tone marks stay attached.
+const initials = (name?: string | null) => {
+  const n = (name || '?').trim().replace(/^(พี่|น้อง|นางสาว|นาย|นาง|คุณ)\s*/, '') || '?';
+  // Leading vowel (เ แ โ ใ ไ) + consonant + its tone/vowel marks.
+  return (n.match(/^[เแโใไ]?.[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*/u)?.[0] ?? '?').toUpperCase();
+};
+const HUES = [18, 28, 200, 152, 262, 340, 45, 175];
+const hue = (s: string) => HUES[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length];
+
+// Day bar spans 06:00–24:00; shifts outside that are clamped to the edges.
+const BAR_START = 6 * 60;
+const BAR_LEN = 18 * 60;
+const pct = (min: number) => Math.min(100, Math.max(0, ((min - BAR_START) / BAR_LEN) * 100));
 
 export function History() {
   const { user, access, hasRole, activeBranch } = useAuth();
-  const [records, setRecords] = useState<(AttendanceRecord & { profile?: Profile })[]>([]);
+  const [records, setRecords] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<AttendanceRecord | null>(null);
+  const [editing, setEditing] = useState<Row | null>(null);
   const [editCheckIn, setEditCheckIn] = useState('');
   const [editCheckOut, setEditCheckOut] = useState('');
   const [saving, setSaving] = useState(false);
-  const [gpsModal, setGpsModal] = useState<AttendanceRecord | null>(null);
-
+  const [gpsModal, setGpsModal] = useState<Row | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
+  const [month, setMonth] = useState(() => {
+    const [y, m] = dayKey(new Date().toISOString()).split('-').map(Number);
+    return { y, m };
+  });
+  const [filter, setFilter] = useState<Filter>('all');
+  const [q, setQ] = useState('');
 
   const canManageAll = access.attendance === 'full';
   const canDelete = hasRole(['owner', 'super_admin', 'admin']);
@@ -61,20 +100,59 @@ export function History() {
   const loadRecords = useCallback(async () => {
     if (!user) return;
     setLoading(true);
-    let query = supabase.from('attendance').select('*, profile:profiles(id, full_name)').order('check_in_at', { ascending: false }).limit(100);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const from = `${month.y}-${pad(month.m)}-01T00:00:00+07:00`;
+    const next = month.m === 12 ? { y: month.y + 1, m: 1 } : { y: month.y, m: month.m + 1 };
+    const to = `${next.y}-${pad(next.m)}-01T00:00:00+07:00`;
+    // Rows without a check-in are dated by created_at so they land in the right month.
+    let query = supabase
+      .from('attendance')
+      .select('*, profile:profiles(id, full_name)')
+      .or(`and(check_in_at.gte.${from},check_in_at.lt.${to}),and(check_in_at.is.null,created_at.gte.${from},created_at.lt.${to})`)
+      .order('check_in_at', { ascending: false, nullsFirst: false })
+      .limit(2000);
     if (!canManageAll) {
       query = query.eq('user_id', user.id);
     } else if (activeBranch) {
       query = query.eq('branch_id', activeBranch.id);
     }
     const { data } = await query;
-    if (data) setRecords(data as (AttendanceRecord & { profile?: Profile })[]);
+    setRecords((data ?? []) as Row[]);
     setLoading(false);
-  }, [user, canManageAll, activeBranch]);
+  }, [user, canManageAll, activeBranch, month]);
 
   useEffect(() => { loadRecords(); }, [loadRecords]);
 
-  const openEdit = (r: AttendanceRecord) => {
+  const shown = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return records.filter((r) => {
+      if (s && !(r.profile?.full_name ?? '').toLowerCase().includes(s)) return false;
+      if (filter === 'working') return !!r.check_in_at && !r.check_out_at && dayKey(r.check_in_at) === dayKey(new Date().toISOString());
+      if (filter === 'late') return r.is_late;
+      if (filter === 'ot') return r.ot_minutes > 0;
+      if (filter === 'missing') return !r.check_in_at || !r.check_out_at;
+      return true;
+    });
+  }, [records, filter, q]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, Row[]>();
+    for (const r of shown) {
+      const k = dayKey(r.check_in_at ?? r.created_at);
+      map.set(k, [...(map.get(k) ?? []), r]);
+    }
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [shown]);
+
+  const stats = useMemo(() => ({
+    days: new Set(shown.filter((r) => r.check_in_at).map((r) => `${r.user_id}:${dayKey(r.check_in_at!)}`)).size,
+    hours: shown.reduce((t, r) => t + (Number(r.work_hours) || 0), 0),
+    late: shown.filter((r) => r.is_late).length,
+    lateMin: shown.reduce((t, r) => t + (r.late_minutes || 0), 0),
+    ot: shown.reduce((t, r) => t + (r.ot_minutes || 0), 0),
+  }), [shown]);
+
+  const openEdit = (r: Row) => {
     setEditing(r);
     setEditCheckIn(toBangkokDatetimeLocal(r.check_in_at));
     setEditCheckOut(toBangkokDatetimeLocal(r.check_out_at));
@@ -114,7 +192,7 @@ export function History() {
     setSaving(false);
   };
 
-  const deleteRecord = async (r: AttendanceRecord) => {
+  const deleteRecord = async (r: Row) => {
     if (!confirm('ต้องการลบบันทึกการเข้างานนี้?')) return;
     const { error } = await supabase.from('attendance').delete().eq('id', r.id);
     if (!error) {
@@ -126,96 +204,143 @@ export function History() {
     }
   };
 
-  const fmtTime = (iso: string | null) => iso ? formatBangkokTime(iso) : '—';
-  const fmtDate = (iso: string | null) => iso ? formatBangkokDate(iso) : '—';
+  const shiftMonth = (d: number) => setMonth(({ y, m }) => {
+    const t = (y * 12 + (m - 1)) + d;
+    return { y: Math.floor(t / 12), m: (t % 12) + 1 };
+  });
+  const monthLabel = new Date(`${month.y}-${String(month.m).padStart(2, '0')}-15T12:00:00+07:00`).toLocaleDateString('th-TH', { month: 'long', year: 'numeric' });
+
+  const tiles = [
+    { icon: CalendarCheck, label: canManageAll ? 'วัน-คนที่เข้างาน' : 'วันที่เข้างาน', value: String(stats.days), tint: '#FF6A13' },
+    { icon: Timer, label: 'ชั่วโมงรวม', value: stats.hours.toLocaleString('th-TH', { maximumFractionDigits: 1 }), tint: '#2F7CF6' },
+    { icon: AlarmClock, label: 'มาสาย', value: `${stats.late} ครั้ง`, sub: stats.lateMin ? formatDuration(stats.lateMin) : undefined, tint: '#E5383B' },
+    { icon: Zap, label: 'OT รวม', value: stats.ot ? formatDuration(stats.ot) : '0', tint: '#12A150' },
+  ];
 
   return (
-    <div className="space-y-4">
-      <Card animate>
-        <CardBody>
-          <h3 className="mb-4 font-display text-lg text-primary-900">
-            ประวัติการเข้างาน {canManageAll && <span className="text-sm text-surface-500">(ทุกคน)</span>}
-          </h3>
-
-          {loading ? (
-            <p className="py-8 text-center text-sm text-surface-400">กำลังโหลด...</p>
-          ) : records.length === 0 ? (
-            <EmptyState icon={<Clock className="h-6 w-6" />} title="ยังไม่มีบันทึก" />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-surface-100 text-left">
-                    {canManageAll && <th className="pb-2 pr-3 font-mono text-xs text-surface-400">พนักงาน</th>}
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">วันที่</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">เข้า</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">ออก</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">ชม.</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">สาย</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">OT</th>
-                    {canManageAll && <th className="pb-2 font-mono text-xs text-surface-400">จัดการ</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {records.map((r) => (
-                    <tr key={r.id} className="border-b border-surface-50 hover:bg-surface-soft">
-                      {canManageAll && <td className="py-2.5 pr-3 text-primary-900">{r.profile?.full_name ?? '—'}</td>}
-                      <td className="py-2.5 pr-3 text-surface-600">{fmtDate(r.check_in_at)}</td>
-                      <td className="py-2.5 pr-3">
-                        <span className="flex items-center gap-1">
-                          {r.gps_lat_in != null ? (
-                            <button onClick={() => setGpsModal(r)} className="text-success-500 hover:text-success-700">
-                              <MapPin className="h-3 w-3" />
-                            </button>
-                          ) : null}
-                          {fmtTime(r.check_in_at)}
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <span className="flex items-center gap-1">
-                          {r.gps_lat_out != null ? (
-                            <button onClick={() => setGpsModal(r)} className="text-success-500 hover:text-success-700">
-                              <MapPin className="h-3 w-3" />
-                            </button>
-                          ) : null}
-                          {fmtTime(r.check_out_at)}
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs">{r.work_hours || '—'}</td>
-                      <td className="py-2.5 pr-3">
-                        {r.is_late ? <Badge tone="error" dot>{formatDuration(r.late_minutes)}</Badge> : <span className="text-surface-300">—</span>}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        {r.ot_minutes > 0 ? <Badge tone="info" dot>{formatDuration(r.ot_minutes)}</Badge> : <span className="text-surface-300">—</span>}
-                      </td>
-                      {canManageAll && (
-                        <td className="py-2.5">
-                          <div className="flex gap-1">
-                            <button onClick={() => openEdit(r)} className="rounded-pill p-1.5 text-surface-400 hover:bg-surface-100 hover:text-primary-700">
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            {canDelete && (
-                              <button onClick={() => deleteRecord(r)} className="rounded-pill p-1.5 text-surface-400 hover:bg-error-50 hover:text-error-600">
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+    <MotionConfig reducedMotion="user">
+      <div className="space-y-4 sm:space-y-5">
+        {/* Toolbar */}
+        <section className="m-card overflow-hidden">
+          <div className="relative flex items-center gap-2 p-3 text-white sm:p-4" style={{ background: 'var(--brand-grad)' }}>
+            <span className="pointer-events-none absolute -right-10 -top-14 h-40 w-40 rounded-full bg-white/10" />
+            <button onClick={() => shiftMonth(-1)} aria-label="เดือนก่อนหน้า" className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/15 transition hover:bg-white/25 active:scale-95">
+              <ChevronLeft size={22} />
+            </button>
+            <div className="relative min-w-0 flex-1 text-center">
+              <p className="text-xs text-white/80">ประวัติการเข้างาน{canManageAll ? ' · ทุกคน' : ''}</p>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.p key={monthLabel} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }} className="truncate text-xl font-bold sm:text-2xl">
+                  {monthLabel}
+                </motion.p>
+              </AnimatePresence>
             </div>
-          )}
-        </CardBody>
-      </Card>
+            <button onClick={() => shiftMonth(1)} aria-label="เดือนถัดไป" className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/15 transition hover:bg-white/25 active:scale-95">
+              <ChevronRight size={22} />
+            </button>
+          </div>
+
+          <div className="space-y-3 p-3 sm:p-4">
+            {canManageAll && (
+              <label className="relative block">
+                <span className="sr-only">ค้นหาพนักงาน</span>
+                <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--ink-3)]" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อพนักงาน" className="m-input !pl-11" />
+              </label>
+            )}
+            <div className="no-scrollbar -mx-3 flex gap-2 overflow-x-auto px-3 sm:mx-0 sm:flex-wrap sm:px-0" role="tablist" aria-label="ตัวกรอง">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.value}
+                  role="tab"
+                  aria-selected={filter === f.value}
+                  onClick={() => setFilter(f.value)}
+                  className={`relative min-h-[40px] shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${filter === f.value ? 'text-white' : 'text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] hover:text-[var(--ink)]'}`}
+                >
+                  {filter === f.value && (
+                    <motion.span layoutId="att-hist-filter" className="absolute inset-0 rounded-full bg-[var(--brand)] shadow-[0_6px_14px_rgba(255,106,19,.3)]" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />
+                  )}
+                  <span className="relative">{f.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Stat tiles */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {tiles.map((t, i) => (
+            <motion.div
+              key={t.label}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.05, duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              className="m-card flex items-center gap-3 p-3 sm:p-4"
+            >
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl" style={{ background: `${t.tint}1A`, color: t.tint }}>
+                <t.icon size={20} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs text-[var(--ink-2)] sm:text-sm">{t.label}</p>
+                <p className="num truncate text-lg font-bold text-[var(--ink)] sm:text-xl">{loading ? '–' : t.value}</p>
+                {t.sub && !loading && <p className="truncate text-xs text-[var(--ink-3)]">{t.sub}</p>}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* Day groups */}
+        {loading ? (
+          <div className="space-y-3" aria-busy="true" aria-label="กำลังโหลด">
+            {[0, 1, 2].map((i) => <div key={i} className="m-card h-24 animate-pulse" />)}
+          </div>
+        ) : groups.length === 0 ? (
+          <div className="m-card flex flex-col items-center px-6 py-14 text-center">
+            <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--brand-50)] text-[var(--brand)]"><Clock size={28} /></span>
+            <p className="mt-4 text-lg font-semibold text-[var(--ink)]">ไม่มีบันทึกในเดือนนี้</p>
+            <p className="mt-1 text-sm text-[var(--ink-3)]">ลองเปลี่ยนเดือนหรือตัวกรองด้านบน</p>
+          </div>
+        ) : (
+          <AnimatePresence mode="popLayout">
+            {groups.map(([key, rows], gi) => (
+              <motion.section
+                key={`${key}-${filter}`}
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ delay: Math.min(gi, 6) * 0.04, duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <header className="mb-2 flex items-baseline justify-between px-1 pt-1">
+                  <h3 className="text-[15px] font-semibold text-[var(--ink)] sm:text-base">
+                    {key === dayKey(new Date().toISOString()) ? 'วันนี้ · ' : ''}{dayLabel(key)}
+                  </h3>
+                  <span className="num text-xs text-[var(--ink-3)]">{rows.length} รายการ</span>
+                </header>
+                <div className="m-card divide-y divide-[var(--line)]">
+                  {rows.map((r) => (
+                    <AttendanceRow
+                      key={r.id}
+                      r={r}
+                      showName={canManageAll}
+                      canEdit={canManageAll}
+                      canDelete={canManageAll && canDelete}
+                      onEdit={() => openEdit(r)}
+                      onDelete={() => deleteRecord(r)}
+                      onGps={() => setGpsModal(r)}
+                    />
+                  ))}
+                </div>
+              </motion.section>
+            ))}
+          </AnimatePresence>
+        )}
+      </div>
 
       <Modal
         open={!!editing}
         onClose={() => setEditing(null)}
         title="แก้ไขเวลาเข้า-ออก"
-        subtitle={editing ? (editing as AttendanceRecord & { profile?: Profile }).profile?.full_name ?? '' : ''}
+        subtitle={editing?.profile?.full_name ?? ''}
         footer={
           <>
             <Button variant="tertiary" onClick={() => setEditing(null)}>ยกเลิก</Button>
@@ -247,28 +372,20 @@ export function History() {
 
       {gpsModal && (
         <Modal open onClose={() => setGpsModal(null)} title="ตำแหน่ง GPS"
-          subtitle={(gpsModal as AttendanceRecord & { profile?: Profile }).profile?.full_name ?? ''}
+          subtitle={gpsModal.profile?.full_name ?? ''}
           footer={<Button variant="tertiary" onClick={() => setGpsModal(null)}>ปิด</Button>}>
           <div className="space-y-4">
-            {gpsModal.gps_lat_in != null && gpsModal.gps_lng_in != null && (
-              <div className="rounded-card border border-surface-200 p-3">
-                <p className="label-mono mb-1">เช็คอิน</p>
-                <p className="font-mono text-xs text-surface-600">{gpsModal.gps_lat_in.toFixed(6)}, {gpsModal.gps_lng_in.toFixed(6)}</p>
-                <a href={`https://www.google.com/maps?q=${gpsModal.gps_lat_in},${gpsModal.gps_lng_in}`} target="_blank" rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 text-xs text-primary-700 hover:text-primary-900">
-                  <Navigation className="h-3 w-3" /> เปิดใน Google Maps
-                </a>
-              </div>
-            )}
-            {gpsModal.gps_lat_out != null && gpsModal.gps_lng_out != null && (
-              <div className="rounded-card border border-surface-200 p-3">
-                <p className="label-mono mb-1">เช็คเอาท์</p>
-                <p className="font-mono text-xs text-surface-600">{gpsModal.gps_lat_out.toFixed(6)}, {gpsModal.gps_lng_out.toFixed(6)}</p>
-                <a href={`https://www.google.com/maps?q=${gpsModal.gps_lat_out},${gpsModal.gps_lng_out}`} target="_blank" rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 text-xs text-primary-700 hover:text-primary-900">
-                  <Navigation className="h-3 w-3" /> เปิดใน Google Maps
-                </a>
-              </div>
+            {([['เช็คอิน', gpsModal.gps_lat_in, gpsModal.gps_lng_in], ['เช็คเอาท์', gpsModal.gps_lat_out, gpsModal.gps_lng_out]] as const).map(([label, lat, lng]) =>
+              lat != null && lng != null ? (
+                <div key={label} className="rounded-card border border-surface-200 p-3">
+                  <p className="label-mono mb-1">{label}</p>
+                  <p className="font-mono text-xs text-surface-600">{lat.toFixed(6)}, {lng.toFixed(6)}</p>
+                  <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noopener noreferrer"
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs text-primary-700 hover:text-primary-900">
+                    <Navigation className="h-3 w-3" /> เปิดใน Google Maps
+                  </a>
+                </div>
+              ) : null,
             )}
             {gpsModal.gps_lat_in == null && gpsModal.gps_lat_out == null && (
               <p className="text-sm text-surface-400">ไม่มีข้อมูล GPS</p>
@@ -276,6 +393,110 @@ export function History() {
           </div>
         </Modal>
       )}
+    </MotionConfig>
+  );
+}
+
+function AttendanceRow({ r, showName, canEdit, canDelete, onEdit, onDelete, onGps }: {
+  r: Row; showName: boolean; canEdit: boolean; canDelete: boolean;
+  onEdit: () => void; onDelete: () => void; onGps: () => void;
+}) {
+  const name = r.profile?.full_name ?? '—';
+  const h = hue(name);
+  const isToday = !!r.check_in_at && dayKey(r.check_in_at) === dayKey(new Date().toISOString());
+  const working = !!r.check_in_at && !r.check_out_at && isToday;
+  const inMin = r.check_in_at ? bkkMinutes(r.check_in_at) : null;
+  const outMin = r.check_out_at ? bkkMinutes(r.check_out_at) : working ? bkkMinutes(new Date().toISOString()) : null;
+  const hasGps = r.gps_lat_in != null || r.gps_lat_out != null;
+  const hours = Number(r.work_hours) || 0;
+
+  return (
+    <div className="relative flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:gap-5">
+      {/* Who */}
+      <div className={`flex min-w-0 items-center gap-3 sm:w-56 sm:shrink-0 sm:pr-0 ${canDelete ? 'pr-[136px]' : canEdit ? 'pr-[92px]' : hasGps ? 'pr-12' : ''}`}>
+        {showName ? (
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ background: `linear-gradient(140deg, hsl(${h} 90% 62%), hsl(${h + 20} 80% 48%))` }} aria-hidden>
+            {initials(name)}
+          </span>
+        ) : (
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--brand-50)] text-[var(--brand)]" aria-hidden><Clock size={20} /></span>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] font-semibold text-[var(--ink)]">{showName ? name : 'การเข้างาน'}</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+            {working && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-semibold text-[var(--success)]">
+                <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--success)]" /></span>
+                กำลังทำงาน
+              </span>
+            )}
+            {r.is_late && <Pill tone="danger">สาย {formatDuration(r.late_minutes)}</Pill>}
+            {r.is_early_leave && <Pill tone="warn">ออกก่อน {formatDuration(r.early_leave_minutes)}</Pill>}
+            {r.ot_minutes > 0 && <Pill tone="ok">OT {formatDuration(r.ot_minutes)}</Pill>}
+            {!r.check_in_at && <Pill tone="muted">{r.status && r.status !== 'present' ? r.status : 'ไม่มีเวลาเข้า'}</Pill>}
+            {r.check_in_at && !r.check_out_at && !working && <Pill tone="warn">ไม่ได้เช็คเอาท์</Pill>}
+          </div>
+        </div>
+      </div>
+
+      {/* Times + day bar */}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="num text-lg font-bold text-[var(--ink)]">
+            {r.check_in_at ? formatBangkokTime(r.check_in_at) : '--:--'}
+            <span className="mx-1.5 font-normal text-[var(--ink-3)]">→</span>
+            {r.check_out_at ? formatBangkokTime(r.check_out_at) : working ? <span className="text-[var(--success)]">ตอนนี้</span> : '--:--'}
+          </p>
+          <p className="num shrink-0 text-sm text-[var(--ink-2)]">{hours ? `${hours.toLocaleString('th-TH', { maximumFractionDigits: 2 })} ชม.` : ''}</p>
+        </div>
+        <div className="relative mt-2 h-2 rounded-full bg-[var(--line)]" aria-hidden>
+          {inMin != null && outMin != null && (
+            <motion.span
+              className="absolute inset-y-0 rounded-full"
+              style={{ left: `${pct(inMin)}%`, width: `${Math.max(2, pct(outMin) - pct(inMin))}%`, background: r.is_late ? 'linear-gradient(90deg,#E5383B,#FF6A13)' : 'var(--brand-grad)', transformOrigin: 'left' }}
+              initial={{ scaleX: 0 }}
+              animate={{ scaleX: 1 }}
+              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+            />
+          )}
+          {inMin != null && outMin == null && <span className="absolute -top-0.5 h-3 w-3 -translate-x-1/2 rounded-full bg-[var(--brand)]" style={{ left: `${pct(inMin)}%` }} />}
+        </div>
+        <div className="num mt-1 flex justify-between text-[11px] text-[var(--ink-3)]" aria-hidden>
+          <span>06</span><span>12</span><span>18</span><span>24</span>
+        </div>
+      </div>
+
+      {/* Actions */}
+      {(hasGps || canEdit) && (
+        <div className="absolute right-2 top-2 flex items-center gap-0 sm:static sm:shrink-0 sm:gap-1">
+          {hasGps && <IconBtn label="ดูตำแหน่ง GPS" onClick={onGps}><MapPin size={18} /></IconBtn>}
+          {canEdit && <IconBtn label="แก้ไขเวลา" onClick={onEdit}><Pencil size={18} /></IconBtn>}
+          {canDelete && <IconBtn label="ลบรายการ" danger onClick={onDelete}><Trash2 size={18} /></IconBtn>}
+        </div>
+      )}
     </div>
+  );
+}
+
+function Pill({ tone, children }: { tone: 'danger' | 'warn' | 'ok' | 'muted'; children: React.ReactNode }) {
+  const cls = {
+    danger: 'bg-red-500/10 text-[var(--danger)]',
+    warn: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+    ok: 'bg-green-500/10 text-[var(--success)]',
+    muted: 'bg-[var(--line)] text-[var(--ink-2)]',
+  }[tone];
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{children}</span>;
+}
+
+function IconBtn({ label, danger, onClick, children }: { label: string; danger?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className={`grid h-11 w-11 place-items-center rounded-full text-[var(--ink-3)] transition active:scale-95 ${danger ? 'hover:bg-red-500/10 hover:text-[var(--danger)]' : 'hover:bg-[var(--brand-50)] hover:text-[var(--brand)]'}`}
+    >
+      {children}
+    </button>
   );
 }
