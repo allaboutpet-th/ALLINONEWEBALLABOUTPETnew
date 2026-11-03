@@ -3,7 +3,8 @@ import { MapPin, MapPinOff, Fingerprint, LogOut, AlertTriangle, CheckCircle, Shi
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { toBangkokDate, formatDuration } from '@/lib/timezone';
-import { Button, Card, CardBody, Badge, Modal, Callout } from '@/components/ui';
+import { motion } from 'framer-motion';
+import { Button, Badge, Modal, Callout } from '@/components/ui';
 import type { Shift, AttendanceRecord, OTRequest } from '@/lib/types';
 
 const LATE_THRESHOLD_MINUTES = 5;
@@ -525,117 +526,117 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
         </div>
       </div>
 
-      {/* Branch + shift */}
-      <div className="m-card grid grid-cols-1 gap-3 p-4 min-[420px]:grid-cols-2">
-        <label className="block">
-          <span className="mb-1 block text-sm text-[var(--ink-2)]">สาขา</span>
-          <select value={selectedBranchId ?? ''} onChange={(e) => setSelectedBranchId(e.target.value || null)} className="m-input" disabled={isCheckedIn}>
-            <option value="">เลือกสาขา</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-sm text-[var(--ink-2)]">กะ</span>
-          <select
-            value={selectedShiftId ?? ''}
-            onChange={(e) => { setSelectedShiftId(e.target.value || null); setNoShiftError(false); }}
-            className={`m-input ${noShiftError ? '!border-[var(--danger)]' : ''}`}
-            disabled={isCheckedIn || !selectedBranchId}
-          >
-            <option value="">{selectedBranchId ? 'ไม่ระบุกะ' : 'กรุณาเลือกสาขาก่อน'}</option>
-            {filteredShifts.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.start_time.slice(0, 5)}-{s.end_time.slice(0, 5)}){s.id === usualShiftId ? ' — กะประจำ' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        {noShiftError && <p className="text-sm text-[var(--danger)] min-[420px]:col-span-2">กรุณาเลือกสาขาและกะก่อนเช็คอิน</p>}
-        {isCheckedIn && !isCheckedOut && (
-          <p className="text-sm text-[var(--ink-2)] min-[420px]:col-span-2">
-            เหลือเวลาในกะ <span className="num font-semibold text-[var(--ink)]">{timeRemainingShift}</span>
-          </p>
-        )}
-        {!isCheckedIn && (
+      {/* Before check-in: pick branch + shift. After: a summary card replaces it. */}
+      {!isCheckedIn ? (
+        <div className="m-card grid grid-cols-1 gap-3 p-4 min-[420px]:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-sm text-[var(--ink-2)]">สาขา</span>
+            <select value={selectedBranchId ?? ''} onChange={(e) => setSelectedBranchId(e.target.value || null)} className="m-input">
+              <option value="">เลือกสาขา</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-sm text-[var(--ink-2)]">กะ</span>
+            <select
+              value={selectedShiftId ?? ''}
+              onChange={(e) => { setSelectedShiftId(e.target.value || null); setNoShiftError(false); }}
+              className={`m-input ${noShiftError ? '!border-[var(--danger)]' : ''}`}
+              disabled={!selectedBranchId}
+            >
+              <option value="">{selectedBranchId ? 'ไม่ระบุกะ' : 'กรุณาเลือกสาขาก่อน'}</option>
+              {filteredShifts.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.start_time.slice(0, 5)}-{s.end_time.slice(0, 5)}){s.id === usualShiftId ? ' — กะประจำ' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {noShiftError && <p className="text-sm text-[var(--danger)] min-[420px]:col-span-2">กรุณาเลือกสาขาและกะก่อนเช็คอิน</p>}
           <button onClick={openManualEntry} className="min-h-[40px] text-left text-sm font-semibold text-[var(--link)] min-[420px]:col-span-2">
             + เพิ่มเวลาเช็คอินเอง (กรณีระบบมีปัญหา)
           </button>
-        )}
-      </div>
-
-      {/* Status Details Section */}
-      {todayRecord && (
-        <Card>
-          <CardBody>
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
-                {todayRecord.check_in_at && (
-                  <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-green-50 to-emerald-50 px-4 py-3 border-2 border-green-300">
-                    <span className="text-xs font-black text-green-700 uppercase">เข้า</span>
-                    <span className="font-black text-green-900 text-base sm:text-lg">
-                      {new Date(todayRecord.check_in_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                )}
-                {todayRecord.check_out_at && (
-                  <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-red-50 to-pink-50 px-4 py-3 border-2 border-red-300">
-                    <span className="text-xs font-black text-red-700 uppercase">ออก</span>
-                    <span className="font-black text-red-900 text-base sm:text-lg">
-                      {new Date(todayRecord.check_out_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                )}
-                {todayRecord.work_hours && (
-                  <div className="flex items-center justify-between rounded-xl bg-gradient-to-r from-blue-50 to-cyan-50 px-4 py-3 border-2 border-blue-300">
-                    <span className="text-xs font-black text-blue-700 uppercase">ทำงาน</span>
-                    <span className="font-black text-blue-900 text-base sm:text-lg">{todayRecord.work_hours} ชม.</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Status Indicators */}
-              {(todayRecord.is_late || todayRecord.is_early_leave || todayRecord.ot_minutes > 0 || (!todayRecord.is_late && !todayRecord.is_early_leave && !isCheckedIn)) && (
-                <div className="flex flex-wrap gap-2">
-                  {todayRecord.is_late && (
-                    <Badge tone="error" dot>
-                      มาสาย {formatDuration(todayRecord.late_minutes)} (หัก ฿{(Math.floor(todayRecord.late_minutes / 5) * LATE_DEDUCTION_PER_5MIN).toFixed(0)})
-                    </Badge>
-                  )}
-                  {todayRecord.is_early_leave && (
-                    <Badge tone="warning" dot>
-                      ออกก่อน {formatDuration(todayRecord.early_leave_minutes)}
-                    </Badge>
-                  )}
-                  {todayRecord.ot_minutes > 0 && (
-                    <Badge tone="info" dot>
-                      OT {formatDuration(todayRecord.ot_minutes)}
-                    </Badge>
-                  )}
-                  {!todayRecord.is_late && !todayRecord.is_early_leave && !isCheckedIn && (
-                    <Badge tone="success" dot>ตรงเวลา</Badge>
-                  )}
-                </div>
-              )}
-            </div>
-          </CardBody>
-        </Card>
-      )}
-
-      {/* Auto OT Notification */}
-      {pendingOT && (
-        <div className="flex items-start gap-3 rounded-2xl bg-gradient-to-r from-cyan-50 to-blue-50 border-2 border-cyan-300 p-4">
-          <AlertTriangle className="h-5 w-5 text-cyan-600 shrink-0 mt-0.5 font-black" />
-          <div>
-            <p className="font-black text-cyan-900 text-sm sm:text-base">OT อัตโนมัติ</p>
-            <p className="text-xs sm:text-sm text-cyan-700 mt-1 font-semibold">
-              {pendingOT.start_time} - {pendingOT.end_time} รอการอนุมัติ
-            </p>
-          </div>
         </div>
-      )}
+      ) : todayRecord && (() => {
+        const sh = shifts.find((s) => s.id === todayRecord.shift_id);
+        const br = branches.find((b) => b.id === todayRecord.branch_id);
+        const hm = (iso: string) => new Date(iso).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+        const mins = (iso: string) => { const [h, m] = hm(iso).split(':').map(Number); return h * 60 + m; };
+        const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+        // Progress through the shift: check-in → check-out (or now) against shift start → end.
+        const s0 = sh ? toMin(sh.start_time) : null;
+        const s1 = sh ? toMin(sh.end_time) : null;
+        const endIso = todayRecord.check_out_at ?? now.toISOString();
+        const progress = s0 != null && s1 != null && s1 > s0
+          ? Math.min(100, Math.max(0, ((mins(endIso) - s0) / (s1 - s0)) * 100))
+          : null;
+        const hours = todayRecord.check_out_at
+          ? Number(todayRecord.work_hours) || (new Date(todayRecord.check_out_at).getTime() - new Date(todayRecord.check_in_at!).getTime()) / 3600000
+          : null;
+        const cells = [
+          { label: 'เข้า', value: hm(todayRecord.check_in_at!), color: todayRecord.is_late ? 'var(--danger)' : 'var(--success)' },
+          { label: 'ออก', value: todayRecord.check_out_at ? hm(todayRecord.check_out_at) : '--:--', color: todayRecord.is_early_leave ? '#D97706' : 'var(--ink)' },
+          { label: 'ทำงาน', value: hours != null ? `${hours.toLocaleString('th-TH', { maximumFractionDigits: 1 })} ชม.` : liveWorkDuration.slice(0, 5), color: 'var(--brand)' },
+        ];
+        return (
+          <motion.section
+            initial={{ opacity: 0, y: 14, rotateX: -8 }}
+            animate={{ opacity: 1, y: 0, rotateX: 0 }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            style={{ transformPerspective: 900 }}
+            className="m-card p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[15px] font-bold text-[var(--ink)]">วันนี้</p>
+              <p className="truncate text-xs text-[var(--ink-3)]">
+                {br?.name ?? ''}{sh ? ` · ${sh.start_time.slice(0, 5)}–${sh.end_time.slice(0, 5)}` : ''}
+              </p>
+            </div>
+            <div className="mt-3 grid grid-cols-3 divide-x divide-[var(--line)] rounded-2xl bg-[var(--bg)] py-3">
+              {cells.map((c, i) => (
+                <motion.div key={c.label} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.06 }} className="px-2 text-center">
+                  <p className="text-xs text-[var(--ink-3)]">{c.label}</p>
+                  <p className="num mt-0.5 text-[20px] font-bold leading-tight" style={{ color: c.color }}>{c.value}</p>
+                </motion.div>
+              ))}
+            </div>
+            {progress != null && (
+              <div className="mt-3">
+                <div className="h-2 overflow-hidden rounded-full bg-[var(--bg)]">
+                  <motion.div
+                    className="h-full rounded-full"
+                    style={{ background: 'var(--brand-grad)' }}
+                    initial={{ width: 0 }}
+                    animate={{ width: `${progress}%` }}
+                    transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-[var(--ink-3)]">
+                  {isCheckedOut ? `ทำงานไป ${Math.round(progress)}% ของกะ` : <>เหลือเวลาในกะ <span className="num font-semibold text-[var(--ink)]">{formatDuration(Math.max(0, s1! - mins(now.toISOString())))}</span></>}
+                </p>
+              </div>
+            )}
+            {(todayRecord.is_late || todayRecord.is_early_leave || todayRecord.ot_minutes > 0 || isCheckedOut) && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {todayRecord.is_late && (
+                  <Badge tone="error" dot>มาสาย {formatDuration(todayRecord.late_minutes)} · หัก ฿{Math.floor(todayRecord.late_minutes / 5) * LATE_DEDUCTION_PER_5MIN}</Badge>
+                )}
+                {todayRecord.is_early_leave && <Badge tone="warning" dot>ออกก่อน {formatDuration(todayRecord.early_leave_minutes)}</Badge>}
+                {todayRecord.ot_minutes > 0 && <Badge tone="info" dot>OT {formatDuration(todayRecord.ot_minutes)}</Badge>}
+                {isCheckedOut && !todayRecord.is_late && !todayRecord.is_early_leave && <Badge tone="success" dot>ตรงเวลา</Badge>}
+              </div>
+            )}
+          </motion.section>
+        );
+      })()}
 
+      {pendingOT && (
+        <Callout tone="info" icon={<AlertTriangle className="h-5 w-5" />} title="OT อัตโนมัติ">
+          {pendingOT.start_time} - {pendingOT.end_time} รอการอนุมัติ
+        </Callout>
+      )}
       {gpsNoticeOpen && (
         <Modal
           open
