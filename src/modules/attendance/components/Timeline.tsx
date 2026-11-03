@@ -1,38 +1,55 @@
 import { useState, useEffect, useCallback } from 'react';
+import { motion, MotionConfig } from 'framer-motion';
+import { Clock, Radio } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Badge, EmptyState } from '@/components/ui';
 import type { AttendanceRecord, Profile, Shift } from '@/lib/types';
-import { Clock } from 'lucide-react';
-import { formatDuration } from '@/lib/timezone';
+import { bangkokToday, formatBangkokTime, formatDuration } from '@/lib/timezone';
+
+type Row = AttendanceRecord & { profile?: Profile };
+
+// Day bar spans 06:00–24:00 Bangkok time.
+const START_HOUR = 6;
+const END_HOUR = 24;
+const TOTAL = (END_HOUR - START_HOUR) * 60;
+const HOURS = Array.from({ length: (END_HOUR - START_HOUR) / 3 + 1 }, (_, i) => START_HOUR + i * 3);
+
+const bkkMinutes = (d: Date) => {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).format(d).split(':').map(Number);
+  return (h % 24) * 60 + m;
+};
+const pos = (min: number) => Math.min(100, Math.max(0, ((min - START_HOUR * 60) / TOTAL) * 100));
+const clock = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const initial = (name?: string | null) => {
+  const n = (name || '?').trim().replace(/^(พี่|น้อง|นางสาว|นาย|นาง|คุณ)\s*/, '') || '?';
+  return (n.match(/^[เแโใไ]?.[ัิ-ฺ็-๎]*/u)?.[0] ?? '?').toUpperCase();
+};
 
 export function Timeline() {
   const { activeBranch } = useAuth();
-  const [records, setRecords] = useState<(AttendanceRecord & { profile?: Profile })[]>([]);
+  const [records, setRecords] = useState<Row[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [now, setNow] = useState(new Date());
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
+    const timer = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(timer);
   }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
     let attendanceQuery = supabase.from('attendance')
       .select('*, profile:profiles(id, full_name)')
-      .gte('check_in_at', todayStart.toISOString())
+      .gte('check_in_at', `${bangkokToday()}T00:00:00+07:00`)
       .order('check_in_at', { ascending: true });
     if (activeBranch?.id) attendanceQuery = attendanceQuery.eq('branch_id', activeBranch.id);
     const [att, sh] = await Promise.all([
       attendanceQuery,
       supabase.from('shifts').select('*').eq('is_active', true),
     ]);
-    if (att.data) setRecords(att.data as (AttendanceRecord & { profile?: Profile })[]);
+    if (att.data) setRecords(att.data as Row[]);
     if (sh.data) setShifts(sh.data as Shift[]);
     setLoading(false);
   }, [activeBranch?.id]);
@@ -52,148 +69,124 @@ export function Timeline() {
     };
   }, [loadData]);
 
-  // Timeline: 6:00 - 24:00 (18 hours)
-  const START_HOUR = 6;
-  const END_HOUR = 24;
-  const totalMinutes = (END_HOUR - START_HOUR) * 60;
+  const nowMin = bkkMinutes(now);
+  const livePct = pos(nowMin);
+  const working = records.filter((r) => r.check_in_at && !r.check_out_at).length;
+  const late = records.filter((r) => r.is_late).length;
 
-  const toMinutes = (iso: string | null): number | null => {
-    if (!iso) return null;
-    const d = new Date(iso);
-    const mins = d.getHours() * 60 + d.getMinutes() - START_HOUR * 60;
-    return mins < 0 ? 0 : mins > totalMinutes ? totalMinutes : mins;
-  };
-
-  const fmtHM = (mins: number) => {
-    const h = Math.floor(mins / 60) + START_HOUR;
-    const m = mins % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  };
-
-  const liveTimeMinutes = now.getHours() * 60 + now.getMinutes();
-  const liveLinePercent = ((liveTimeMinutes - START_HOUR * 60) / totalMinutes) * 100;
+  const Axis = () => (
+    <div className="relative h-5">
+      {HOURS.map((h) => (
+        <span key={h} className="num absolute top-0 -translate-x-1/2 text-[11px] text-[var(--ink-3)]" style={{ left: `${pos(h * 60)}%` }}>
+          {String(h).padStart(2, '0')}
+        </span>
+      ))}
+    </div>
+  );
 
   return (
-    <Card animate>
-      <CardBody className="overflow-hidden">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="label-mono text-[10px] uppercase tracking-[0.18em] text-surface-500">LIVE ATTENDANCE / TODAY</p>
-            <h3 className="mt-1 font-display text-xl font-semibold text-primary-900 sm:text-2xl">Timeline วันนี้</h3>
+    <MotionConfig reducedMotion="user">
+      <div className="space-y-4 sm:space-y-5">
+        <section className="m-card relative overflow-hidden p-4 text-white sm:p-5" style={{ background: 'var(--brand-grad)' }}>
+          <span className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/10" />
+          <div className="relative flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm text-white/80">ไทม์ไลน์วันนี้ · {activeBranch?.name ?? 'ทุกสาขา'}</p>
+              <p className="num mt-1 text-3xl font-bold">{formatBangkokTime(now.toISOString())}</p>
+            </div>
+            <span className={`inline-flex min-h-[32px] items-center gap-2 rounded-full px-3 text-xs font-semibold ${realtimeConnected ? 'bg-white text-[var(--success)]' : 'bg-white/20 text-white'}`}>
+              {realtimeConnected ? (
+                <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-60" /><span className="relative h-2 w-2 rounded-full bg-[var(--success)]" /></span>
+              ) : <Radio size={14} />}
+              {realtimeConnected ? 'LIVE' : 'กำลังเชื่อมต่อ'}
+            </span>
           </div>
-          <div className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-medium ${realtimeConnected ? 'bg-success-50 text-success-700' : 'bg-surface-soft text-surface-400'}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${realtimeConnected ? 'animate-pulse bg-success-500' : 'bg-surface-300'}`} />
-            {realtimeConnected ? 'LIVE อัปเดตเรียลไทม์' : 'กำลังเชื่อมต่อ'}
+          <div className="relative mt-4 grid grid-cols-3 gap-2">
+            {[['เข้างาน', records.length], ['กำลังทำงาน', working], ['มาสาย', late]].map(([label, v]) => (
+              <div key={label} className="rounded-2xl bg-white/15 px-3 py-2">
+                <p className="text-xs text-white/80">{label}</p>
+                <p className="num text-xl font-bold">{v}</p>
+              </div>
+            ))}
           </div>
-        </div>
+        </section>
 
-        {loading ? (
-          <p className="py-8 text-center text-sm text-surface-400">กำลังโหลด...</p>
-        ) : records.length === 0 ? (
-          <EmptyState icon={<Clock className="h-6 w-6" />} title="ยังไม่มีการเข้างานวันนี้" />
-        ) : (
-          <div className="space-y-3">
-            <div className="relative ml-0 sm:ml-28">
-              <div className="relative h-5 rounded-xl bg-surface-soft/70">
-                {Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => i + START_HOUR).map((h) => (
-                  <span
-                    key={h}
-                    className="absolute top-1/2 -translate-y-1/2 font-mono text-[9px] text-surface-400"
-                    style={{ left: `${((h - START_HOUR) / (END_HOUR - START_HOUR)) * 100}%`, transform: 'translate(-50%, -50%)' }}
+        <section className="m-card p-3 sm:p-5">
+          {loading ? (
+            <div className="space-y-3" aria-busy="true" aria-label="กำลังโหลด">{[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-2xl bg-[var(--bg)]" />)}</div>
+          ) : records.length === 0 ? (
+            <div className="flex flex-col items-center px-6 py-12 text-center">
+              <span className="grid h-16 w-16 place-items-center rounded-full bg-[var(--brand-50)] text-[var(--brand)]"><Clock size={28} /></span>
+              <p className="mt-4 text-lg font-semibold text-[var(--ink)]">ยังไม่มีการเข้างานวันนี้</p>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <div className="sm:ml-44"><Axis /></div>
+              {records.map((r, i) => {
+                const inMin = r.check_in_at ? bkkMinutes(new Date(r.check_in_at)) : null;
+                const outMin = r.check_out_at ? bkkMinutes(new Date(r.check_out_at)) : nowMin;
+                const shift = shifts.find((s) => s.id === r.shift_id);
+                const open = !r.check_out_at;
+                return (
+                  <motion.div
+                    key={r.id}
+                    initial={{ opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: Math.min(i, 10) * 0.03, duration: 0.28 }}
+                    className="flex flex-col gap-1.5 rounded-2xl px-1 py-2 sm:flex-row sm:items-center sm:gap-3"
                   >
-                    {String(h).padStart(2, '0')}
-                  </span>
-                ))}
-                <div
-                  className="absolute inset-y-0 z-10 w-[2px] rounded-full bg-gradient-to-b from-emerald-300 via-emerald-500 to-green-600 shadow-[0_0_10px_rgba(16,185,129,0.7)]"
-                  style={{ left: `${Math.max(0, Math.min(100, liveLinePercent))}%` }}
-                >
-                  <span className="absolute -top-1 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full border-2 border-white bg-emerald-500 shadow-[0_0_16px_rgba(16,185,129,0.85)]" />
-                </div>
+                    <div className="flex min-w-0 items-center gap-2.5 sm:w-44 sm:shrink-0">
+                      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${r.is_late ? 'bg-red-500/10 text-[var(--danger)]' : 'bg-[var(--brand-50)] text-[var(--brand)]'}`} aria-hidden>{initial(r.profile?.full_name)}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-[var(--ink)]">{r.profile?.full_name ?? '—'}</p>
+                        <p className="num truncate text-xs text-[var(--ink-3)]">
+                          {r.check_in_at ? formatBangkokTime(r.check_in_at) : '--:--'} – {r.check_out_at ? formatBangkokTime(r.check_out_at) : 'ตอนนี้'}
+                          {r.is_late && <span className="text-[var(--danger)]"> · สาย {formatDuration(r.late_minutes)}</span>}
+                          {r.ot_minutes > 0 && <span className="text-[var(--success)]"> · OT {formatDuration(r.ot_minutes)}</span>}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="relative h-9 w-full rounded-xl bg-[var(--bg)] sm:w-auto sm:flex-1">
+                      {HOURS.slice(1, -1).map((h) => <span key={h} className="absolute inset-y-1 w-px bg-[var(--line)]" style={{ left: `${pos(h * 60)}%` }} aria-hidden />)}
+                      {shift && (
+                        <span
+                          className="absolute inset-y-1.5 rounded-lg border border-dashed border-[var(--brand)]/40"
+                          style={{ left: `${pos(clock(shift.start_time))}%`, width: `${pos(clock(shift.end_time)) - pos(clock(shift.start_time))}%` }}
+                          title={`${shift.name} ${shift.start_time.slice(0, 5)}–${shift.end_time.slice(0, 5)}`}
+                          aria-hidden
+                        />
+                      )}
+                      {inMin != null && (
+                        <motion.span
+                          className="absolute inset-y-2.5 rounded-full"
+                          style={{
+                            left: `${pos(inMin)}%`,
+                            width: `${Math.max(1.5, pos(outMin) - pos(inMin))}%`,
+                            background: r.is_late ? 'linear-gradient(90deg,#E5383B,#FF6A13)' : r.is_early_leave ? 'linear-gradient(90deg,#F59E0B,#FB923C)' : 'var(--brand-grad)',
+                            transformOrigin: 'left',
+                          }}
+                          initial={{ scaleX: 0 }}
+                          animate={{ scaleX: 1 }}
+                          transition={{ delay: Math.min(i, 10) * 0.03 + 0.1, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                        >
+                          {open && <span className="absolute -right-1 top-1/2 h-3 w-3 -translate-y-1/2 animate-pulse rounded-full bg-[var(--brand)] ring-2 ring-[var(--surface)]" />}
+                        </motion.span>
+                      )}
+                      <span className="absolute -inset-y-1 w-0.5 rounded-full bg-[var(--success)]" style={{ left: `${livePct}%` }} aria-hidden />
+                    </div>
+                  </motion.div>
+                );
+              })}
+              <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 pt-3 text-xs text-[var(--ink-3)] sm:ml-44">
+                <span className="flex items-center gap-1.5"><span className="h-2 w-4 rounded-full" style={{ background: 'var(--brand-grad)' }} /> เวลาทำงาน</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-4 rounded-full bg-[var(--danger)]" /> มาสาย</span>
+                <span className="flex items-center gap-1.5"><span className="h-3 w-4 rounded border border-dashed border-[var(--brand)]/60" /> เวลากะ</span>
+                <span className="flex items-center gap-1.5"><span className="h-3 w-0.5 bg-[var(--success)]" /> เวลาปัจจุบัน</span>
               </div>
             </div>
-
-            {shifts.length > 0 && (
-              <div className="relative ml-0 sm:ml-28 mb-1 h-2.5 rounded-full bg-surface-soft/80">
-                {shifts.map((s) => {
-                  const [sh, sm] = s.start_time.split(':').map(Number);
-                  const [eh, em] = s.end_time.split(':').map(Number);
-                  const startMin = (sh * 60 + sm) - START_HOUR * 60;
-                  const endMin = (eh * 60 + em) - START_HOUR * 60;
-                  const left = Math.max(0, (startMin / totalMinutes) * 100);
-                  const width = Math.min(100, ((endMin - startMin) / totalMinutes) * 100);
-                  return (
-                    <div
-                      key={s.id}
-                      className="absolute top-0 h-full rounded-full border border-primary-100 bg-primary-100/80"
-                      style={{ left: `${left}%`, width: `${Math.max(width, 6)}%` }}
-                      title={`${s.name} ${s.start_time}-${s.end_time}`}
-                    />
-                  );
-                })}
-              </div>
-            )}
-
-            {records.map((r) => {
-              const inMin = toMinutes(r.check_in_at);
-              const outMin = toMinutes(r.check_out_at);
-              const barLeft = inMin != null ? (inMin / totalMinutes) * 100 : 0;
-              const barWidth = inMin != null && outMin != null ? ((outMin - inMin) / totalMinutes) * 100 : 0;
-
-              return (
-                <div key={r.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-                  <div className="w-full shrink-0 truncate text-sm font-medium text-primary-900 sm:w-28">
-                    {r.profile?.full_name ?? '—'}
-                  </div>
-                  <div className="relative h-12 flex-1 overflow-hidden rounded-2xl border border-surface-200 bg-surface-soft/80 shadow-sm">
-                    {shifts.filter((s) => s.id === r.shift_id).map((s) => {
-                      const [sh, sm] = s.start_time.split(':').map(Number);
-                      const [eh, em] = s.end_time.split(':').map(Number);
-                      const sMin = (sh * 60 + sm) - START_HOUR * 60;
-                      const eMin = (eh * 60 + em) - START_HOUR * 60;
-                      return (
-                        <div
-                          key={s.id}
-                          className="absolute inset-y-1 rounded-xl border border-primary-100 bg-primary-50/80"
-                          style={{
-                            left: `${Math.max(0, (sMin / totalMinutes) * 100)}%`,
-                            width: `${Math.min(100, ((eMin - sMin) / totalMinutes) * 100)}%`,
-                          }}
-                        />
-                      );
-                    })}
-
-                    {inMin != null && (
-                      <div
-                        className={`absolute inset-y-1.5 rounded-full border border-white/70 ${
-                          r.is_late ? 'bg-gradient-to-r from-red-400 to-red-500' : r.is_early_leave ? 'bg-gradient-to-r from-amber-400 to-orange-400' : 'bg-gradient-to-r from-emerald-400 to-green-500'
-                        } shadow-[0_3px_10px_rgba(16,185,129,0.25)]`}
-                        style={{ left: `${barLeft}%`, width: `${Math.max(8, barWidth)}%` }}
-                      >
-                        <span className="absolute -top-4 left-0 text-[8px] font-mono text-surface-500 sm:text-[9px]">
-                          {fmtHM(inMin)}
-                        </span>
-                        {outMin != null && (
-                          <span className="absolute -top-4 right-0 text-[8px] font-mono text-surface-500 sm:text-[9px]">
-                            {fmtHM(outMin)}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="absolute inset-y-0 z-10 w-[2px] bg-gradient-to-b from-emerald-200 via-emerald-500 to-green-600 shadow-[0_0_10px_rgba(16,185,129,0.7)]" style={{ left: `${Math.max(0, Math.min(100, liveLinePercent))}%` }} />
-
-                    <div className="absolute right-1 top-1/2 z-20 flex -translate-y-1/2 gap-1">
-                      {r.is_late && <Badge tone="error" className="text-[8px] py-0">สาย</Badge>}
-                      {r.ot_minutes > 0 && <Badge tone="info" className="text-[8px] py-0">OT {formatDuration(r.ot_minutes)}</Badge>}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </CardBody>
-    </Card>
+          )}
+        </section>
+      </div>
+    </MotionConfig>
   );
 }

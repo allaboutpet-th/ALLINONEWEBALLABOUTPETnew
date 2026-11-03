@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, CalendarDays, XCircle, Filter, Star } from 'lucide-react';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { ChevronLeft, ChevronRight, CalendarDays, XCircle, Star, Plus, PartyPopper, Users } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Badge, Button, Modal } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
 import type { AttendanceRecord, Profile, Shift, Branch, Holiday } from '@/lib/types';
 import { bangkokToday, toBangkokDate, formatBangkokTime } from '@/lib/timezone';
 
@@ -18,16 +19,19 @@ const STATUS_COLORS: Record<string, { bg: string; text: string; label: string }>
 };
 
 const BRANCH_DOT_COLORS = ['#3D7BF5', '#0EA5E9', '#F97316', '#3FA66B', '#8B5CF6', '#06B6D4'];
-const MAX_VISIBLE_PER_DAY = 3;
 
-function formatThaiFullDate(dateString: string) {
-  const d = new Date(`${dateString}T00:00:00+07:00`);
-  const weekday = d.toLocaleDateString('th-TH', { weekday: 'long' });
-  const day = d.toLocaleDateString('th-TH', { day: 'numeric' });
-  const month = d.toLocaleDateString('th-TH', { month: 'long' });
-  const year = d.toLocaleDateString('th-TH', { year: 'numeric' });
-  return `${weekday}ที่ ${day} ${month} ${year}`;
-}
+// Calendar days are plain Y-M-D strings; noon +07:00 keeps them on the same Bangkok day in any browser time zone.
+const ymd = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const bkkNoon = (dateStr: string) => new Date(`${dateStr}T12:00:00+07:00`);
+const fullThai = (dateStr: string) =>
+  bkkNoon(dateStr).toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const initial = (name?: string | null) => {
+  const n = (name || '?').trim().replace(/^(พี่|น้อง|นางสาว|นาย|นาง|คุณ)\s*/, '') || '?';
+  return (n.match(/^[เแโใไ]?.[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*/u)?.[0] ?? '?').toUpperCase();
+};
+const statusOf = (rec: AttendanceRecord) =>
+  rec.is_late ? 'late' : rec.status === 'leave' || rec.status === 'absent' || rec.status === 'holiday' ? rec.status : 'present';
+const STATUS_LABEL: Record<string, string> = { present: 'มาตรงเวลา', late: 'สาย', leave: 'ลา', absent: 'ขาด', holiday: 'หยุด' };
 
 function getBranchDot(branchId: string, branchColorMap: Map<string, number>) {
   const idx = branchColorMap.get(branchId) ?? 0;
@@ -53,12 +57,10 @@ export function AttendanceCalendar() {
   const [manualIn, setManualIn] = useState('');
   const [manualOut, setManualOut] = useState('');
   const [saving, setSaving] = useState(false);
-  const [hoveredCell, setHoveredCell] = useState<string | null>(null);
-  const [dayDetailDate, setDayDetailDate] = useState<string | null>(null);
   const [filterShiftId, setFilterShiftId] = useState<string | null>(null);
   const [filterBranchId, setFilterBranchId] = useState<string | null>(null);
-  const [usualShiftMap, setUsualShiftMap] = useState<Record<string, string>>({});
-  const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
+  const [usualShiftMap] = useState<Record<string, string>>({});
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
 
   const isPrivileged = hasRole(['owner', 'super_admin']) || access.attendance === 'full';
 
@@ -67,8 +69,8 @@ export function AttendanceCalendar() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    const monthStartStr = toBangkokDate(new Date(year, month, 1));
-    const monthEndStr = toBangkokDate(new Date(year, month + 1, 0));
+    const monthStartStr = ymd(year, month, 1);
+    const monthEndStr = ymd(year, month, new Date(year, month + 1, 0).getDate());
     const monthStart = `${monthStartStr}T00:00:00+07:00`;
     const monthEnd = `${monthEndStr}T23:59:59+07:00`;
 
@@ -92,7 +94,7 @@ export function AttendanceCalendar() {
       shiftQuery,
       supabase.from('branches').select('*').order('name'),
       supabase.from('user_branches').select('user_id, branch_id'),
-      supabase.from('holidays').select('*').eq('is_active', true).gte('date', toBangkokDate(new Date(year, month, 1))).lte('date', toBangkokDate(new Date(year, month + 1, 0))),
+      supabase.from('holidays').select('*').eq('is_active', true).gte('date', monthStartStr).lte('date', monthEndStr),
     ]);
 
     if (att.data) setRecords(att.data as AttendanceRecord[]);
@@ -134,13 +136,12 @@ export function AttendanceCalendar() {
     return map;
   }, [profiles]);
 
-  const daysInMonth = useMemo(() => {
-    const first = new Date(year, month, 1);
-    const last = new Date(year, month + 1, 0);
-    const offset = first.getDay();
-    const cells: (Date | null)[] = [];
-    for (let i = 0; i < offset; i++) cells.push(null);
-    for (let d = 1; d <= last.getDate(); d++) cells.push(new Date(year, month, d));
+  const gridCells = useMemo(() => {
+    const offset = (new Date(year, month, 1).getDay() + 6) % 7; // Monday first
+    const last = new Date(year, month + 1, 0).getDate();
+    const cells: (string | null)[] = Array(offset).fill(null);
+    for (let d = 1; d <= last; d++) cells.push(ymd(year, month, d));
+    while (cells.length % 7) cells.push(null);
     return cells;
   }, [year, month]);
 
@@ -174,8 +175,8 @@ export function AttendanceCalendar() {
 
   const todayStr = bangkokToday();
 
-  const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setCurrentDate(new Date(year, month + 1, 1));
+  const prevMonth = () => { setPickedDay(null); setCurrentDate(new Date(year, month - 1, 1)); };
+  const nextMonth = () => { setPickedDay(null); setCurrentDate(new Date(year, month + 1, 1)); };
 
   const openDay = (date: Date, userId?: string) => {
     const dateStr = toBangkokDate(date);
@@ -305,243 +306,194 @@ export function AttendanceCalendar() {
     return shifts.filter((s) => !s.branch_id || s.branch_id === assignBranchId);
   }, [shifts, assignBranchId]);
 
-  const selectedProfile = profiles.find((p) => p.id === selectedUserId);
   const selectedShift = shifts.find((s) => s.id === assignShiftId);
 
-  const hoveredRecords = hoveredCell ? (recordsByDate.get(hoveredCell) ?? []) : [];
-  const visibleDates = Array.from({ length: new Date(year, month + 1, 0).getDate() }, (_, i) => new Date(year, month, i + 1));
-  const visibleDayRecords = visibleDates
-    .map((date) => ({
-      date,
-      dateStr: toBangkokDate(date),
-      records: (recordsByDate.get(toBangkokDate(date)) ?? []).slice().sort((a, b) => {
-        const aName = profileById.get(a.user_id)?.full_name ?? '';
-        const bName = profileById.get(b.user_id)?.full_name ?? '';
-        return aName.localeCompare(bName);
-      }),
-    }))
-    .filter(({ records }) => records.length > 0 || holidaysByDate.has(toBangkokDate(new Date(year, month, 1))));
-
-  const toggleDayExpanded = (dateStr: string) => {
-    setExpandedDays((prev) => ({ ...prev, [dateStr]: !prev[dateStr] }));
-  };
+  const sortByName = (list: AttendanceRecord[]) =>
+    list.slice().sort((a, b) => (profileById.get(a.user_id)?.full_name ?? '').localeCompare(profileById.get(b.user_id)?.full_name ?? ''));
+  const inMonth = todayStr.startsWith(ymd(year, month, 1).slice(0, 8));
+  const activeDay = pickedDay ?? (inMonth ? todayStr : ymd(year, month, 1));
+  const dayRecs = sortByName(recordsByDate.get(activeDay) ?? []);
+  const dayHoliday = holidaysByDate.get(activeDay);
+  const monthCount = filteredRecords.filter((r) => r.check_in_at).length;
+  const monthLate = filteredRecords.filter((r) => r.is_late).length;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center justify-center gap-2 sm:gap-3">
-          <button onClick={prevMonth} className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-surface-600 shadow-sm ring-1 ring-surface-200 transition-all duration-200 hover:bg-primary-50 hover:text-primary-700 hover:ring-primary-200">
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <div className="rounded-full bg-white px-4 py-2.5 shadow-sm ring-1 ring-surface-200 sm:px-5">
-            <h3 className="text-base font-semibold text-primary-900 sm:text-lg" style={{ letterSpacing: '-0.02em' }}>
-              {MONTHS[month]} {year + 543}
-            </h3>
+    <MotionConfig reducedMotion="user">
+    <div className="space-y-4 sm:space-y-5">
+      {/* Month header */}
+      <section className="m-card overflow-hidden">
+        <div className="relative flex items-center gap-2 p-3 text-white sm:p-4" style={{ background: 'var(--brand-grad)' }}>
+          <span className="pointer-events-none absolute -right-10 -top-14 h-40 w-40 rounded-full bg-white/10" />
+          <button onClick={prevMonth} aria-label="เดือนก่อนหน้า" className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/15 transition hover:bg-white/25 active:scale-95"><ChevronLeft size={22} /></button>
+          <div className="relative min-w-0 flex-1 text-center">
+            <p className="text-xs text-white/80">ปฏิทินกะ · {activeBranch?.name ?? 'ทุกสาขา'}</p>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.p key={`${year}-${month}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }} className="truncate text-xl font-bold sm:text-2xl">
+                {MONTHS[month]} {year + 543}
+              </motion.p>
+            </AnimatePresence>
           </div>
-          <button onClick={nextMonth} className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-surface-600 shadow-sm ring-1 ring-surface-200 transition-all duration-200 hover:bg-primary-50 hover:text-primary-700 hover:ring-primary-200">
-            <ChevronRight className="h-4 w-4" />
+          <button onClick={nextMonth} aria-label="เดือนถัดไป" className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/15 transition hover:bg-white/25 active:scale-95"><ChevronRight size={22} /></button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 p-3 sm:p-4">
+          <button onClick={() => { setPickedDay(null); setCurrentDate(new Date()); }} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] transition hover:text-[var(--ink)]">
+            <CalendarDays size={16} /> วันนี้
           </button>
-        </div>
-        <div className="flex items-center justify-center gap-2 sm:justify-end">
-          {activeBranch ? (
-            <Badge tone="info" dot>{activeBranch.name}</Badge>
-          ) : (
-            <Badge tone="neutral" dot>ทุกสาขา</Badge>
-          )}
-          <Button size="sm" variant="secondary" onClick={openManualAdd} leftIcon={<span className="text-sm leading-none">＋</span>}>
-            เพิ่มบันทึก
-          </Button>
-          <Button size="sm" variant="secondary" onClick={() => setCurrentDate(new Date())} leftIcon={<CalendarDays className="h-3.5 w-3.5" />}>
-            วันนี้
-          </Button>
-        </div>
-      </div>
-
-      {/* Filter bar + Legend */}
-      <div className="flex flex-col gap-3 rounded-2xl bg-white px-3 py-3 shadow-sm ring-1 ring-surface-200 sm:px-4">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <span className="flex items-center gap-1 text-[10px] font-medium text-surface-500 sm:text-xs"><Filter className="h-3 w-3" /> ตัวกรอง:</span>
           {!activeBranch && allBranches.length > 1 && (
-            <select value={filterBranchId ?? ''} onChange={(e) => setFilterBranchId(e.target.value || null)} className='rounded-full border border-surface-200 bg-white px-2 py-1 text-[10px] text-surface-600 sm:text-xs'>
-              <option value=''>ทุกสาขา</option>
+            <select aria-label="กรองสาขา" value={filterBranchId ?? ''} onChange={(e) => setFilterBranchId(e.target.value || null)} className="min-h-[40px] rounded-full bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] outline-none">
+              <option value="">ทุกสาขา</option>
               {allBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           )}
           {shifts.length > 1 && (
-            <select value={filterShiftId ?? ''} onChange={(e) => setFilterShiftId(e.target.value || null)} className='rounded-full border border-surface-200 bg-white px-2 py-1 text-[10px] text-surface-600 sm:text-xs'>
-              <option value=''>ทุกกะ</option>
-              {shifts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <select aria-label="กรองกะ" value={filterShiftId ?? ''} onChange={(e) => setFilterShiftId(e.target.value || null)} className="min-h-[40px] rounded-full bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] outline-none">
+              <option value="">ทุกกะ</option>
+              {shifts.map((sh) => <option key={sh.id} value={sh.id}>{sh.name}</option>)}
             </select>
           )}
           {(filterShiftId || filterBranchId) && (
-            <button onClick={() => { setFilterShiftId(null); setFilterBranchId(null); }} className='text-[10px] text-primary-600 hover:text-primary-800 sm:text-xs'>ล้างตัวกรอง</button>
+            <button onClick={() => { setFilterShiftId(null); setFilterBranchId(null); }} className="min-h-[40px] px-2 text-sm font-medium text-[var(--link)]">ล้างตัวกรอง</button>
+          )}
+          <span className="num ml-auto hidden text-sm text-[var(--ink-3)] sm:inline">{monthCount} รายการ · สาย {monthLate}</span>
+          {isPrivileged && (
+            <button onClick={openManualAdd} className="m-btn inline-flex min-h-[40px] items-center gap-1.5 !rounded-full px-4 text-sm"><Plus size={16} /> เพิ่มบันทึก</button>
           )}
         </div>
-        <div className='flex flex-wrap items-center gap-2 sm:gap-3'>
-          <span className="text-[10px] font-medium text-surface-500 sm:text-xs">สถานะ:</span>
-          {Object.entries(STATUS_COLORS).map(([key, val]) => (
-            <div key={key} className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full sm:h-3 sm:w-3" style={{ background: val.bg, border: `1px solid ${val.text}22` }} />
-              <span className="text-[10px] text-surface-600 sm:text-xs">{val.label}</span>
+      </section>
+
+      {loading ? (
+        <div className="m-card h-[420px] animate-pulse" aria-busy="true" aria-label="กำลังโหลด" />
+      ) : profiles.length === 0 ? (
+        <p className="m-card py-12 text-center text-[var(--ink-3)]">ไม่มีพนักงานในสาขาที่เลือก</p>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
+          {/* Month grid */}
+          <section className="m-card p-2 sm:p-4" aria-label="ปฏิทิน">
+            <div className="grid grid-cols-7 pb-2 text-center text-xs font-semibold text-[var(--ink-3)] sm:text-sm">
+              {WEEKDAYS.map((w, i) => <span key={w} className={i >= 5 ? 'text-[var(--brand)]' : ''}>{w}</span>)}
             </div>
-          ))}
-          <div className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full sm:h-3 sm:w-3" style={{ background: '#FEE2E2', border: '1px solid #991B1B22' }} />
-            <span className="text-[10px] text-surface-600 sm:text-xs">วันหยุด</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Star className="h-2.5 w-2.5 text-primary-500 sm:h-3 sm:w-3" />
-            <span className="text-[10px] text-surface-600 sm:text-xs">กะประจำ</span>
-          </div>
-        </div>
-      </div>
-
-      <Card animate>
-        <CardBody className="p-2 sm:p-4">
-          {loading ? (
-            <p className="py-8 text-center text-sm text-surface-400">กำลังโหลด...</p>
-          ) : profiles.length === 0 ? (
-            <p className="py-8 text-center text-sm text-surface-400">ไม่มีพนักงานในสาขาที่เลือก</p>
-          ) : (
-            <div className="space-y-3">
-              {visibleDayRecords.filter(({ records }) => records.length > 0).length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-surface-200 bg-surface-soft/50 p-6 text-center text-sm text-surface-500">
-                  ไม่มีข้อมูลเข้างานในเดือนนี้
-                </div>
-              ) : (
-                visibleDayRecords
-                  .filter(({ records }) => records.length > 0)
-                  .map(({ date, dateStr, records }) => {
-                    const isExpanded = !!expandedDays[dateStr];
-                    const visibleRecords = isExpanded ? records : records.slice(0, MAX_VISIBLE_PER_DAY);
-                    const remaining = records.length - visibleRecords.length;
-
-                    return (
-                      <div key={dateStr} className="rounded-2xl border border-surface-200 bg-gradient-to-br from-white to-surface-soft/50 p-3 shadow-sm sm:p-4">
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-200 to-yellow-300 font-mono text-[11px] font-bold text-primary-900 shadow-sm">
-                              {date.getDate()}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate text-[10px] font-medium uppercase tracking-[0.08em] text-surface-500 sm:text-xs">{date.toLocaleDateString('th-TH', { weekday: 'long' })}</p>
-                              <p className="truncate text-xs font-semibold text-primary-900 sm:text-sm">{formatThaiFullDate(dateStr)}</p>
-                            </div>
-                          </div>
-                          <span className="rounded-full bg-surface-soft px-2 py-1 text-[10px] font-medium text-surface-600 sm:text-xs">
-                            {records.length} คน
-                          </span>
-                        </div>
-
-                        <div className="space-y-2">
-                          {visibleRecords.map((rec) => {
-                            const emp = profileById.get(rec.user_id);
-                            const shift = rec.shift_id ? shifts.find((s) => s.id === rec.shift_id) : null;
-                            const isUsual = rec.shift_id && usualShiftMap[rec.user_id] === rec.shift_id;
-                            const statusColor = rec.is_late
-                              ? STATUS_COLORS.late
-                              : rec.status === 'leave'
-                                ? STATUS_COLORS.leave
-                                : rec.status === 'absent'
-                                  ? STATUS_COLORS.absent
-                                  : rec.status === 'holiday'
-                                    ? STATUS_COLORS.holiday
-                                    : STATUS_COLORS.present;
-                            const branchDot = rec.branch_id ? getBranchDot(rec.branch_id, branchColorMap) : null;
-                            const statusLabel = rec.is_late ? 'สาย' : rec.status === 'leave' ? 'ลา' : rec.status === 'absent' ? 'ขาด' : rec.status === 'holiday' ? 'หยุด' : 'มาตรงเวลา';
-
-                            return (
-                              <button
-                                key={rec.id}
-                                type="button"
-                                onClick={() => { if (isPrivileged) openDay(date, rec.user_id); }}
-                                className={`w-full rounded-xl border border-surface-200 bg-white p-2.5 text-left shadow-sm transition ${isPrivileged ? 'cursor-pointer hover:bg-primary-50/40' : 'cursor-default'} `}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 items-center gap-2">
-                                    {branchDot && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: branchDot }} />}
-                                    <span className="truncate text-sm font-medium text-primary-900">{emp?.full_name ?? '—'}</span>
-                                    {isUsual && <Star className="h-3 w-3 shrink-0 text-primary-500" />}
-                                  </div>
-                                  <span className="rounded-full px-2 py-0.5 text-[10px] font-medium" style={{ background: statusColor.bg, color: statusColor.text }}>
-                                    {statusLabel}
-                                  </span>
-                                </div>
-
-                                <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-surface-500 sm:text-xs">
-                                  {shift && (
-                                    <span className="rounded-full bg-surface-soft px-2 py-0.5 text-surface-600">
-                                      {shift.name} • {shift.start_time.slice(0,5)}-{shift.end_time.slice(0,5)}
-                                    </span>
-                                  )}
-                                  <span className="font-mono text-surface-600">
-                                    {formatBangkokTime(rec.check_in_at)} - {formatBangkokTime(rec.check_out_at)}
-                                  </span>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {records.length > MAX_VISIBLE_PER_DAY && (
-                          <div className="mt-3 flex justify-center">
-                            <button
-                              type="button"
-                              onClick={() => toggleDayExpanded(dateStr)}
-                              className="rounded-full border border-primary-200 bg-primary-50 px-3 py-1.5 text-[10px] font-medium text-primary-700 transition hover:bg-primary-100 sm:text-xs"
-                            >
-                              {isExpanded ? 'ซ่อนคนเพิ่ม' : `ดูคนเพิ่มอีก ${remaining} คน`}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-              )}
-            </div>
-          )}
-        </CardBody>
-      </Card>
-
-      {/* Day detail popup — shows all employees for a day */}
-      {dayDetailDate && (() => {
-        const dayRecs = (recordsByDate.get(dayDetailDate) ?? []).slice().sort((a, b) => {
-          const aName = profileById.get(a.user_id)?.full_name ?? '';
-          const bName = profileById.get(b.user_id)?.full_name ?? '';
-          return aName.localeCompare(bName);
-        });
-        const dayHoliday = holidaysByDate.get(dayDetailDate);
-        return (
-          <Modal
-            open
-            onClose={() => setDayDetailDate(null)}
-            title={`รายชื่อพนักงาน ${dayDetailDate}`}
-            subtitle={`${dayRecs.length} คน${dayHoliday ? ` · วันหยุด: ${dayHoliday.name}` : ''}`}
-            footer={<Button variant='tertiary' onClick={() => setDayDetailDate(null)}>ปิด</Button>}
-          >
-            <div className='space-y-1.5 max-h-[60vh] overflow-y-auto'>
-              {dayRecs.map((rec) => {
-                const emp = profileById.get(rec.user_id);
-                const shift = rec.shift_id ? shifts.find((s) => s.id === rec.shift_id) : null;
-                const isUsual = rec.shift_id && usualShiftMap[rec.user_id] === rec.shift_id;
-                const statusColor = rec.is_late ? STATUS_COLORS.late : rec.status === 'leave' ? STATUS_COLORS.leave : rec.status === 'absent' ? STATUS_COLORS.absent : rec.status === 'holiday' ? STATUS_COLORS.holiday : STATUS_COLORS.present;
-                const branchDot = rec.branch_id ? getBranchDot(rec.branch_id, branchColorMap) : null;
-                const statusLabel = rec.is_late ? 'สาย' : rec.status === 'leave' ? 'ลา' : rec.status === 'absent' ? 'ขาด' : rec.status === 'holiday' ? 'หยุด' : 'มาตรงเวลา';
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+              {gridCells.map((d, i) => {
+                if (!d) return <span key={`e${i}`} />;
+                const recs = recordsByDate.get(d) ?? [];
+                const hol = holidaysByDate.get(d);
+                const late = recs.filter((r) => r.is_late).length;
+                const isToday = d === todayStr;
+                const isActive = d === activeDay;
                 return (
-                  <div key={rec.id} onClick={() => { setDayDetailDate(null); openDay(new Date(dayDetailDate + 'T00:00:00+07:00'), rec.user_id); }} className='flex items-center gap-2 rounded-card border border-surface-100 p-2.5 cursor-pointer hover:bg-primary-50/30 transition'>
-                    {branchDot && <span className='h-2 w-2 shrink-0 rounded-full' style={{ background: branchDot }} />}
-                    <span className='flex-1 text-sm font-medium text-primary-900'>{emp?.full_name ?? '?'}</span>
-                    {isUsual && <Star className='h-3 w-3 text-primary-500' />}
-                    {shift && <span className='text-xs text-surface-500'>{shift.name} ({shift.start_time.slice(0,5)}-{shift.end_time.slice(0,5)})</span>}
-                    <span className='font-mono text-xs text-surface-400'>{formatBangkokTime(rec.check_in_at)}–{formatBangkokTime(rec.check_out_at)}</span>
-                    <span className='rounded-pill px-2 py-0.5 text-[10px] font-medium' style={{ background: statusColor.bg, color: statusColor.text }}>{statusLabel}</span>
-                  </div>
+                  <motion.button
+                    key={d}
+                    type="button"
+                    onClick={() => setPickedDay(d)}
+                    whileTap={{ scale: 0.95 }}
+                    aria-pressed={isActive}
+                    aria-label={`${fullThai(d)} ${recs.length} คน${hol ? ` วันหยุด ${hol.name}` : ''}`}
+                    className={`relative flex min-h-[56px] min-w-0 flex-col items-center overflow-hidden rounded-xl p-1 text-left transition-colors sm:min-h-[96px] sm:items-stretch sm:rounded-2xl sm:p-2 ${
+                      isActive ? 'text-white' : hol ? 'bg-red-500/[.06] hover:bg-red-500/10' : 'hover:bg-[var(--bg)]'
+                    }`}
+                  >
+                    {isActive && <motion.span layoutId="cal-active" className="absolute inset-0 rounded-xl shadow-[0_8px_18px_rgba(242,78,10,.28)] sm:rounded-2xl" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
+                    <span className={`num relative grid h-7 w-7 place-items-center rounded-full text-sm font-bold ${isToday && !isActive ? 'bg-[var(--brand-50)] text-[var(--brand)] ring-2 ring-[var(--brand)]' : ''} ${!isActive && hol ? 'text-[var(--danger)]' : ''}`}>
+                      {Number(d.slice(8))}
+                    </span>
+                    {hol && <span className={`relative mt-0.5 hidden truncate text-[11px] font-medium sm:block ${isActive ? 'text-white/90' : 'text-[var(--danger)]'}`}>{hol.name}</span>}
+                    {recs.length > 0 && (
+                      <>
+                        {/* phone: dots */}
+                        <span className="relative mt-1 flex gap-0.5 sm:hidden" aria-hidden>
+                          <span className={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-white' : 'bg-[var(--brand)]'}`} />
+                          {late > 0 && <span className={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-white/70' : 'bg-[var(--danger)]'}`} />}
+                        </span>
+                        {/* desktop: avatar stack + count */}
+                        <span className="relative mt-auto hidden items-center gap-1.5 pt-1 sm:flex" aria-hidden>
+                          <span className="flex -space-x-2">
+                            {recs.slice(0, 2).map((r) => (
+                              <span key={r.id} className={`grid h-6 w-6 place-items-center rounded-full text-[10px] font-bold ring-2 ${isActive ? 'bg-white/25 text-white ring-transparent' : r.is_late ? 'bg-red-500/15 text-[var(--danger)] ring-[var(--surface)]' : 'bg-[var(--brand-50)] text-[var(--brand)] ring-[var(--surface)]'}`}>
+                                {initial(profileById.get(r.user_id)?.full_name)}
+                              </span>
+                            ))}
+                          </span>
+                          <span className={`num text-xs font-semibold ${isActive ? 'text-white' : 'text-[var(--ink-2)]'}`}>{recs.length > 2 ? `+${recs.length - 2}` : ''}</span>
+                        </span>
+                      </>
+                    )}
+                  </motion.button>
                 );
               })}
             </div>
-          </Modal>
-        );
-      })()}
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-[var(--ink-3)]">
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[var(--brand)]" /> มีคนเข้างาน</span>
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[var(--danger)]" /> มีคนสาย</span>
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-red-500/20 ring-1 ring-[var(--danger)]" /> วันหยุด</span>
+              <span className="flex items-center gap-1.5"><Star size={12} className="text-[var(--brand)]" /> กะประจำ</span>
+            </div>
+          </section>
+
+          {/* Day panel */}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.section
+              key={activeDay}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="m-card overflow-hidden lg:sticky lg:top-[calc(3.5rem+env(safe-area-inset-top)+5.5rem)]"
+              aria-live="polite"
+            >
+              <header className="border-b border-[var(--line)] p-4">
+                <p className="text-sm text-[var(--ink-3)]">{activeDay === todayStr ? 'วันนี้' : 'วันที่เลือก'}</p>
+                <h3 className="text-lg font-bold text-[var(--ink)]">{fullThai(activeDay)}</h3>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-2)]"><Users size={13} /> {dayRecs.length} คน</span>
+                  {dayHoliday && <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--danger)]"><PartyPopper size={13} /> {dayHoliday.name}</span>}
+                </div>
+              </header>
+              {dayRecs.length === 0 ? (
+                <div className="flex flex-col items-center px-6 py-12 text-center">
+                  <span className="grid h-14 w-14 place-items-center rounded-full bg-[var(--brand-50)] text-[var(--brand)]"><CalendarDays size={24} /></span>
+                  <p className="mt-3 font-semibold text-[var(--ink)]">ยังไม่มีบันทึกวันนี้</p>
+                  {isPrivileged && <button onClick={() => { openManualAdd(); setSelectedDate(activeDay); }} className="mt-3 min-h-[44px] px-3 text-sm font-semibold text-[var(--link)]">+ เพิ่มบันทึก</button>}
+                </div>
+              ) : (
+                <ul className="max-h-[60vh] divide-y divide-[var(--line)] overflow-y-auto">
+                  {dayRecs.map((rec) => {
+                    const emp = profileById.get(rec.user_id);
+                    const shift = rec.shift_id ? shifts.find((sh) => sh.id === rec.shift_id) : null;
+                    const st = statusOf(rec);
+                    const color = STATUS_COLORS[st];
+                    const branchDot = rec.branch_id ? getBranchDot(rec.branch_id, branchColorMap) : null;
+                    return (
+                      <li key={rec.id}>
+                        <button
+                          type="button"
+                          disabled={!isPrivileged}
+                          onClick={() => openDay(bkkNoon(activeDay), rec.user_id)}
+                          className="flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left transition enabled:hover:bg-[var(--bg)]"
+                        >
+                          <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--brand-50)] text-sm font-bold text-[var(--brand)]">
+                            {initial(emp?.full_name)}
+                            {branchDot && <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-[var(--surface)]" style={{ background: branchDot }} />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5">
+                              <span className="truncate font-semibold text-[var(--ink)]">{emp?.full_name ?? '—'}</span>
+                              {rec.shift_id && usualShiftMap[rec.user_id] === rec.shift_id && <Star size={13} className="shrink-0 text-[var(--brand)]" />}
+                            </span>
+                            <span className="num block truncate text-sm text-[var(--ink-3)]">
+                              {rec.check_in_at ? formatBangkokTime(rec.check_in_at) : '--:--'} – {rec.check_out_at ? formatBangkokTime(rec.check_out_at) : '--:--'}{shift ? ` · ${shift.name}` : ''}
+                            </span>
+                          </span>
+                          <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold" style={{ background: color.bg, color: color.text }}>{STATUS_LABEL[st]}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </motion.section>
+          </AnimatePresence>
+        </div>
+      )}
 
       {/* Assignment modal */}
       <Modal
@@ -665,5 +617,6 @@ export function AttendanceCalendar() {
         </div>
       </Modal>
     </div>
+    </MotionConfig>
   );
 }

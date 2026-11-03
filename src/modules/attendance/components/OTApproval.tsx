@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Check, X, Clock } from 'lucide-react';
+import { Check, X, Clock, CheckSquare } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Badge, Button, EmptyState } from '@/components/ui';
+import { Section, StatusPill, DateTile, Empty, Loading, Item } from './kit';
 import type { OTRequest, Profile } from '@/lib/types';
 
 export function OTApproval() {
@@ -54,48 +54,39 @@ export function OTApproval() {
     loadRequests();
   };
 
-  const statusTone = (s: string) => s === 'approved' ? 'success' : s === 'rejected' ? 'error' : 'warning';
-  const statusLabel = (s: string) => s === 'approved' ? 'อนุมัติ' : s === 'rejected' ? 'ปฏิเสธ' : 'รออนุมัติ';
+  const pending = requests.filter((r) => r.status === 'pending').length;
 
   return (
-    <Card animate>
-      <CardBody>
-        <h3 className="mb-4 font-display text-lg text-primary-900">อนุมัติ OT</h3>
-
-        {loading ? (
-          <p className="py-8 text-center text-sm text-surface-400">กำลังโหลด...</p>
-        ) : requests.length === 0 ? (
-          <EmptyState icon={<Clock className="h-6 w-6" />} title="ไม่มีคำขอ OT" description="คำขอ OT ที่รออนุมัติจะแสดงที่นี่" />
-        ) : (
-          <div className="space-y-2">
-            {requests.map((r) => (
-              <div key={r.id} className="flex items-center justify-between rounded-card bg-surface-soft p-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-primary-900">{r.profile?.full_name ?? '—'}</span>
-                    <Badge tone={statusTone(r.status)} dot>{statusLabel(r.status)}</Badge>
-                  </div>
-                  <p className="mt-1 font-mono text-xs text-surface-500">
-                    {new Date(r.date).toLocaleDateString('th-TH', { day: '2-digit', month: 'short' })} · {r.start_time}—{r.end_time}
-                  </p>
-                  {r.reason && <p className="mt-0.5 text-xs text-surface-500">{r.reason}</p>}
+    <Section icon={<CheckSquare size={22} />} title="อนุมัติ OT" sub={pending ? `รออนุมัติ ${pending} รายการ` : 'ไม่มีรายการค้าง'}>
+      {loading ? <Loading /> : requests.length === 0 ? (
+        <Empty icon={<Clock size={28} />} title="ไม่มีคำขอ OT" sub="คำขอ OT ที่รออนุมัติจะแสดงที่นี่" />
+      ) : (
+        <ul className="divide-y divide-[var(--line)]">
+          {requests.map((r, i) => (
+            <Item key={r.id} i={i}>
+              <DateTile date={r.date} />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate font-semibold text-[var(--ink)]">{r.profile?.full_name ?? '—'}</span>
+                  <StatusPill status={r.status} />
                 </div>
-
-                {r.status === 'pending' && (
-                  <div className="flex shrink-0 gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => approve(r.id)} loading={processing === r.id} leftIcon={<Check className="h-3.5 w-3.5" />}>
-                      อนุมัติ
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={() => reject(r.id)} loading={processing === r.id} leftIcon={<X className="h-3.5 w-3.5" />}>
-                      ปฏิเสธ
-                    </Button>
-                  </div>
-                )}
+                <p className="num mt-0.5 text-sm text-[var(--ink-2)]">{r.start_time.slice(0, 5)} – {r.end_time.slice(0, 5)}</p>
+                {r.reason && <p className="truncate text-sm text-[var(--ink-3)]">{r.reason}</p>}
               </div>
-            ))}
-          </div>
-        )}
-      </CardBody>
-    </Card>
+              {r.status === 'pending' && (
+                <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+                  <button disabled={processing === r.id} onClick={() => approve(r.id)} aria-label="อนุมัติ" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[var(--success)] px-4 text-sm font-semibold text-white transition active:scale-95 disabled:opacity-50">
+                    <Check size={16} /> <span className="hidden sm:inline">อนุมัติ</span>
+                  </button>
+                  <button disabled={processing === r.id} onClick={() => reject(r.id)} aria-label="ไม่อนุมัติ" className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold text-[var(--danger)] shadow-[inset_0_0_0_1.5px_currentColor] transition active:scale-95 disabled:opacity-50">
+                    <X size={16} /> <span className="hidden sm:inline">ไม่อนุมัติ</span>
+                  </button>
+                </div>
+              )}
+            </Item>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
