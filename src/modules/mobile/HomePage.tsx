@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { useNav } from '@/components/mobile/Layout';
 import { baht, isoDate, useSalesBranch, weekDays } from './lib';
+import { setHash } from '@/lib/hash';
 
 interface Shortcut {
   key: string;
@@ -22,6 +23,9 @@ export function HomePage() {
   const { go } = useNav();
   const [q, setQ] = useState('');
   const [branchId, setBranchId] = useSalesBranch();
+  // 'all' is a view-only choice here; the remembered sales branch stays a real branch.
+  const [allBranches, setAllBranches] = useState(false);
+  const viewIds = allBranches ? branches.map((b) => b.id) : branchId ? [branchId] : [];
   const [sales, setSales] = useState({ today: 0, month: 0, bills: 0 });
   const [week, setWeek] = useState<{ date: string; late: boolean; in: string; out: string | null }[]>([]);
 
@@ -54,11 +58,11 @@ export function HomePage() {
   }, [modules, access]);
 
   useEffect(() => {
-    if (!branchId) return;
+    if (viewIds.length === 0) return;
     supabase
       .from('sales_records')
       .select('date, total_amount, bill_count')
-      .eq('branch_id', branchId)
+      .in('branch_id', viewIds)
       .gte('date', today.slice(0, 8) + '01')
       .lte('date', today)
       .then(({ data }) => {
@@ -70,7 +74,8 @@ export function HomePage() {
           bills: t.reduce((s, r) => s + (Number(r.bill_count) || 0), 0),
         });
       });
-  }, [branchId, today]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- viewIds is derived from these
+  }, [branchId, allBranches, branches, today]);
 
   useEffect(() => {
     if (!user) return;
@@ -148,11 +153,15 @@ export function HomePage() {
             <Store size={20} className="text-[var(--brand)]" />
             <span className="text-[15px] font-semibold text-[var(--ink)]">แดชบอร์ดสาขา</span>
             <select
-              value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
+              value={allBranches ? 'all' : branchId}
+              onChange={(e) => {
+                setAllBranches(e.target.value === 'all');
+                if (e.target.value !== 'all') setBranchId(e.target.value);
+              }}
               aria-label="เลือกสาขา"
               className="ml-auto max-w-[45%] truncate rounded-full border-0 bg-[var(--brand-50)] py-1.5 pl-3 pr-8 text-sm font-semibold text-[var(--brand-600)] outline-none focus:ring-0"
             >
+              {branches.length > 1 && <option value="all">ทุกสาขา</option>}
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>{b.name}</option>
               ))}
@@ -160,7 +169,7 @@ export function HomePage() {
           </div>
           <div className="mt-3 flex items-end justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs text-[var(--ink-2)]">ยอดขายวันนี้ · {branch?.name || '-'}</p>
+              <p className="text-xs text-[var(--ink-2)]">ยอดขายวันนี้ · {allBranches ? 'ทุกสาขา' : branch?.name || '-'}</p>
               <p className="num truncate text-[26px] font-extrabold leading-tight text-[var(--ink)]">{baht(sales.today)}</p>
               <p className="mt-0.5 text-xs text-[var(--ink-2)]">
                 เดือนนี้ <span className="num font-semibold text-[var(--ink)]">{baht(sales.month)}</span> · {sales.bills} บิลวันนี้
@@ -244,7 +253,7 @@ export function HomePage() {
             </div>
             <button
               onClick={() => {
-                window.location.hash = 'att-history';
+                setHash('att-history');
                 go('attendance');
               }}
               className="flex min-h-[48px] w-full items-center justify-between border-t border-[var(--line)] px-4 text-sm"

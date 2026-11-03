@@ -5,6 +5,7 @@ import { NoAccess } from '@/components/NoAccess';
 import { Promotions } from './components/Promotions';
 import { Campaigns } from './components/Campaigns';
 import { ContentPlans } from './components/ContentPlans';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'promotions' | 'campaigns' | 'content';
 
@@ -27,7 +28,7 @@ export function Marketing() {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `mkt-${key}`;
+    setHash(`mkt-${key}`);
   };
 
   return (

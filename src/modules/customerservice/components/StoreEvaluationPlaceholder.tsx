@@ -5,6 +5,7 @@ import { NoAccess } from '@/components/NoAccess';
 import { NewEvaluation } from '@/modules/storeevaluation/components/NewEvaluation';
 import { EvaluationHistory } from '@/modules/storeevaluation/components/EvaluationHistory';
 import { EvaluationDashboard } from '@/modules/storeevaluation/components/EvaluationDashboard';
+import { setHash } from '@/lib/hash';
 
 type EvalTabKey = 'new' | 'history' | 'dashboard';
 
@@ -27,7 +28,7 @@ export function StoreEvaluationTab() {
 
   const handleTabChange = (key: EvalTabKey) => {
     setActiveTab(key);
-    window.location.hash = `eval-${key}`;
+    setHash(`eval-${key}`);
   };
 
   return (

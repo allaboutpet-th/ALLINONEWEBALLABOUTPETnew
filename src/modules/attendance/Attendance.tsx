@@ -11,6 +11,7 @@ import { Timeline } from './components/Timeline';
 import { AttendanceCalendar } from './components/AttendanceCalendar';
 import { ShiftManagement } from './components/ShiftManagement';
 import { HolidayManagement } from './components/HolidayManagement';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'checkin' | 'leave_ot' | 'history' | 'ot_approval' | 'timeline' | 'calendar' | 'shifts' | 'holidays';
 type TabGroup = 'บันทึกเวลา' | 'จัดการ';
@@ -44,7 +45,7 @@ export function Attendance() {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `att-${key}`;
+    setHash(`att-${key}`);
   };
 
   const current = visibleTabs.find((t) => t.key === activeTab);

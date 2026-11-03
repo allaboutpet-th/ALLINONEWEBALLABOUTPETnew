@@ -7,6 +7,7 @@ import { ActiveUsers } from './components/ActiveUsers';
 import { PendingApproval } from './components/PendingApproval';
 import { BulkCreate } from './components/BulkCreate';
 import { RoleManager } from './components/RoleManager';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'active' | 'pending' | 'bulk' | 'roles';
 
@@ -33,7 +34,7 @@ export function UserManagement() {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `um-${key}`;
+    setHash(`um-${key}`);
   };
 
   return (

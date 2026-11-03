@@ -9,6 +9,7 @@ import { DailyOrdersTab } from './components/DailyOrdersTab';
 import { ProblemCasesTab } from './components/ProblemCasesTab';
 import { WarehouseDamageTab } from './components/WarehouseDamageTab';
 import { PackingResultsTab } from './components/PackingResultsTab';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'dashboard' | 'daily_orders' | 'problem_cases' | 'warehouse_damage' | 'packing_results';
 
@@ -33,7 +34,7 @@ export function OrderCenter() {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `oc-${key}`;
+    setHash(`oc-${key}`);
   };
 
   return (

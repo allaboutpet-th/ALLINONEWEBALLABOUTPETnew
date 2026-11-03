@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
 import { useNav } from '@/components/mobile/Layout';
 import { MenuGroup, MenuRow, Sheet } from '@/components/mobile/ui';
+import { setHash } from '@/lib/hash';
 
 const maskPhone = (p: string | null) => (p && p.length >= 6 ? `${p.slice(0, 2)}*-***-${p.slice(-4)}` : p || '-');
 
@@ -16,7 +17,7 @@ export function MePage() {
 
   const branch = branches.find((b) => b.id === profile.default_branch_id);
   const openAttendance = (tab: string) => {
-    window.location.hash = `att-${tab}`;
+    setHash(`att-${tab}`);
     go('attendance');
   };
 

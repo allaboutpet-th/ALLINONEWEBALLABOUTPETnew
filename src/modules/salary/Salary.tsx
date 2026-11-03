@@ -5,6 +5,7 @@ import { NoAccess } from '@/components/NoAccess';
 import { SalaryOverview } from './SalaryOverview';
 import { Advances } from './components/Advances';
 import { Loans } from './components/Loans';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'overview' | 'advances' | 'loans';
 
@@ -27,7 +28,7 @@ export function Salary() {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `sal-${key}`;
+    setHash(`sal-${key}`);
   };
 
   return (
