@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Clock, Trash2, Edit2, Users, X, Check, Calendar } from 'lucide-react';
+import { Plus, Clock, Trash2, Edit2, Users, X, Calendar } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Badge, Button, Modal, EmptyState } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
+import { Section, PrimaryBtn, GhostBtn, DateTile, Empty, Loading, Item, Tag, IconBtn } from './kit';
 import type { Shift, ShiftAssignment, Profile, Branch } from '@/lib/types';
 import { bangkokToday, toBangkokDate } from '@/lib/timezone';
 
@@ -156,97 +157,85 @@ export function ShiftManagement() {
 
   const branchList = allBranches.length > 0 ? allBranches : branches;
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="font-display text-lg text-primary-900">จัดการกะ</h3>
-          <p className="text-xs text-surface-500">สร้างกะ และมอบหมายพนักงานเข้ากะรายวัน</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => setAssignModalOpen(true)} leftIcon={<Users className="h-4 w-4" />}>มอบหมายกะ</Button>
-          {isPrivileged && (
-            <Button onClick={openCreateShift} leftIcon={<Plus className="h-4 w-4" />}>สร้างกะ</Button>
-          )}
-        </div>
-      </div>
+  const SHIFT_COLORS = ['#FF6A13', '#2F7CF6', '#12A150', '#8B5CF6', '#E5383B', '#0EA5E9'];
+  const shiftColor = (id: string) => SHIFT_COLORS[Math.max(0, shifts.findIndex((x) => x.id === id)) % SHIFT_COLORS.length];
+  const mins = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 
-      {/* Shifts list */}
-      <div>
-        <h4 className="mb-2 font-mono text-xs uppercase tracking-wider text-surface-400">รายการกะ</h4>
-        {loading ? (
-          <p className="py-4 text-center text-sm text-surface-400">กำลังโหลด...</p>
-        ) : shifts.length === 0 ? (
-          <Card><EmptyState icon={<Clock className="h-6 w-6" />} title="ยังไม่มีกะ" /></Card>
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      <Section
+        icon={<Clock size={22} />}
+        title="จัดการกะ"
+        sub="สร้างกะ และมอบหมายพนักงานเข้ากะรายวัน"
+        action={<>
+          <GhostBtn onClick={() => setAssignModalOpen(true)} icon={<Users size={16} />}>มอบหมายกะ</GhostBtn>
+          {isPrivileged && <PrimaryBtn onClick={openCreateShift} icon={<Plus size={16} />}>สร้างกะ</PrimaryBtn>}
+        </>}
+      >
+        {loading ? <Loading /> : shifts.length === 0 ? (
+          <Empty icon={<Clock size={28} />} title="ยังไม่มีกะ" />
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
             {shifts.map((s) => {
               const sBranch = s.branch_id ? branchList.find((b) => b.id === s.branch_id) : null;
+              const c = shiftColor(s.id);
+              const a = mins(s.start_time), b = mins(s.end_time);
+              const left = Math.max(0, ((a - 360) / 1080) * 100);
+              const width = Math.max(3, (((b > a ? b : b + 1440) - a) / 1080) * 100);
               return (
-                <Card key={s.id} animate>
-                  <CardBody>
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-display text-base text-primary-900">{s.name}</span>
-                          {!s.is_active && <Badge tone="neutral">ปิดใช้งาน</Badge>}
-                        </div>
-                        <p className="mt-1 flex items-center gap-1.5 font-mono text-sm text-surface-500">
-                          <Clock className="h-3 w-3" />
-                          {s.start_time.slice(0, 5)} - {s.end_time.slice(0, 5)}
-                        </p>
-                        {sBranch && <p className="mt-0.5 text-xs text-surface-400">{sBranch.name}</p>}
+                <div key={s.id} className={`relative overflow-hidden rounded-2xl bg-[var(--bg)] p-4 ${s.is_active ? '' : 'opacity-60'}`}>
+                  <span className="absolute inset-y-0 left-0 w-1.5" style={{ background: c }} />
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-base font-bold text-[var(--ink)]">{s.name}</span>
+                        {!s.is_active && <Tag>ปิดใช้งาน</Tag>}
                       </div>
-                      {isPrivileged && (
-                        <div className="flex gap-1">
-                          <button onClick={() => openEditShift(s)} className="rounded-pill p-1.5 text-surface-400 hover:bg-surface-100 hover:text-primary-700">
-                            <Edit2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button onClick={() => deleteShift(s.id)} className="rounded-pill p-1.5 text-surface-400 hover:bg-error-50 hover:text-error-600">
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
+                      <p className="num mt-1 text-2xl font-bold" style={{ color: c }}>{s.start_time.slice(0, 5)}<span className="mx-1 text-base font-normal text-[var(--ink-3)]">–</span>{s.end_time.slice(0, 5)}</p>
+                      {sBranch && <p className="text-sm text-[var(--ink-3)]">{sBranch.name}</p>}
                     </div>
-                  </CardBody>
-                </Card>
+                    {isPrivileged && (
+                      <div className="-mr-2 -mt-2 flex">
+                        <IconBtn label="แก้ไขกะ" onClick={() => openEditShift(s)}><Edit2 size={18} /></IconBtn>
+                        <IconBtn label="ลบกะ" danger onClick={() => deleteShift(s.id)}><Trash2 size={18} /></IconBtn>
+                      </div>
+                    )}
+                  </div>
+                  <div className="relative mt-3 h-2 rounded-full bg-[var(--line)]" aria-hidden>
+                    <span className="absolute inset-y-0 rounded-full" style={{ left: `${left}%`, width: `${Math.min(100 - left, width)}%`, background: c }} />
+                  </div>
+                  <div className="num mt-1 flex justify-between text-[11px] text-[var(--ink-3)]" aria-hidden><span>06</span><span>12</span><span>18</span><span>24</span></div>
+                </div>
               );
             })}
           </div>
         )}
-      </div>
+      </Section>
 
-      {/* Recent assignments */}
-      <div>
-        <h4 className="mb-2 font-mono text-xs uppercase tracking-wider text-surface-400">การมอบหมายล่าสุด (7 วัน)</h4>
+      <Section icon={<Calendar size={22} />} title="การมอบหมายล่าสุด" sub="7 วันที่ผ่านมา">
         {assignments.length === 0 ? (
-          <Card><EmptyState icon={<Calendar className="h-6 w-6" />} title="ยังไม่มีการมอบหมาย" /></Card>
+          <Empty icon={<Calendar size={28} />} title="ยังไม่มีการมอบหมาย" />
         ) : (
-          <div className="space-y-2">
-            {assignments.map((a) => (
-              <Card key={a.id} animate>
-                <CardBody className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-medium text-primary-900">{a.profile?.full_name ?? '—'}</span>
-                    {a.shift && (
-                      <Badge tone="info" dot>
-                        {a.shift.name} ({a.shift.start_time.slice(0, 5)}-{a.shift.end_time.slice(0, 5)})
-                      </Badge>
-                    )}
-                    <span className="font-mono text-xs text-surface-500">
-                      {new Date(a.assignment_date).toLocaleDateString('th-TH', { day: '2-digit', month: 'short' })}
-                    </span>
-                    {a.note && <span className="text-xs text-surface-400">{a.note}</span>}
-                  </div>
-                  <button onClick={() => deleteAssignment(a.id)} className="rounded-pill p-1.5 text-surface-400 hover:bg-error-50 hover:text-error-600">
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </CardBody>
-              </Card>
+          <ul className="divide-y divide-[var(--line)]">
+            {assignments.map((a, i) => (
+              <Item key={a.id} i={i}>
+                <DateTile date={a.assignment_date} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-[var(--ink)]">{a.profile?.full_name ?? '—'}</p>
+                  {a.shift && (
+                    <p className="num flex items-center gap-1.5 truncate text-sm text-[var(--ink-2)]">
+                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: shiftColor(a.shift.id) }} />
+                      {a.shift.name} · {a.shift.start_time.slice(0, 5)}–{a.shift.end_time.slice(0, 5)}
+                    </p>
+                  )}
+                  {a.note && <p className="truncate text-sm text-[var(--ink-3)]">{a.note}</p>}
+                </div>
+                <IconBtn label="ลบการมอบหมาย" danger onClick={() => deleteAssignment(a.id)}><X size={18} /></IconBtn>
+              </Item>
             ))}
-          </div>
+          </ul>
         )}
-      </div>
+      </Section>
 
       {/* Create/Edit shift modal */}
       <Modal

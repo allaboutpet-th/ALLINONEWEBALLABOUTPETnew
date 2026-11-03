@@ -1,14 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Check, X, CalendarDays, Clock, Repeat } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Plus, CalendarDays, Clock, Repeat } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Button, Card, CardBody, Badge, Modal, EmptyState } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
+import { Section, PrimaryBtn, StatusPill, DateTile, Empty, Loading, Item, Tag, thaiDate } from './kit';
 import type { LeaveRequest, OTRequest, WeeklyOff } from '@/lib/types';
 
 const LEAVE_TYPES = [
-  { key: 'sick' as const, label: 'ลาป่วย', tone: 'error' as const },
-  { key: 'personal' as const, label: 'ลากิจ', tone: 'warning' as const },
-  { key: 'vacation' as const, label: 'ลาพักร้อน', tone: 'success' as const },
+  { key: 'sick' as const, label: 'ลาป่วย', tone: 'danger' as const },
+  { key: 'personal' as const, label: 'ลากิจ', tone: 'info' as const },
+  { key: 'vacation' as const, label: 'ลาพักร้อน', tone: 'ok' as const },
 ];
 
 const WEEKDAYS = [
@@ -125,120 +127,77 @@ export function LeaveOT() {
     loadData();
   };
 
-  const statusTone = (s: string) => s === 'approved' ? 'success' : s === 'rejected' ? 'error' : 'warning';
-  const statusLabel = (s: string) => s === 'approved' ? 'อนุมัติ' : s === 'rejected' ? 'ปฏิเสธ' : 'รออนุมัติ';
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Leave requests */}
-        <Card animate>
-          <CardBody>
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-lg text-primary-900">คำขอลา</h3>
-                <p className="text-xs text-surface-500">ลาป่วย / ลากิจ / ลาพักร้อน</p>
-              </div>
-              <Button size="sm" onClick={() => setLeaveModalOpen(true)} leftIcon={<Plus className="h-3.5 w-3.5" />}>
-                ขอลา
-              </Button>
-            </div>
-
-            {loading ? (
-              <p className="py-8 text-center text-sm text-surface-400">กำลังโหลด...</p>
-            ) : leaveReqs.length === 0 ? (
-              <EmptyState icon={<CalendarDays className="h-6 w-6" />} title="ยังไม่มีคำขอลา" />
-            ) : (
-              <div className="space-y-2">
-                {leaveReqs.map((lr) => {
-                  const lt = LEAVE_TYPES.find((t) => t.key === lr.leave_type);
-                  return (
-                    <div key={lr.id} className="flex items-center justify-between rounded-card bg-surface-soft p-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <Badge tone={lt?.tone ?? 'neutral'}>{lt?.label}</Badge>
-                          <span className="text-sm text-primary-900">
-                            {new Date(lr.start_date).toLocaleDateString('th-TH', { day: '2-digit', month: 'short' })}
-                            {' — '}
-                            {new Date(lr.end_date).toLocaleDateString('th-TH', { day: '2-digit', month: 'short' })}
-                          </span>
-                        </div>
-                        {lr.reason && <p className="mt-1 text-xs text-surface-500">{lr.reason}</p>}
+    <div className="space-y-4 sm:space-y-5">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
+        <Section icon={<CalendarDays size={22} />} title="คำขอลา" sub="ลาป่วย / ลากิจ / ลาพักร้อน" action={<PrimaryBtn onClick={() => setLeaveModalOpen(true)} icon={<Plus size={16} />}>ขอลา</PrimaryBtn>}>
+          {loading ? <Loading /> : leaveReqs.length === 0 ? (
+            <Empty icon={<CalendarDays size={28} />} title="ยังไม่มีคำขอลา" />
+          ) : (
+            <ul className="divide-y divide-[var(--line)]">
+              {leaveReqs.map((lr, i) => {
+                const lt = LEAVE_TYPES.find((t) => t.key === lr.leave_type);
+                return (
+                  <Item key={lr.id} i={i}>
+                    <DateTile date={lr.start_date} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Tag tone={lt?.tone ?? 'muted'}>{lt?.label}</Tag>
+                        <span className="num text-sm font-semibold text-[var(--ink)]">
+                          {thaiDate(lr.start_date)}{lr.end_date !== lr.start_date ? ` – ${thaiDate(lr.end_date)}` : ''}
+                        </span>
                       </div>
-                      <Badge tone={statusTone(lr.status)} dot>{statusLabel(lr.status)}</Badge>
+                      {lr.reason && <p className="mt-0.5 truncate text-sm text-[var(--ink-3)]">{lr.reason}</p>}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </CardBody>
-        </Card>
+                    <StatusPill status={lr.status} />
+                  </Item>
+                );
+              })}
+            </ul>
+          )}
+        </Section>
 
-        {/* OT requests */}
-        <Card animate>
-          <CardBody>
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h3 className="font-display text-lg text-primary-900">คำขอ OT</h3>
-                <p className="text-xs text-surface-500">ทำงานล่วงเวลา</p>
-              </div>
-              <Button size="sm" onClick={() => setOtModalOpen(true)} leftIcon={<Plus className="h-3.5 w-3.5" />}>
-                ขอ OT
-              </Button>
-            </div>
-
-            {loading ? (
-              <p className="py-8 text-center text-sm text-surface-400">กำลังโหลด...</p>
-            ) : otReqs.length === 0 ? (
-              <EmptyState icon={<Clock className="h-6 w-6" />} title="ยังไม่มีคำขอ OT" />
-            ) : (
-              <div className="space-y-2">
-                {otReqs.map((ot) => (
-                  <div key={ot.id} className="flex items-center justify-between rounded-card bg-surface-soft p-3">
-                    <div>
-                      <span className="text-sm text-primary-900">
-                        {new Date(ot.date).toLocaleDateString('th-TH', { day: '2-digit', month: 'short' })}
-                      </span>
-                      <span className="ml-2 font-mono text-xs text-surface-500">{ot.start_time}—{ot.end_time}</span>
-                      {ot.reason && <p className="mt-1 text-xs text-surface-500">{ot.reason}</p>}
-                    </div>
-                    <Badge tone={statusTone(ot.status)} dot>{statusLabel(ot.status)}</Badge>
+        <Section icon={<Clock size={22} />} title="คำขอ OT" sub="ทำงานล่วงเวลา" action={<PrimaryBtn onClick={() => setOtModalOpen(true)} icon={<Plus size={16} />}>ขอ OT</PrimaryBtn>}>
+          {loading ? <Loading /> : otReqs.length === 0 ? (
+            <Empty icon={<Clock size={28} />} title="ยังไม่มีคำขอ OT" />
+          ) : (
+            <ul className="divide-y divide-[var(--line)]">
+              {otReqs.map((ot, i) => (
+                <Item key={ot.id} i={i}>
+                  <DateTile date={ot.date} />
+                  <div className="min-w-0 flex-1">
+                    <p className="num font-semibold text-[var(--ink)]">{ot.start_time.slice(0, 5)} – {ot.end_time.slice(0, 5)}</p>
+                    {ot.reason && <p className="mt-0.5 truncate text-sm text-[var(--ink-3)]">{ot.reason}</p>}
                   </div>
-                ))}
-              </div>
-            )}
-          </CardBody>
-        </Card>
+                  <StatusPill status={ot.status} />
+                </Item>
+              ))}
+            </ul>
+          )}
+        </Section>
       </div>
 
-      {/* Weekly offs */}
-      <Card animate>
-        <CardBody>
-          <div className="mb-4 flex items-center gap-2">
-            <Repeat className="h-5 w-5 text-primary-500" />
-            <div>
-              <h3 className="font-display text-lg text-primary-900">วันหยุดประจำสัปดาห์</h3>
-              <p className="text-xs text-surface-500">ตั้งค่าวันหยุด recurring รายสัปดาห์</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {WEEKDAYS.map((d) => {
-              const active = weeklyOffs.some((w) => w.day_of_week === d.key);
-              return (
-                <button
-                  key={d.key}
-                  onClick={() => toggleWeeklyOff(d.key)}
-                  className={`rounded-pill px-5 py-2.5 text-sm font-medium transition ${
-                    active ? 'bg-primary-900 text-primary-50 shadow-primary-btn' : 'bg-surface-100 text-surface-500 hover:bg-surface-200'
-                  }`}
-                >
-                  {d.label}
-                </button>
-              );
-            })}
-          </div>
-        </CardBody>
-      </Card>
+      <Section icon={<Repeat size={22} />} title="วันหยุดประจำสัปดาห์" sub="แตะวันที่หยุดเป็นประจำทุกสัปดาห์">
+        <div className="grid grid-cols-7 gap-1.5 p-4 sm:gap-2">
+          {WEEKDAYS.map((d) => {
+            const active = weeklyOffs.some((w) => w.day_of_week === d.key);
+            return (
+              <button
+                key={d.key}
+                onClick={() => toggleWeeklyOff(d.key)}
+                aria-pressed={active}
+                className={`relative flex min-h-[64px] flex-col items-center justify-center rounded-2xl text-sm font-semibold transition-colors ${active ? 'text-white' : 'bg-[var(--bg)] text-[var(--ink-2)] hover:text-[var(--ink)]'}`}
+              >
+                {active && <motion.span layoutId={`wo-${d.key}`} className="absolute inset-0 rounded-2xl shadow-[0_8px_18px_rgba(242,78,10,.28)]" style={{ background: 'var(--brand-grad)' }} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} />}
+                <span className="relative text-base sm:hidden">{d.label.slice(0, 2)}</span>
+                <span className="relative hidden sm:inline">{d.label}</span>
+                <span className="relative mt-0.5 text-[11px] font-medium opacity-80">{active ? 'หยุด' : 'ทำงาน'}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Section>
 
       {/* Leave modal */}
       <Modal
@@ -262,8 +221,8 @@ export function LeaveOT() {
                 <button
                   key={t.key}
                   onClick={() => setLeaveType(t.key)}
-                  className={`flex-1 rounded-pill px-3 py-2 text-xs font-medium transition ${
-                    leaveType === t.key ? 'bg-primary-900 text-primary-50' : 'bg-surface-100 text-surface-500 hover:bg-surface-200'
+                  className={`min-h-[44px] flex-1 rounded-pill px-3 text-sm font-semibold transition ${
+                    leaveType === t.key ? 'bg-[var(--brand)] text-white shadow-sm' : 'bg-surface-100 text-surface-500 hover:bg-surface-200'
                   }`}
                 >
                   {t.label}

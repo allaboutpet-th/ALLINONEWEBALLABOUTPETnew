@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { CalendarPlus, Trash2, Edit2, CalendarHeart } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Badge, Button, Modal, EmptyState } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
+import { Section, PrimaryBtn, DateTile, Empty, Loading, Item, Tag, IconBtn, thaiDate } from './kit';
 import type { Holiday, HolidayType } from '@/lib/types';
 import { bangkokToday } from '@/lib/timezone';
 
@@ -12,10 +13,10 @@ const TYPE_LABELS: Record<HolidayType, string> = {
   company: 'วันหยุดบริษัท',
 };
 
-const TYPE_TONES: Record<HolidayType, 'error' | 'info' | 'primary'> = {
-  national: 'error',
+const TYPE_TONES: Record<HolidayType, 'danger' | 'info' | 'brand'> = {
+  national: 'danger',
   religious: 'info',
-  company: 'primary',
+  company: 'brand',
 };
 
 export function HolidayManagement() {
@@ -106,62 +107,57 @@ export function HolidayManagement() {
 
   const branchList = branches;
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="font-display text-lg text-primary-900">จัดการวันหยุด</h3>
-          <p className="text-xs text-surface-500">กำหนดวันหยุดนักขัตฤกษ์ วันหยุดศาสนา และวันหยุดบริษัท</p>
+  const today = bangkokToday();
+  const upcoming = holidays.filter((h) => h.date >= today);
+  const past = holidays.filter((h) => h.date < today);
+
+  const row = (h: Holiday, i: number, faded = false) => {
+    const hBranch = h.branch_id ? branchList.find((b) => b.id === h.branch_id) : null;
+    return (
+      <Item key={h.id} i={i}>
+        <span className={faded ? 'opacity-50' : ''}><DateTile date={h.date} tone="danger" /></span>
+        <div className="min-w-0 flex-1">
+          <p className={`truncate font-semibold ${faded ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]'}`}>{h.name}</p>
+          <p className="truncate text-sm text-[var(--ink-3)]">{thaiDate(h.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            <Tag tone={TYPE_TONES[h.type]}>{TYPE_LABELS[h.type]}</Tag>
+            <Tag>{hBranch?.name ?? 'ทุกสาขา'}</Tag>
+          </div>
+          {h.note && <p className="mt-1 truncate text-sm text-[var(--ink-3)]">{h.note}</p>}
         </div>
         {isPrivileged && (
-          <Button onClick={openCreate} leftIcon={<CalendarPlus className="h-4 w-4" />}>เพิ่มวันหยุด</Button>
+          <div className="flex shrink-0 flex-col sm:flex-row">
+            <IconBtn label="แก้ไขวันหยุด" onClick={() => openEdit(h)}><Edit2 size={18} /></IconBtn>
+            <IconBtn label="ลบวันหยุด" danger onClick={() => remove(h.id)}><Trash2 size={18} /></IconBtn>
+          </div>
         )}
-      </div>
+      </Item>
+    );
+  };
 
-      {loading ? (
-        <div className="flex justify-center py-16"><div className="h-6 w-6 animate-spin rounded-full border-2 border-primary-900 border-t-transparent" /></div>
-      ) : holidays.length === 0 ? (
-        <Card><EmptyState icon={<CalendarHeart className="h-8 w-8" />} title="ยังไม่มีวันหยุด" description="เพิ่มวันหยุดเพื่อแสดงในปฏิทินเข้า-ออกงาน" /></Card>
-      ) : (
-        <div className="space-y-2">
-          {holidays.map((h) => {
-            const hBranch = h.branch_id ? branchList.find((b) => b.id === h.branch_id) : null;
-            return (
-              <Card key={h.id} animate>
-                <CardBody className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-pill bg-error-50 text-error-600">
-                      <CalendarHeart className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-primary-900">{h.name}</p>
-                      <p className="font-mono text-xs text-surface-400">
-                        {new Date(h.date).toLocaleDateString('th-TH', { day: '2-digit', month: 'long', year: '2-digit' })}
-                      </p>
-                      {h.note && <p className="mt-0.5 text-xs text-surface-500">{h.note}</p>}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge tone={TYPE_TONES[h.type]} dot>{TYPE_LABELS[h.type]}</Badge>
-                    {hBranch && <Badge tone="neutral">{hBranch.name}</Badge>}
-                    {!hBranch && <Badge tone="neutral">ทุกสาขา</Badge>}
-                    {isPrivileged && (
-                      <div className="flex gap-1">
-                        <button onClick={() => openEdit(h)} className="rounded-pill p-1.5 text-surface-400 hover:bg-surface-100 hover:text-primary-700">
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button onClick={() => remove(h.id)} className="rounded-pill p-1.5 text-surface-400 hover:bg-error-50 hover:text-error-600">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </CardBody>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      <Section
+        icon={<CalendarHeart size={22} />}
+        title="จัดการวันหยุด"
+        sub="นักขัตฤกษ์ วันหยุดศาสนา และวันหยุดบริษัท"
+        action={isPrivileged ? <PrimaryBtn onClick={openCreate} icon={<CalendarPlus size={16} />}>เพิ่มวันหยุด</PrimaryBtn> : undefined}
+      >
+        {loading ? <Loading /> : holidays.length === 0 ? (
+          <Empty icon={<CalendarHeart size={28} />} title="ยังไม่มีวันหยุด" sub="เพิ่มวันหยุดเพื่อแสดงในปฏิทินเข้า-ออกงาน" />
+        ) : (
+          <>
+            {upcoming.length > 0 && <p className="px-4 pt-3 text-sm font-semibold text-[var(--ink-2)]">กำลังจะมาถึง · {upcoming.length}</p>}
+            <ul className="divide-y divide-[var(--line)]">{upcoming.map((h, i) => row(h, i))}</ul>
+            {past.length > 0 && (
+              <details className="group border-t border-[var(--line)]">
+                <summary className="flex min-h-[48px] cursor-pointer list-none items-center px-4 text-sm font-semibold text-[var(--ink-3)] hover:text-[var(--ink)]">ผ่านไปแล้ว · {past.length} <span className="ml-1 transition group-open:rotate-90">›</span></summary>
+                <ul className="divide-y divide-[var(--line)]">{past.map((h, i) => row(h, i, true))}</ul>
+              </details>
+            )}
+          </>
+        )}
+      </Section>
 
       {showForm && (
         <Modal
