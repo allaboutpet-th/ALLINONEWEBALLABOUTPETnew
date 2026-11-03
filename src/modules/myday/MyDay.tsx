@@ -9,6 +9,7 @@ import { TaskList } from './components/TaskList';
 import { TaskForm } from './components/TaskForm';
 import { MyCalendar } from './components/MyCalendar';
 import { bangkokToday, toBangkokDate } from '@/lib/timezone';
+import { TabRail } from '@/components/ui';
 
 type TabKey = 'today' | 'week' | 'month' | 'overdue' | 'pending' | 'done' | 'all' | 'mine';
 type ViewMode = 'kanban' | 'list' | 'calendar';
@@ -223,22 +224,20 @@ export function MyDay() {
   return (
     <div className="myday-page space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="label-mono">งานของฉัน</p>
-          <h2 className="section-heading">
-            <span className="font-display">งาน</span>ของฉัน
-          </h2>
-          <p className="mt-1 text-sm text-surface-500">{branchLabel}</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="section-heading">งานของฉัน</h2>
+          <p className="mt-1 text-sm text-[var(--ink-3)]">{branchLabel}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {canViewOthers && (
-            <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-surface-400" />
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+              <Users className="h-4 w-4 shrink-0 text-[var(--ink-3)]" />
               <select
+                aria-label="ดูงานของ"
                 value={selectedUserId}
                 onChange={(e) => setSelectedUserId(e.target.value)}
-                className="input-field text-sm w-48"
+                className="input-field min-w-0 flex-1 sm:w-48"
               >
                 <option value="">งานของฉัน</option>
                 {profiles.filter((p) => p.id !== user?.id).map((p) => (
@@ -254,26 +253,7 @@ export function MyDay() {
       </div>
 
       {/* Tab bar with live counts */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-surface-200 pb-px">
-        {TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-              activeTab === tab.key
-                ? 'border-primary-900 text-primary-900'
-                : 'border-transparent text-surface-500 hover:text-primary-700'
-            }`}
-          >
-            {tab.label}
-            <span className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[10px] ${
-              activeTab === tab.key ? 'bg-primary-900 text-primary-50' : 'bg-surface-100 text-surface-400'
-            }`}>
-              {tabCounts[tab.key]}
-            </span>
-          </button>
-        ))}
-      </div>
+      <TabRail id="myday" label="เมนู" tabs={TABS.map((t) => ({ ...t, badge: tabCounts[t.key] }))} active={activeTab} onChange={setActiveTab} />
 
       {/* View mode toggle */}
       <div className="flex items-center justify-between">

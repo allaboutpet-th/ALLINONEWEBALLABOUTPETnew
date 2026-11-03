@@ -367,13 +367,13 @@
     @apply bg-primary-900 text-primary-50 rounded-lg;
   }
   .input-field {
-    @apply w-full rounded-lg border border-surface-200 bg-white px-4 py-2.5 text-sm text-primary-900 placeholder:text-surface-400 transition focus:border-primary-400 focus:ring-2 focus:ring-primary-200;
+    @apply w-full min-h-[44px] rounded-[14px] border-[1.5px] border-[var(--line)] bg-[var(--surface)] px-4 py-2.5 text-[15px] text-[var(--ink)] placeholder:text-[var(--ink-3)] outline-none transition focus:border-[var(--brand)] focus:ring-4 focus:ring-[rgb(var(--brand-rgb)/.15)];
   }
   .section-heading {
-    @apply font-display text-xl font-semibold leading-tight text-primary-900 sm:text-2xl md:text-3xl;
+    @apply text-2xl font-bold leading-tight tracking-tight text-[var(--ink)] sm:text-3xl;
   }
   .label-mono {
-    @apply font-mono text-[11px] uppercase tracking-wider text-surface-500 sm:text-xs;
+    @apply text-[13px] font-medium text-[var(--ink-3)];
   }
 
   /* Dashboard stat groups: tokens only, so light and dark both read. Brand (dark-variant) cards keep their gradient. */
@@ -658,19 +658,19 @@
   /* --- Primary brand (maroon) text — heading/body text on light surfaces --- */
   /* text-primary-900 → light text in dark mode (was dark maroon on white) */
 .dark .text-primary-900 {
-  color: #F5E8EC;
+  color: var(--ink);
 }
   /* text-primary-800 → slightly dimmer light text */
 .dark .text-primary-800 {
-  color: #E0CDD3;
+  color: var(--ink-2);
 }
   /* text-primary-700 → muted light text */
 .dark .text-primary-700 {
-  color: #C9B0B8;
+  color: var(--ink-2);
 }
   /* text-primary-500 → driven by accent CSS var */
 .dark .text-primary-500 {
-  color: var(--app-accent, #D68FA5);
+  color: var(--brand);
 }
 
   /* --- Surface text colors --- */
@@ -706,18 +706,7 @@
 }
 
   /* --- Input fields --- */
-.dark .input-field {
-  background-color: #1F1B1A;
-  border-color: #3D3633;
-  color: #F5E8EC;
-}
-.dark .input-field::placeholder {
-  color: #6B625D;
-}
-.dark .input-field:focus {
-  border-color: #8E4A61;
-  box-shadow: 0 0 0 2px rgba(142, 74, 97, 0.3);
-}
+.dark .input-field::placeholder { color: var(--ink-3); }
 
   /* --- Card surfaces --- */
 .dark .card-surface {
@@ -736,13 +725,13 @@
   /* --- Tonal backgrounds (success, error, warning, info, primary, accent) --- */
   /* Light tint backgrounds need to become dark tints in dark mode */
 .dark .bg-primary-50 {
-  background-color: color-mix(in srgb, var(--app-accent, #8E4A61) 15%, transparent);
+  background-color: color-mix(in srgb, var(--brand) 15%, transparent);
 }
 .dark .bg-primary-50\/30 {
-  background-color: color-mix(in srgb, var(--app-accent, #8E4A61) 12%, transparent);
+  background-color: color-mix(in srgb, var(--brand) 12%, transparent);
 }
 .dark .bg-primary-100 {
-  background-color: color-mix(in srgb, var(--app-accent, #8E4A61) 20%, transparent);
+  background-color: color-mix(in srgb, var(--brand) 20%, transparent);
 }
 .dark .bg-success-50 {
   background-color: rgba(63, 166, 107, 0.15);
@@ -789,7 +778,7 @@
 .dark .text-accent-800 { color: #BAE6FD; }
 
   /* Tonal text on tinted bg (e.g. text-primary-800 on bg-primary-100) */
-.dark .text-primary-800 { color: #E0CDD3; }
+.dark .text-primary-800 { color: var(--ink-2); }
 
   /* --- Badge tones --- */
 .dark .bg-surface-100.text-surface-700 {
@@ -799,7 +788,7 @@
 
   /* --- Focus ring --- */
 .dark :focus-visible {
-  ring-color: #8E4A61;
+  ring-color: var(--brand);
   --tw-ring-offset-color: #151211;
 }
 
@@ -814,7 +803,7 @@
   /* --- Body background --- */
 .dark body {
   background-color: #151211;
-  color: #F5E8EC;
+  color: var(--ink);
 }
 
   /* --- Hover states for tonal backgrounds --- */
@@ -825,28 +814,28 @@
   background-color: #25201E;
 }
 .dark .hover\:bg-primary-50:hover {
-  background-color: color-mix(in srgb, var(--app-accent, #8E4A61) 20%, transparent);
+  background-color: color-mix(in srgb, var(--brand) 20%, transparent);
 }
 
   /* --- Accent color system (driven by --app-accent CSS var) --- */
   /* Light mode: primary buttons/badges use the selected theme preset color */
   .bg-primary-900 {
-    background-color: var(--app-accent, #522A38);
+    background-color: var(--brand);
   }
   .hover\:bg-primary-800:hover {
     background-color: var(--app-accent-hover, #703A4D);
   }
   .bg-primary-500 {
-    background-color: var(--app-accent, #C5738E);
+    background-color: var(--brand);
   }
   .bg-primary-600 {
-    background-color: var(--app-accent, #AD5C77);
+    background-color: var(--brand);
   }
   .text-primary-500 {
-    color: var(--app-accent, #C5738E);
+    color: var(--brand);
   }
   .text-primary-600 {
-    color: var(--app-accent, #AD5C77);
+    color: var(--brand);
   }
   .bg-primary-50 {
     background-color: var(--app-accent-light, #FDF4F6);
@@ -855,7 +844,7 @@
     background-color: var(--app-accent-light, #F9E8EC);
   }
   .ring-primary-500 {
-    --tw-ring-color: var(--app-accent, #C5738E);
+    --tw-ring-color: var(--brand);
   }
   .ring-primary-200 {
     --tw-ring-color: var(--app-accent-light, #F1CFD7);
@@ -877,13 +866,11 @@
 }
 
   /* --- label-mono --- */
-.dark .label-mono {
-  color: #8A827E;
-}
+
 
   /* --- section-heading --- */
 .dark .section-heading {
-  color: #F5E8EC;
+  color: var(--ink);
 }
 
   /* --- Raw Tailwind color overrides (used in a few places) --- */
@@ -927,9 +914,9 @@
 .dark .placeholder\:text-surface-300::placeholder { color: #5A524D; }
 
   /* --- Ring colors in dark mode --- */
-.dark .ring-primary-200 { --tw-ring-color: color-mix(in srgb, var(--app-accent, #8E4A61) 40%, transparent); }
-.dark .ring-primary-300 { --tw-ring-color: color-mix(in srgb, var(--app-accent, #8E4A61) 50%, transparent); }
-.dark .ring-primary-500 { --tw-ring-color: var(--app-accent, #8E4A61); }
+.dark .ring-primary-200 { --tw-ring-color: color-mix(in srgb, var(--brand) 40%, transparent); }
+.dark .ring-primary-300 { --tw-ring-color: color-mix(in srgb, var(--brand) 50%, transparent); }
+.dark .ring-primary-500 { --tw-ring-color: var(--brand); }
 .dark .ring-offset-surface-soft { --tw-ring-offset-color: #151211; }
 /* ============================================================
    Wallet-style mobile shell (bottom tabs, check-in, scan)
@@ -1027,3 +1014,10 @@ html.dark .text-gray-700, html.dark .text-slate-700, html.dark .text-slate-600 {
 @media (min-width: 640px) { .dash-cube { --cube-half: 56px; } }
 @keyframes dash-cube-spin { from { transform: rotateX(-24deg) rotateY(0deg); } to { transform: rotateX(-24deg) rotateY(360deg); } }
 @media (prefers-reduced-motion: reduce) { .dash-cube { animation: none; transform: rotateX(-24deg) rotateY(35deg); } }
+
+/* Legacy active states were navy (primary-900); they now follow the theme colour. */
+.bg-primary-900 { background-color: var(--brand) !important; }
+.hover\:bg-primary-800:hover { background-color: var(--brand-600) !important; }
+.text-primary-50 { color: #fff !important; }
+.border-primary-900 { border-color: var(--brand) !important; }
+.shadow-primary-btn { box-shadow: 0 6px 16px rgb(var(--brand-rgb)/.28) !important; }

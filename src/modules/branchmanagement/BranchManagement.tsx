@@ -25,7 +25,7 @@ export function BranchManagement() {
         </h2>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <StatCard label="สาขาทั้งหมด" value={stats.total} icon={<Building2 className="h-5 w-5" />} animate />
         <StatCard label="ใช้งานอยู่" value={stats.active} icon={<Building2 className="h-5 w-5" />} animate />
         <StatCard label="ปิดใช้งาน" value={stats.inactive} icon={<Building2 className="h-5 w-5" />} variant="dark" animate />

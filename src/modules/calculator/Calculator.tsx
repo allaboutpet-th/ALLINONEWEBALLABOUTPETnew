@@ -8,6 +8,7 @@ import { PromoCalc } from './components/PromoCalc';
 import { MarketplaceCalc } from './components/MarketplaceCalc';
 import { BusinessCalc } from './components/BusinessCalc';
 import { ProductCostCalc } from './components/ProductCostCalc';
+import { TabRail } from '@/components/ui';
 
 type TabKey = 'pricing' | 'promo' | 'marketplace' | 'business' | 'product_cost';
 
@@ -34,24 +35,7 @@ export function CalculatorModule() {
         </h2>
       </div>
 
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-surface-100 pb-px">
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-                isActive ? 'border-primary-900 text-primary-900' : 'border-transparent text-surface-500 hover:text-primary-700'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <TabRail id="calculator" label="เมนู" tabs={TABS} active={activeTab} onChange={setActiveTab} />
 
       {activeTab === 'pricing' && <PricingCalc />}
       {activeTab === 'promo' && <PromoCalc />}

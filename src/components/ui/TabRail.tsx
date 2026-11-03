@@ -5,6 +5,7 @@ export interface RailTab<K extends string> {
   key: K;
   label: string;
   icon?: ComponentType<{ className?: string }>;
+  badge?: number;
 }
 
 /** Sticky pill tab bar with an animated gradient indicator; scrolls sideways on phones. */
@@ -39,6 +40,9 @@ export function TabRail<K extends string>({ tabs, active, onChange, id, label }:
               )}
               {Icon && <Icon className="relative h-[18px] w-[18px]" />}
               <span className="relative whitespace-nowrap">{tab.label}</span>
+              {tab.badge !== undefined && (
+                <span className={`num relative grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold ${on ? 'bg-white/25 text-white' : 'bg-[var(--bg)] text-[var(--ink-3)]'}`}>{tab.badge}</span>
+              )}
             </button>
           );
         })}

@@ -103,8 +103,8 @@ export function SalesRecords() {
       )}
 
       {/* Controls */}
-      <div className="flex items-center justify-between gap-4">
-        <input type="date" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} className="input-field w-44" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <input type="date" aria-label="วันที่" value={dateFilter} onChange={(e) => setDateFilter(e.target.value)} className="input-field num basis-full sm:basis-auto sm:w-44" />
         <div className="flex items-center gap-2">
           <div className="flex rounded-pill bg-surface-soft p-1">
             {(['card', 'table'] as const).map((v) => (
