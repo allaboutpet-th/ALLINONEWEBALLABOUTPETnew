@@ -6,7 +6,7 @@ import { useId, useState, type ReactNode } from 'react';
 
 /** Brand-first categorical order (validated: lightness band, chroma floor, normal-vision separation). */
 // Slot 0 follows the chosen theme colour; the rest are fixed.
-export const CHART_PALETTE = ['var(--brand)', '#2F7CF6', '#12A150', '#8B5CF6', '#E5A50A', '#E8488B', '#0FA3B1'];
+export const CHART_PALETTE = ['var(--brand)', 'var(--c-blue)', 'var(--c-green)', 'var(--c-violet)', 'var(--c-amber)', 'var(--c-pink)', 'var(--c-teal)'];
 const BRAND = CHART_PALETTE[0];
 
 // Neutral greys that read on both the light and the dark surface.

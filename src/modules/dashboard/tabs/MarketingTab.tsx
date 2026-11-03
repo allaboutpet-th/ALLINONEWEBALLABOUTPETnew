@@ -176,9 +176,9 @@ export function MarketingTab({ dateRange, branchId, userBranchIds }: {
                 <BarChart data={data.lineCampaigns.slice(0, 6).map((c) => ({
                   label: c.name.slice(0, 12),
                   values: [
-                    { value: c.budget, color: '#12A150' },
-                    { value: c.spend, color: '#E5A50A' },
-                    { value: c.revenue, color: '#12A150' },
+                    { value: c.budget, color: 'var(--c-green)' },
+                    { value: c.spend, color: 'var(--c-amber)' },
+                    { value: c.revenue, color: 'var(--c-green)' },
                   ],
                 }))} height={200} />
               </div>

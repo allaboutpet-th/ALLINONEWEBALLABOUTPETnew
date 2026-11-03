@@ -224,5 +224,27 @@ export function applyBrand(root: HTMLElement, base: string, dark: boolean) {
   root.style.setProperty('--brand-rgb', rgbStr(c));
   root.style.setProperty('--brand-600', hexStr(steps['600']));
   root.style.setProperty('--brand-50', hexStr(steps['50']));
+  // Chart categories: give the slot that looks like the theme colour to orange so no two series match.
+  const PALETTE: Record<string, string> = { blue: '#2F7CF6', green: '#12A150', violet: '#8B5CF6', amber: '#E5A50A', pink: '#E8488B', teal: '#0FA3B1', lime: '#84CC16' };
+  const hue = (rgb: number[]) => {
+    const [r, g, b] = rgb.map((v) => v / 255);
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    if (!d) return 0;
+    const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  };
+  const hd = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+  const bh = hue(c);
+  const orangeTheme = hd(bh, hue(hexRgb('#FF6A13'))) < 12;
+  let nearest = '';
+  if (!orangeTheme) {
+    let best = 999;
+    for (const [k, v] of Object.entries(PALETTE)) {
+      const dd = hd(bh, hue(hexRgb(v)));
+      if (dd < best) { best = dd; nearest = k; }
+    }
+    if (best > 25) nearest = '';
+  }
+  for (const [k, v] of Object.entries(PALETTE)) root.style.setProperty(`--c-${k}`, k === nearest ? '#FF6A13' : v);
   root.style.setProperty('--brand-grad', `linear-gradient(160deg, ${hexStr(mix(c, W, 0.14))} 0%, ${base} 45%, ${hexStr(mix(c, K, 0.08))} 100%)`);
 }

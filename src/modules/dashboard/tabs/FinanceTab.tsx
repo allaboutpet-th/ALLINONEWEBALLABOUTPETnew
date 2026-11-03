@@ -391,7 +391,7 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
           ) : (
             <div className="mt-4">
               <MultiLineChart series={[
-                { label: 'ซื้อเข้า', color: '#E5A50A', points: data.buyVsSell.map((d) => ({ label: d.date.slice(5), value: d.buy })) },
+                { label: 'ซื้อเข้า', color: 'var(--c-amber)', points: data.buyVsSell.map((d) => ({ label: d.date.slice(5), value: d.buy })) },
                 { label: 'ขายออก', color: 'var(--brand)', points: data.buyVsSell.map((d) => ({ label: d.date.slice(5), value: d.sell })) },
               ]} height={220} valueFormatter={(v) => fmtBaht(v)} />
             </div>

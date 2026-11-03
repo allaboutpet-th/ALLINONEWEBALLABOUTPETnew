@@ -48,15 +48,15 @@ const WITHDRAW_LABELS: Record<string, string> = {
 
 const WITHDRAW_COLORS: Record<string, string> = {
   storefront: 'var(--brand)',
-  line_branch: '#2F7CF6',
-  online_line: '#12A150',
-  online_tiktok: '#0FA3B1',
-  online_shopee: '#E5A50A',
-  online_lazada: '#E8488B',
-  credit_partner: '#8B5CF6',
+  line_branch: 'var(--c-blue)',
+  online_line: 'var(--c-green)',
+  online_tiktok: 'var(--c-teal)',
+  online_shopee: 'var(--c-amber)',
+  online_lazada: 'var(--c-pink)',
+  credit_partner: 'var(--c-violet)',
   cost_partner: '#E5383B',
-  express_spx: '#0FA3B1',
-  express_food: '#84CC16',
+  express_spx: 'var(--c-teal)',
+  express_food: 'var(--c-lime)',
 };
 
 export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: {
@@ -356,7 +356,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
                   {data.topProducts.map((p, i) => {
                     const totalAmount = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
                     const share = (p.amount / totalAmount) * 100;
-                    const colors = ['var(--brand)', '#E5A50A', '#12A150', '#0FA3B1', '#8B5CF6'];
+                    const colors = ['var(--brand)', 'var(--c-amber)', 'var(--c-green)', 'var(--c-teal)', 'var(--c-violet)'];
                     return (
                       <div key={i} style={{ width: `${share}%`, backgroundColor: colors[i] ?? '#94A3B8' }} />
                     );
@@ -367,7 +367,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
                   {data.topProducts.map((p, i) => {
                     const totalAmount = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
                     const share = (p.amount / totalAmount) * 100;
-                    const colors = ['var(--brand)', '#E5A50A', '#12A150', '#0FA3B1', '#8B5CF6'];
+                    const colors = ['var(--brand)', 'var(--c-amber)', 'var(--c-green)', 'var(--c-teal)', 'var(--c-violet)'];
                     return (
                       <div key={i} className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition hover:bg-surface-50 dark:hover:bg-surface-800">
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: colors[i] ?? '#94A3B8' }} />

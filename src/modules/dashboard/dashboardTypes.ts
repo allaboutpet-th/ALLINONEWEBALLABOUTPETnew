@@ -19,10 +19,10 @@ export const TABS: TabDef[] = [
 // Channel colours follow the shared chart palette (brand orange first).
 export const PLATFORM_COLORS: Record<string, string> = {
   storefront: 'var(--brand)',
-  online_line: '#12A150',
-  online_tiktok: '#0FA3B1',
-  online_shopee: '#E5A50A',
-  online_lazada: '#2F7CF6',
+  online_line: 'var(--c-green)',
+  online_tiktok: 'var(--c-teal)',
+  online_shopee: 'var(--c-amber)',
+  online_lazada: 'var(--c-blue)',
 };
 
 export const PLATFORM_LABELS: Record<string, string> = {
@@ -34,7 +34,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
 };
 
 // One colour per branch, fixed order (same as CHART_PALETTE).
-export const BRANCH_CHART_COLORS = ['var(--brand)', '#2F7CF6', '#12A150', '#8B5CF6', '#E5A50A', '#E8488B', '#0FA3B1', '#84CC16'];
+export const BRANCH_CHART_COLORS = ['var(--brand)', 'var(--c-blue)', 'var(--c-green)', 'var(--c-violet)', 'var(--c-amber)', 'var(--c-pink)', 'var(--c-teal)', 'var(--c-lime)'];
 
 export const fmtBaht = (n: number) => `฿${n.toLocaleString('th-TH', { maximumFractionDigits: 0 })}`;
 export const fmtBaht2 = (n: number) => `฿${n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -297,7 +297,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
   // Channel breakdown: storefront vs LINE OA (or branch comparison if all branches)
   const channelData = [
     { label: 'หน้าร้าน', value: data.storefrontAmount, color: PLATFORM_COLORS.storefront },
-    { label: 'LINE สาขา', value: data.lineBranchAmount, color: '#2F7CF6' },
+    { label: 'LINE สาขา', value: data.lineBranchAmount, color: 'var(--c-blue)' },
     { label: 'LINE OA', value: data.lineOaAmount, color: PLATFORM_COLORS.online_line },
   ].filter((c) => c.value > 0);
 
@@ -305,7 +305,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
   const vsBarData = [{
     label: 'ยอดขาย',
     values: [
-      { value: data.lineOaAmount, color: '#12A150', name: 'LINE OA' },
+      { value: data.lineOaAmount, color: 'var(--c-green)', name: 'LINE OA' },
       { value: data.storefrontAmount, color: 'var(--brand)', name: 'หน้าร้าน' },
     ],
   }];

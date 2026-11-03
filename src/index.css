@@ -924,6 +924,8 @@
 :root {
   /* Defaults (orange); ThemeProvider overwrites these from the chosen theme colour. */
   --brand-rgb: 255 106 19;
+  /* Categorical chart colours; the one nearest the theme colour is swapped to orange at runtime. */
+  --c-blue: #2F7CF6; --c-green: #12A150; --c-violet: #8B5CF6; --c-amber: #E5A50A; --c-pink: #E8488B; --c-teal: #0FA3B1; --c-lime: #84CC16;
   --p-50: 255 243 235; --p-100: 255 228 210; --p-200: 255 201 166; --p-300: 255 165 110;
   --p-400: 255 138 61; --p-500: 255 106 19; --p-600: 242 85 0; --p-700: 194 65 12;
   --brand: #FF6A13;

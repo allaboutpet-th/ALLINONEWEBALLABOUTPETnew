@@ -564,7 +564,7 @@ export function StockTab({ dateRange, branchId, userBranchIds }: {
                 label: f.name.length > 15 ? f.name.slice(0, 13) + '..' : f.name,
                 values: [
                   { value: f.pastQty, color: '#94A3B8', name: 'เฉลี่ยเดือนที่แล้ว' },
-                  { value: f.predictedQty, color: '#12A150', name: 'คาดการณ์เดือนหน้า' },
+                  { value: f.predictedQty, color: 'var(--c-green)', name: 'คาดการณ์เดือนหน้า' },
                 ],
               }))} height={220} valueFormatter={(v) => `${v} ชิ้น`} />
             </div>
