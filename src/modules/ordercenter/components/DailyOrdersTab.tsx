@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, X, Save, History, ArrowLeft, Check } from 'lucide-react';
+import { Plus, X, Save, History, ArrowLeft, Check, Sheet, RefreshCw, ExternalLink } from 'lucide-react';
+import { loadSheetMonth, monthTab, ORDER_SHEET_URL } from '../sheetImport';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { EmptyState } from '@/components/ui';
@@ -152,6 +153,8 @@ export function DailyOrdersTab() {
   const [showHistory, setShowHistory] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadedLog, setLoadedLog] = useState<string | null>(null);
+  const [sheetBusy, setSheetBusy] = useState<'' | 'day' | 'month'>('');
+  const [sheetMsg, setSheetMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadHistory = useCallback(async () => {
     const { data } = await supabase.from('oc_daily_order_logs').select('*').order('log_date', { ascending: false });
@@ -267,6 +270,48 @@ export function DailyOrdersTab() {
     void loadHistory();
   };
 
+  // Pull one day from the Google Sheet into the form (still needs "บันทึก" to store it).
+  const importDay = async () => {
+    setSheetBusy('day'); setSheetMsg(null);
+    try {
+      const day = (await loadSheetMonth(date)).find((d) => d.date === date);
+      if (!day || day.total === 0) { setSheetMsg({ ok: false, text: `ไม่พบออเดอร์ของวันที่ ${date} ในแท็บ "${monthTab(date)}"` }); return; }
+      setSections(day.sections);
+      if (day.carriers.length) setCarriers(day.carriers);
+      if (day.printChecks.length) setPrintChecks(day.printChecks);
+      setLoadedLog(history.find((h) => h.log_date === date)?.id ?? null);
+      setSheetMsg({ ok: true, text: `ดึงข้อมูลวันที่ ${date} แล้ว ${day.total} ออเดอร์ ตรวจแล้วกด "บันทึก"` });
+    } catch (e) {
+      setSheetMsg({ ok: false, text: e instanceof Error ? e.message : 'ดึงข้อมูลไม่สำเร็จ' });
+    } finally { setSheetBusy(''); }
+  };
+
+  // Save every day of the selected month that has orders; existing days are updated, not duplicated.
+  const syncMonth = async () => {
+    setSheetBusy('month'); setSheetMsg(null);
+    try {
+      const days = (await loadSheetMonth(date)).filter((d) => d.total > 0 && d.date.slice(0, 7) === date.slice(0, 7));
+      let added = 0, updated = 0;
+      for (const d of days) {
+        const payload = {
+          branch_id: activeBranch?.id ?? null, log_date: d.date, title, total_orders: d.total,
+          platform_data: { sections: d.sections } as unknown as Record<string, unknown>,
+          carrier_list: d.carriers, print_checks: d.printChecks, created_by: user?.id ?? null,
+        };
+        const existing = history.find((h) => h.log_date === d.date);
+        const { error } = existing
+          ? await supabase.from('oc_daily_order_logs').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', existing.id)
+          : await supabase.from('oc_daily_order_logs').insert(payload);
+        if (error) throw new Error(`บันทึกวันที่ ${d.date} ไม่สำเร็จ: ${error.message}`);
+        if (existing) updated++; else added++;
+      }
+      setSheetMsg({ ok: true, text: `ซิงก์ "${monthTab(date)}" แล้ว: เพิ่ม ${added} วัน · อัปเดต ${updated} วัน` });
+      void loadHistory();
+    } catch (e) {
+      setSheetMsg({ ok: false, text: e instanceof Error ? e.message : 'ซิงก์ไม่สำเร็จ' });
+    } finally { setSheetBusy(''); }
+  };
+
   const loadLog = (log: DailyOrderLog) => {
     setLoadedLog(log.id);
     setTitle(log.title);
@@ -328,6 +373,23 @@ export function DailyOrdersTab() {
         >
           <History className="h-4 w-4" /> ประวัติ
         </button>
+      </div>
+
+      {/* Google Sheet link: fill the form from the sheet instead of typing */}
+      <div className="m-card flex flex-wrap items-center gap-2 p-3">
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-green-500/10 text-[var(--success)]"><Sheet className="h-5 w-5" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold text-[var(--ink)]">ดึงจาก Google Sheet</p>
+          <p className="truncate text-xs text-[var(--ink-3)]">แท็บ "{monthTab(date)}" · ไม่ต้องกรอกซ้ำ</p>
+        </div>
+        <button onClick={importDay} disabled={!!sheetBusy} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--success)] px-4 text-sm font-semibold text-white disabled:opacity-50">
+          <RefreshCw className={`h-4 w-4 ${sheetBusy === 'day' ? 'animate-spin' : ''}`} /> ดึงวันที่เลือก
+        </button>
+        <button onClick={syncMonth} disabled={!!sheetBusy} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-[var(--success)] shadow-[inset_0_0_0_1.5px_var(--success)] disabled:opacity-50">
+          <RefreshCw className={`h-4 w-4 ${sheetBusy === 'month' ? 'animate-spin' : ''}`} /> ซิงก์ทั้งเดือน
+        </button>
+        <a href={ORDER_SHEET_URL} target="_blank" rel="noopener noreferrer" aria-label="เปิดไฟล์ Google Sheet" className="grid h-10 w-10 place-items-center rounded-full text-[var(--ink-3)] hover:bg-[var(--bg)]"><ExternalLink className="h-4 w-4" /></a>
+        {sheetMsg && <p role="status" className={`w-full text-sm ${sheetMsg.ok ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>{sheetMsg.text}</p>}
         {loadedLog && (
           <button onClick={newLog}
             className="flex items-center gap-2 rounded-lg border border-surface-200 px-4 py-2 text-sm text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-400"
