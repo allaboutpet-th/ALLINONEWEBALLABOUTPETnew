@@ -1,10 +1,13 @@
 import { useState, useEffect, type FormEvent } from 'react';
-import { Modal, Button, Badge } from '@/components/ui';
+import { Modal, Button, Callout } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import type { Task, TaskPriority, TaskStatus, Profile } from '@/lib/types';
-import { Star, Pin, Repeat, Bell } from 'lucide-react';
-import { formatBangkokDate } from '@/lib/timezone';
+import { Star, Pin, Repeat, Bell, Pencil, ListPlus, CalendarDays, Flag, Users, CircleDot, Tag, Sparkles, Check } from 'lucide-react';
+import { formatBangkokDate, bangkokToday } from '@/lib/timezone';
+
+const PRI_HEX: Record<TaskPriority, string> = { low: '#94A3B8', medium: '#2F7CF6', high: '#F59E0B', urgent: '#E5383B' };
+const STATUSES: [TaskStatus, string][] = [['todo', 'รอทำ'], ['doing', 'กำลังทำ'], ['review', 'รอตรวจ'], ['done', 'เสร็จแล้ว']];
 
 interface TaskFormProps {
   open: boolean;
@@ -151,229 +154,155 @@ export function TaskForm({ open, onClose, onSaved, task }: TaskFormProps) {
     }
   };
 
+  const today = bangkokToday();
+  const plus = (n: number) => { const d = new Date(`${today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const quickDates: [string, string][] = [['วันนี้', today], ['พรุ่งนี้', plus(1)], ['สัปดาห์หน้า', plus(7)], ['ไม่กำหนด', '']];
+  const [who, setWho] = useState('');
+  const people = [...profiles].sort((a, b) => Number(b.id === user?.id) - Number(a.id === user?.id))
+    .filter((p) => !who.trim() || (p.full_name ?? '').toLowerCase().includes(who.trim().toLowerCase()));
+  const toggleWho = (id: string) => setAssigneeIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  const chip = (on: boolean) => `inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold transition active:scale-95 ${on ? 'text-white shadow-[0_6px_14px_rgb(var(--brand-rgb)/.28)]' : 'bg-[var(--bg)] text-[var(--ink-2)] hover:text-[var(--ink)]'}`;
+  const onStyle = (on: boolean) => (on ? { background: 'var(--brand-grad)' } : undefined);
+
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={task ? 'แก้ไขงาน' : 'งานใหม่'}
-      subtitle={task ? task.title : 'สร้างงานใหม่ในระบบ'}
+      subtitle={task ? `สร้างเมื่อ ${formatBangkokDate(task.created_at)}` : 'ใส่แค่ชื่องานก็สร้างได้ ที่เหลือไม่บังคับ'}
+      icon={task ? <Pencil className="h-6 w-6" /> : <ListPlus className="h-6 w-6" />}
       size="lg"
       footer={
         <>
           <Button variant="tertiary" onClick={onClose}>ยกเลิก</Button>
-          <Button onClick={handleSubmit} loading={saving} leftIcon={<span />}>
+          <Button onClick={handleSubmit} loading={saving} disabled={!title.trim()}>
             {task ? 'บันทึก' : 'สร้างงาน'}
           </Button>
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div className="rounded-card bg-error-50 p-3 text-sm text-error-700">
-            {error}
-          </div>
-        )}
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {error && <Callout tone="danger">{error}</Callout>}
 
-        <div>
-          <label className="label-mono">ชื่องาน</label>
+        {/* What */}
+        <div className="rounded-2xl bg-[var(--bg)] p-4 focus-within:ring-2 focus-within:ring-[var(--brand)]">
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="ระบุชื่องาน..."
-            className="input-field mt-1"
+            placeholder="ต้องทำอะไร?"
+            aria-label="ชื่องาน"
+            className="w-full !border-0 bg-transparent p-0 text-[20px] font-bold text-[var(--ink)] !shadow-none !outline-none !ring-0 placeholder:text-[var(--ink-3)]"
             autoFocus
           />
-        </div>
-
-        <div>
-          <label className="label-mono">รายละเอียด</label>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="รายละเอียดเพิ่มเติม..."
-            rows={3}
-            className="input-field mt-1 resize-none"
+            placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)"
+            aria-label="รายละเอียด"
+            rows={2}
+            className="mt-2 w-full resize-none !border-0 bg-transparent p-0 text-[15px] leading-relaxed text-[var(--ink-2)] !shadow-none !outline-none !ring-0 placeholder:text-[var(--ink-3)]"
           />
         </div>
 
-        <div>
-          <label className="label-mono">ผู้รับผิดชอบ</label>
-          <select
-            multiple
-            value={assigneeIds}
-            onChange={(e) => setAssigneeIds(Array.from(e.target.selectedOptions).map((o) => o.value))}
-            className="input-field mt-1 min-h-[80px]"
-          >
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>{p.full_name}</option>
-            ))}
-          </select>
-          <p className="mt-1 text-xs text-surface-400">กด Ctrl/Cmd เพื่อเลือกหลายคน</p>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="label-mono">สถานะ</label>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as TaskStatus)}
-              className="input-field mt-1"
-            >
-              <option value="todo">รอทำ</option>
-              <option value="doing">กำลังทำ</option>
-              <option value="review">รอตรวจ</option>
-              <option value="done">เสร็จแล้ว</option>
-            </select>
-          </div>
-          <div>
-            <label className="label-mono">ความสำคัญ</label>
-            <div className="mt-1 flex gap-1.5">
-              {PRIORITIES.map((p) => (
-                <button
-                  key={p.key}
-                  type="button"
-                  onClick={() => setPriority(p.key)}
-                  className={`flex-1 rounded-pill px-3 py-2 text-xs font-medium transition ${
-                    priority === p.key ? p.color + ' ring-2 ring-primary-300' : 'bg-surface-50 text-surface-400 hover:bg-surface-100'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div>
-          <label className="label-mono">หมวดหมู่</label>
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {CATEGORIES.map((c) => (
-              <button
-                key={c.key}
-                type="button"
-                onClick={() => setCategory(c.key)}
-                className={`rounded-pill px-3 py-1.5 text-xs font-medium transition ${
-                  category === c.key ? c.color + ' text-primary-900 ring-2 ring-primary-300' : 'bg-surface-50 text-surface-400 hover:bg-surface-100'
-                }`}
-              >
-                {c.label}
-              </button>
+        <Field icon={CalendarDays} label="กำหนดส่ง">
+          <div className="flex flex-wrap gap-2">
+            {quickDates.map(([label, v]) => (
+              <button key={label} type="button" onClick={() => setDueDate(v)} className={chip(dueDate === v)} style={onStyle(dueDate === v)}>{label}</button>
             ))}
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="label-mono">กำหนดส่ง (วัน)</label>
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="input-field mt-1"
-            />
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="วันที่" className="m-input num" />
+            <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} aria-label="เวลา" className="m-input num" />
           </div>
-          <div>
-            <label className="label-mono">เวลา</label>
-            <input
-              type="time"
-              value={dueTime}
-              onChange={(e) => setDueTime(e.target.value)}
-              className="input-field mt-1"
-            />
-          </div>
-        </div>
+        </Field>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setIsPinned(!isPinned)}
-            className={`flex items-center gap-1.5 rounded-pill px-3 py-2 text-xs font-medium transition ${
-              isPinned ? 'bg-primary-900 text-primary-50' : 'bg-surface-50 text-surface-400 hover:bg-surface-100'
-            }`}
-          >
-            <Pin className="h-3.5 w-3.5" />
-            ปักหมุด
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsStarred(!isStarred)}
-            className={`flex items-center gap-1.5 rounded-pill px-3 py-2 text-xs font-medium transition ${
-              isStarred ? 'bg-accent-500 text-white' : 'bg-surface-50 text-surface-400 hover:bg-surface-100'
-            }`}
-          >
-            <Star className="h-3.5 w-3.5" />
-            ดาว
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsRecurring(!isRecurring)}
-            className={`flex items-center gap-1.5 rounded-pill px-3 py-2 text-xs font-medium transition ${
-              isRecurring ? 'bg-info-500 text-white' : 'bg-surface-50 text-surface-400 hover:bg-surface-100'
-            }`}
-          >
-            <Repeat className="h-3.5 w-3.5" />
-            ทำซ้ำ
-          </button>
-        </div>
-
-        {isRecurring && (
-          <div>
-            <label className="label-mono">รูปแบบการทำซ้ำ</label>
-            <div className="mt-1 flex gap-1.5">
-              {RECURRENCE_PATTERNS.map((r) => (
-                <button
-                  key={r.key}
-                  type="button"
-                  onClick={() => setRecurrencePattern(r.key)}
-                  className={`rounded-pill px-3 py-1.5 text-xs font-medium transition ${
-                    recurrencePattern === r.key ? 'bg-info-100 text-info-700 ring-2 ring-primary-300' : 'bg-surface-50 text-surface-400 hover:bg-surface-100'
-                  }`}
-                >
-                  {r.label}
+        <Field icon={Flag} label="ความสำคัญ">
+          <div className="grid grid-cols-4 gap-2">
+            {PRIORITIES.map((p) => {
+              const on = priority === p.key;
+              return (
+                <button key={p.key} type="button" onClick={() => setPriority(p.key)} aria-pressed={on}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl text-sm font-bold transition active:scale-95"
+                  style={on ? { background: PRI_HEX[p.key], color: '#fff', boxShadow: `0 6px 14px ${PRI_HEX[p.key]}55` } : { background: 'var(--bg)', color: PRI_HEX[p.key] }}>
+                  <Flag size={14} /> {p.label}
                 </button>
+              );
+            })}
+          </div>
+        </Field>
+
+        <Field icon={Users} label={`ผู้รับผิดชอบ${assigneeIds.length ? ` · เลือกแล้ว ${assigneeIds.length} คน` : ''}`}>
+          {profiles.length > 8 && (
+            <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="ค้นหาชื่อ" aria-label="ค้นหาผู้รับผิดชอบ" className="m-input mb-2" />
+          )}
+          <div className="flex max-h-[148px] flex-wrap gap-2 overflow-y-auto p-0.5">
+            {people.map((p) => {
+              const on = assigneeIds.includes(p.id);
+              return (
+                <button key={p.id} type="button" onClick={() => toggleWho(p.id)} aria-pressed={on} className={chip(on)} style={onStyle(on)}>
+                  <span className={`grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold ${on ? 'bg-white/25' : 'bg-[var(--surface)] text-[var(--brand)]'}`}>
+                    {on ? <Check size={13} strokeWidth={3} /> : (p.full_name ?? '?').charAt(0)}
+                  </span>
+                  {p.id === user?.id ? 'ฉัน' : p.full_name}
+                </button>
+              );
+            })}
+            {people.length === 0 && <p className="text-sm text-[var(--ink-3)]">ไม่พบรายชื่อ</p>}
+          </div>
+        </Field>
+
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field icon={CircleDot} label="สถานะ">
+            <div className="grid grid-cols-2 gap-2">
+              {STATUSES.map(([k, label]) => (
+                <button key={k} type="button" onClick={() => setStatus(k)} className={`${chip(status === k)} justify-center`} style={onStyle(status === k)}>{label}</button>
               ))}
             </div>
-          </div>
-        )}
+          </Field>
+          <Field icon={Tag} label="หมวดหมู่">
+            <div className="flex flex-wrap gap-2">
+              {CATEGORIES.map((c) => (
+                <button key={c.key} type="button" onClick={() => setCategory(c.key)} className={chip(category === c.key)} style={onStyle(category === c.key)}>{c.label}</button>
+              ))}
+            </div>
+          </Field>
+        </div>
 
-        <div>
-          <label className="flex items-center gap-2 text-sm text-surface-600">
-            <input
-              type="checkbox"
-              checked={reminderEnabled}
-              onChange={(e) => setReminderEnabled(e.target.checked)}
-              className="accent-primary-900"
-            />
-            <Bell className="h-4 w-4 text-primary-500" />
-            ตั้งค่าการแจ้งเตือน
-          </label>
-          {reminderEnabled && (
-            <div className="mt-2 grid grid-cols-2 gap-4">
-              <input
-                type="date"
-                value={reminderDate}
-                onChange={(e) => setReminderDate(e.target.value)}
-                className="input-field"
-              />
-              <input
-                type="time"
-                value={reminderTime}
-                onChange={(e) => setReminderTime(e.target.value)}
-                className="input-field"
-              />
+        <Field icon={Sparkles} label="ตัวเลือกเพิ่มเติม">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setIsPinned(!isPinned)} aria-pressed={isPinned} className={chip(isPinned)} style={onStyle(isPinned)}><Pin size={15} /> ปักหมุด</button>
+            <button type="button" onClick={() => setIsStarred(!isStarred)} aria-pressed={isStarred} className={chip(isStarred)} style={onStyle(isStarred)}><Star size={15} /> ติดดาว</button>
+            <button type="button" onClick={() => setIsRecurring(!isRecurring)} aria-pressed={isRecurring} className={chip(isRecurring)} style={onStyle(isRecurring)}><Repeat size={15} /> ทำซ้ำ</button>
+            <button type="button" onClick={() => setReminderEnabled(!reminderEnabled)} aria-pressed={reminderEnabled} className={chip(reminderEnabled)} style={onStyle(reminderEnabled)}><Bell size={15} /> แจ้งเตือน</button>
+          </div>
+          {isRecurring && (
+            <div className="mt-3 rounded-2xl bg-[var(--bg)] p-3">
+              <p className="mb-2 text-sm text-[var(--ink-2)]">ทำซ้ำทุก… (กดเสร็จแล้วจะสร้างรอบถัดไปให้อัตโนมัติ)</p>
+              <div className="flex gap-2">
+                {RECURRENCE_PATTERNS.map((r) => (
+                  <button key={r.key} type="button" onClick={() => setRecurrencePattern(r.key)} className={`${chip(recurrencePattern === r.key)} ${recurrencePattern === r.key ? '' : '!bg-[var(--surface)]'}`} style={onStyle(recurrencePattern === r.key)}>{r.label}</button>
+                ))}
+              </div>
             </div>
           )}
-        </div>
-
-        {task && (
-          <div className="flex items-center gap-2 border-t border-surface-100 pt-3">
-            <Badge tone="neutral">
-              สร้างเมื่อ {formatBangkokDate(task.created_at)}
-            </Badge>
-          </div>
-        )}
+          {reminderEnabled && (
+            <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-[var(--bg)] p-3">
+              <input type="date" value={reminderDate} onChange={(e) => setReminderDate(e.target.value)} aria-label="วันแจ้งเตือน" className="m-input num" />
+              <input type="time" value={reminderTime} onChange={(e) => setReminderTime(e.target.value)} aria-label="เวลาแจ้งเตือน" className="m-input num" />
+            </div>
+          )}
+        </Field>
       </form>
     </Modal>
+  );
+}
+
+function Field({ icon: Icon, label, children }: { icon: typeof Flag; label: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><Icon size={16} className="text-[var(--brand)]" /> {label}</p>
+      {children}
+    </section>
   );
 }
