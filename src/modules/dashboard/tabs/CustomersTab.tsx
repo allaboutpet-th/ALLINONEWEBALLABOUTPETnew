@@ -221,7 +221,7 @@ export function CustomersTab({ dateRange, prevRange, branchId, userBranchIds }: 
           hint="ในช่วงเวลาที่เลือก"
           icon={<ShoppingBag className="h-5 w-5" />}
           animate
-          extra={<HelpIcon text="ยอดขายรวมจากคำสั่งซื้อผ่าน LINE OA ในช่วงเวลาที่เลือก จาก online_orders (platform = line)" />}
+          extra={<HelpIcon text="ยอดขายรวมจากคำสั่งซื้อผ่าน LINE OA ในช่วงเวลาที่เลือก จากคำสั่งซื้อออนไลน์ (platform = line)" />}
         />
         <StatCard
           label="จำนวนคำสั่งซื้อ"
@@ -271,7 +271,7 @@ export function CustomersTab({ dateRange, prevRange, branchId, userBranchIds }: 
               <ChartEmptyState icon={<TrendingUp className="h-6 w-6" />} message="จะแสดงเมื่อมีคำสั่งซื้อจาก LINE ในช่วงเวลานี้" />
             ) : (
               <div className="mt-4">
-                <LineChart data={data.lineOrdersDaily.map((d) => ({ label: d.date.slice(5), value: d.amount }))} color="#3FA66B"
+                <LineChart data={data.lineOrdersDaily.map((d) => ({ label: d.date.slice(5), value: d.amount }))} color="#12A150"
                   valueFormatter={(v) => fmtBaht(v)} />
               </div>
             )}
@@ -285,7 +285,7 @@ export function CustomersTab({ dateRange, prevRange, branchId, userBranchIds }: 
           <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
             <Package className="h-5 w-5 text-success-500" />
             สินค้าที่ลูกค้า LINE OA สั่งบ่อย
-            <HelpIcon text="สินค้าที่ถูกสั่งซื้อผ่าน LINE OA เรียงตามจำนวนสั่ง จาก online_order_items" />
+            <HelpIcon text="สินค้าที่ถูกสั่งซื้อผ่าน LINE OA เรียงตามจำนวนสั่ง จากรายการสินค้าออนไลน์" />
           </h3>
           {data.popularProducts.length === 0 ? (
             <ChartEmptyState icon={<Package className="h-6 w-6" />} message="จะแสดงเมื่อมีคำสั่งซื้อผ่าน LINE OA" />
@@ -305,13 +305,13 @@ export function CustomersTab({ dateRange, prevRange, branchId, userBranchIds }: 
         <CardBody>
           <h3 className="font-display text-lg text-primary-900 mb-4 flex items-center gap-1.5">
             คำสั่งซื้อล่าสุด (LINE OA)
-            <HelpIcon text="10 รายการล่าสุดจาก online_orders ที่เป็น LINE OA" />
+            <HelpIcon text="10 รายการล่าสุดจากคำสั่งซื้อออนไลน์ ที่เป็น LINE OA" />
           </h3>
           {data.recentOrders.length === 0 ? (
             <EmptyState
               icon={<ShoppingBag className="h-8 w-8" />}
               title="ยังไม่มีคำสั่งซื้อ"
-              description="ข้อมูลจาก online_orders จะแสดงที่นี่"
+              description="ข้อมูลจากคำสั่งซื้อออนไลน์ จะแสดงที่นี่"
             />
           ) : (
             <div className="overflow-x-auto">

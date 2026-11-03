@@ -1,4 +1,4 @@
-import { TrendingUp, TrendingDown, Package, Users, UserCircle, Megaphone, Wallet, Settings as SettingsIcon, ClipboardCheck } from 'lucide-react';
+import { TrendingUp, BarChart3, Package, Users, UserCircle, Megaphone, Wallet, Settings as SettingsIcon, ClipboardCheck } from 'lucide-react';
 
 export type TabKey = 'overview' | 'sales' | 'stock' | 'workforce' | 'customers' | 'marketing' | 'finance' | 'store_eval' | 'settings';
 
@@ -6,7 +6,7 @@ export interface TabDef { key: TabKey; label: string; icon: typeof TrendingUp }
 
 export const TABS: TabDef[] = [
   { key: 'overview', label: 'ภาพรวม', icon: TrendingUp },
-  { key: 'sales', label: 'ยอดขาย', icon: TrendingUp },
+  { key: 'sales', label: 'ยอดขาย', icon: BarChart3 },
   { key: 'stock', label: 'สต็อก', icon: Package },
   { key: 'workforce', label: 'พนักงาน', icon: Users },
   { key: 'customers', label: 'ลูกค้า', icon: UserCircle },
@@ -16,13 +16,13 @@ export const TABS: TabDef[] = [
   { key: 'settings', label: 'ตั้งค่า', icon: SettingsIcon },
 ];
 
-// Pink-yellow pastel palette for platform colors
+// Channel colours follow the shared chart palette (brand orange first).
 export const PLATFORM_COLORS: Record<string, string> = {
-  storefront: '#EC4899',
-  online_line: '#3FA66B',
-  online_tiktok: '#44403C',
-  online_shopee: '#F59E0B',
-  online_lazada: '#FB7185',
+  storefront: 'var(--brand)',
+  online_line: 'var(--c-green)',
+  online_tiktok: 'var(--c-teal)',
+  online_shopee: 'var(--c-amber)',
+  online_lazada: 'var(--c-blue)',
 };
 
 export const PLATFORM_LABELS: Record<string, string> = {
@@ -33,8 +33,8 @@ export const PLATFORM_LABELS: Record<string, string> = {
   online_lazada: 'Lazada',
 };
 
-// Multi-series chart colors (pink-yellow pastel spectrum)
-export const BRANCH_CHART_COLORS = ['#EC4899', '#F59E0B', '#F472B6', '#FBBF24', '#FB7185', '#FCD34D', '#E11D48', '#D97706'];
+// One colour per branch, fixed order (same as CHART_PALETTE).
+export const BRANCH_CHART_COLORS = ['var(--brand)', 'var(--c-blue)', 'var(--c-green)', 'var(--c-violet)', 'var(--c-amber)', 'var(--c-pink)', 'var(--c-teal)', 'var(--c-lime)'];
 
 export const fmtBaht = (n: number) => `฿${n.toLocaleString('th-TH', { maximumFractionDigits: 0 })}`;
 export const fmtBaht2 = (n: number) => `฿${n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -13,6 +13,7 @@ import { Reviews } from './components/Reviews';
 import { PartnerBills } from './components/PartnerBills';
 import { StoreEvaluationTab } from './components/StoreEvaluationPlaceholder';
 import { setHash } from '@/lib/hash';
+import { TabRail } from '@/components/ui';
 
 type TabKey = 'returns' | 'claims' | 'complaints' | 'followups' | 'reviews' | 'bills' | 'evaluation';
 
@@ -51,24 +52,7 @@ export function CustomerService() {
         </h2>
       </div>
 
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-surface-100 pb-px">
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => handleTabChange(tab.key)}
-              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-                isActive ? 'border-primary-900 text-primary-900' : 'border-transparent text-surface-500 hover:text-primary-700'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <TabRail id="customerservice" label="เมนู" tabs={TABS} active={activeTab} onChange={handleTabChange} />
 
       {activeTab === 'returns' && <Returns />}
       {activeTab === 'claims' && <Claims />}

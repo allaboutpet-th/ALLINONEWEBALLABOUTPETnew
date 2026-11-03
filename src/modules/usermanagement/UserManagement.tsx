@@ -8,6 +8,7 @@ import { PendingApproval } from './components/PendingApproval';
 import { BulkCreate } from './components/BulkCreate';
 import { RoleManager } from './components/RoleManager';
 import { setHash } from '@/lib/hash';
+import { TabRail } from '@/components/ui';
 
 type TabKey = 'active' | 'pending' | 'bulk' | 'roles';
 
@@ -53,24 +54,7 @@ export function UserManagement() {
         <StatCard label="แอดมิน" value={stats.admin} icon={<Shield className="h-5 w-5" />} variant="dark" animate />
       </div>
 
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-surface-100 pb-px">
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => handleTabChange(tab.key)}
-              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-                isActive ? 'border-primary-900 text-primary-900' : 'border-transparent text-surface-500 hover:text-primary-700'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <TabRail id="usermanagement" label="เมนู" tabs={TABS} active={activeTab} onChange={handleTabChange} />
 
       {activeTab === 'active' && <ActiveUsers canEdit={canEdit} roles={allRoles} onStatsUpdate={setStats} />}
       {activeTab === 'pending' && <PendingApproval canEdit={canEdit} roles={allRoles} />}

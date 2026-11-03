@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { MapPin, MapPinOff, Fingerprint, LogOut, AlertTriangle, CheckCircle } from 'lucide-react';
+import { MapPin, MapPinOff, Fingerprint, LogOut, AlertTriangle, CheckCircle, ShieldCheck, LogOut as LogOutIcon, PenLine, ArrowDown, Wallet, Timer } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { toBangkokDate, formatDuration } from '@/lib/timezone';
-import { Button, Card, CardBody, Badge, Modal } from '@/components/ui';
+import { Button, Card, CardBody, Badge, Modal, Callout } from '@/components/ui';
 import type { Shift, AttendanceRecord, OTRequest } from '@/lib/types';
 
 const LATE_THRESHOLD_MINUTES = 5;
@@ -450,7 +450,7 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
   return (
     <div className="space-y-5">
       {/* Hero: clock + big check-in button */}
-      <div className="relative overflow-hidden rounded-[32px] px-4 pb-8 pt-6 text-white shadow-[0_14px_36px_rgba(242,78,10,.28)]" style={{ background: 'var(--brand-grad)' }}>
+      <div className="relative overflow-hidden rounded-[32px] px-4 pb-8 pt-6 text-white shadow-[0_14px_36px_rgb(var(--brand-rgb)/.28)]" style={{ background: 'var(--brand-grad)' }}>
         <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -left-10 bottom-24 h-40 w-40 rounded-full bg-white/[.07]" />
 
@@ -643,7 +643,10 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
             localStorage.setItem('attendance-gps-notice-seen', '1');
             setGpsNoticeOpen(false);
           }}
-          title="เหตุผลในการขอ GPS"
+          title="ทำไมต้องขอตำแหน่ง?"
+          subtitle="ขอแค่ตอนเช็คอินเท่านั้น"
+          icon={<MapPin size={24} />}
+          size="sm"
           footer={
             <Button
               onClick={() => {
@@ -655,15 +658,13 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
             </Button>
           }
         >
-          <div className="space-y-4">
-            <div className="rounded-2xl border-2 border-blue-200 bg-blue-50 p-4">
-              <p className="text-sm text-blue-800 font-semibold leading-relaxed">
-                ระบบขอ GPS เฉพาะตอนเช็คอิน เพื่อยืนยันว่าคุณอยู่ที่ทำงานจริง และช่วยป้องกันการเช็คอินจากระยะไกลที่ไม่ตรงกับสถานที่ทำงาน
-              </p>
-            </div>
-            <p className="text-sm text-gray-700 font-medium leading-relaxed">
-              การเช็คเอาท์ไม่ต้องขอ GPS อีกต่อไป เพื่อความไม่รำคาญและลดการแจ้งเตือนซ้ำซ้อนในระหว่างทำงาน
-            </p>
+          <div className="space-y-3">
+            <Callout tone="info" icon={<ShieldCheck size={20} />} title="ยืนยันว่าอยู่ที่ร้านจริง">
+              ใช้ตำแหน่งตอนกดเช็คอิน เพื่อกันการเช็คอินจากที่อื่น
+            </Callout>
+            <Callout tone="ok" icon={<LogOutIcon size={20} />} title="เช็คเอาท์ไม่ต้องขอ">
+              ตอนเลิกงานกดได้เลย ไม่มีหน้าต่างขอตำแหน่งซ้ำ
+            </Callout>
           </div>
         </Modal>
       )}
@@ -675,78 +676,62 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
             setManualEntryOpen(false);
             setManualEntryConfirmed(false);
           }}
-          title="เพิ่มเวลาเช็คอินแบบ manual"
-          subtitle="สำหรับกรณีพนักงานกดยกเลิก GPS หรือไม่สามารถยืนยัน GPS ได้"
+          title="บันทึกเวลาเข้างานเอง"
+          subtitle="ใช้เมื่อไม่ได้อนุญาตตำแหน่ง หรือระบบหาตำแหน่งไม่เจอ"
+          icon={<PenLine size={24} />}
+          tone="warn"
           footer={
             <>
               <Button variant="tertiary" onClick={() => { setManualEntryOpen(false); setManualEntryConfirmed(false); }}>ยกเลิก</Button>
-              <Button onClick={handleManualCheckIn} loading={actionLoading} disabled={!manualEntryConfirmed}>ยืนยันบันทึก</Button>
+              <Button onClick={handleManualCheckIn} loading={actionLoading} disabled={!manualEntryConfirmed || !selectedBranchId}>บันทึกเวลา</Button>
             </>
           }
         >
           <div className="space-y-4">
-            <div className="rounded-2xl border-2 border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              ระบบจะบันทึกเวลาเช็คอินแบบ manual โดยใช้วันที่และเวลาปัจจุบันของประเทศไทย และยังสามารถปรับได้ทันที
-            </div>
-
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="label-mono">วันที่</label>
-                <input type="date" lang="th-TH" value={manualEntryDate} onChange={(e) => setManualEntryDate(e.target.value)} className="input-field mt-1" />
-              </div>
-              <div>
-                <label className="label-mono">เวลา</label>
-                <input type="time" lang="th-TH" value={manualEntryTime} onChange={(e) => setManualEntryTime(e.target.value)} className="input-field mt-1" />
-              </div>
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">วันที่</span>
+                <input type="date" lang="th-TH" value={manualEntryDate} onChange={(e) => setManualEntryDate(e.target.value)} className="m-input num" />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">เวลาเข้างาน</span>
+                <input type="time" lang="th-TH" value={manualEntryTime} onChange={(e) => setManualEntryTime(e.target.value)} className="m-input num" />
+              </label>
             </div>
+            <p className="-mt-2 text-xs text-[var(--ink-3)]">ตั้งเป็นเวลาตอนนี้ไว้ให้ แก้ได้ถ้าเข้างานก่อนหน้านี้</p>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="label-mono">สาขา</label>
-                <select
-                  value={selectedBranchId ?? ''}
-                  onChange={(e) => setSelectedBranchId(e.target.value || null)}
-                  className="input-field mt-1"
-                >
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">สาขา</span>
+                <select value={selectedBranchId ?? ''} onChange={(e) => setSelectedBranchId(e.target.value || null)} className="m-input">
                   <option value="">เลือกสาขา</option>
                   {branches.map((b) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
                 </select>
-              </div>
-              <div>
-                <label className="label-mono">กะ</label>
-                <select
-                  value={selectedShiftId ?? ''}
-                  onChange={(e) => setSelectedShiftId(e.target.value || null)}
-                  className="input-field mt-1"
-                  disabled={!selectedBranchId}
-                >
-                  <option value="">เลือกกะ</option>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">กะ</span>
+                <select value={selectedShiftId ?? ''} onChange={(e) => setSelectedShiftId(e.target.value || null)} className="m-input disabled:opacity-50" disabled={!selectedBranchId}>
+                  <option value="">{selectedBranchId ? 'เลือกกะ' : 'เลือกสาขาก่อน'}</option>
                   {filteredShifts.map((s) => (
                     <option key={s.id} value={s.id}>{s.name} ({s.start_time.slice(0, 5)}-{s.end_time.slice(0, 5)})</option>
                   ))}
                 </select>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-              ค่าเริ่มต้นจะเป็นวันและเวลาปัจจุบันของไทย หากต้องการใส่เวลาเช้า 09:00 หรือเปลี่ยนกะ ให้เลือกเองได้ทันที
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <label className="flex items-start gap-3 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={manualEntryConfirmed}
-                  onChange={(e) => setManualEntryConfirmed(e.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-slate-300 text-green-600 focus:ring-green-500"
-                />
-                <span>
-                  ข้าพเจ้าได้แจ้งและยืนยันว่าพนักงานนี้ไม่ได้ยืนยัน GPS หรือกดยกเลิกการขอ GPS แล้ว และต้องการบันทึกเวลาเช็คอินด้วยตนเอง
-                </span>
               </label>
             </div>
+
+            <label className={`flex cursor-pointer items-start gap-3 rounded-2xl p-4 transition-colors ${manualEntryConfirmed ? 'bg-[var(--brand-50)] ring-2 ring-[var(--brand)]' : 'bg-[var(--bg)]'}`}>
+              <input
+                type="checkbox"
+                checked={manualEntryConfirmed}
+                onChange={(e) => setManualEntryConfirmed(e.target.checked)}
+                className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[var(--brand)]"
+              />
+              <span className="text-sm leading-relaxed text-[var(--ink)]">
+                ยืนยันว่าไม่ได้ใช้ตำแหน่ง GPS และเวลาที่กรอกเป็นเวลาเข้างานจริง
+              </span>
+            </label>
           </div>
         </Modal>
       )}
@@ -756,42 +741,29 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
         <Modal
           open
           onClose={() => setShiftConfirm(null)}
-          title="ยืนยันการเลือกกะ"
+          title="เปลี่ยนกะวันนี้?"
+          subtitle="กะที่เลือกไม่ตรงกับกะประจำของคุณ"
+          icon={<Timer size={24} />}
+          size="sm"
           footer={
             <>
               <Button variant="tertiary" onClick={() => setShiftConfirm(null)}>ยกเลิก</Button>
-              <Button onClick={() => { setShiftConfirm(null); doCheckIn(); }}>ยืนยัน</Button>
+              <Button onClick={() => { setShiftConfirm(null); doCheckIn(); }}>ใช้กะใหม่</Button>
             </>
           }
         >
-          <div className="space-y-4">
-            <div className="rounded-xl bg-gradient-to-r from-blue-50 to-cyan-50 p-4 border-2 border-blue-200">
-              <p className="text-xs font-black text-blue-600 uppercase mb-2">กะปกติ</p>
-              <p className="text-lg font-black text-blue-900">
-                {shiftConfirm.usual.name}
-              </p>
-              <p className="text-sm text-blue-700 mt-1 font-semibold">
-                {shiftConfirm.usual.start_time.slice(0,5)}-{shiftConfirm.usual.end_time.slice(0,5)} น.
-              </p>
+          <div className="space-y-2">
+            <div className="rounded-2xl bg-[var(--bg)] p-4">
+              <p className="text-xs font-semibold text-[var(--ink-3)]">กะประจำ</p>
+              <p className="mt-0.5 text-lg font-bold text-[var(--ink)]">{shiftConfirm.usual.name}</p>
+              <p className="num text-sm text-[var(--ink-2)]">{shiftConfirm.usual.start_time.slice(0,5)} – {shiftConfirm.usual.end_time.slice(0,5)} น.</p>
             </div>
-
-            <div className="text-center py-2">
-              <p className="text-sm text-gray-600 font-bold">เปลี่ยนเป็น</p>
+            <div className="flex justify-center text-[var(--ink-3)]" aria-hidden><ArrowDown size={20} /></div>
+            <div className="rounded-2xl bg-[var(--brand-50)] p-4 ring-2 ring-[var(--brand)]">
+              <p className="text-xs font-semibold text-[var(--brand)]">กะใหม่</p>
+              <p className="mt-0.5 text-lg font-bold text-[var(--ink)]">{shiftConfirm.chosen.name}</p>
+              <p className="num text-sm text-[var(--ink-2)]">{shiftConfirm.chosen.start_time.slice(0,5)} – {shiftConfirm.chosen.end_time.slice(0,5)} น.</p>
             </div>
-
-            <div className="rounded-xl bg-gradient-to-r from-orange-50 to-amber-50 p-4 border-2 border-orange-200">
-              <p className="text-xs font-black text-orange-600 uppercase mb-2">กะใหม่</p>
-              <p className="text-lg font-black text-orange-900">
-                {shiftConfirm.chosen.name}
-              </p>
-              <p className="text-sm text-orange-700 mt-1 font-semibold">
-                {shiftConfirm.chosen.start_time.slice(0,5)}-{shiftConfirm.chosen.end_time.slice(0,5)} น.
-              </p>
-            </div>
-
-            <p className="text-sm text-gray-700 text-center font-black bg-gray-100 rounded-lg py-3">
-              ใช่ไหม?
-            </p>
           </div>
         </Modal>
       )}
@@ -801,45 +773,31 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
         <Modal
           open
           onClose={() => setEarlyCheckOutConfirm(null)}
-          title="ยืนยันเช็คเอาท์ก่อนเวลา"
+          title="เลิกงานก่อนเวลา?"
+          subtitle={`กะนี้เลิก ${earlyCheckOutConfirm.shiftEndTime} น.`}
+          icon={<AlertTriangle size={24} />}
+          tone="warn"
+          size="sm"
           footer={
             <>
               <Button variant="tertiary" onClick={() => setEarlyCheckOutConfirm(null)}>ยกเลิก</Button>
-              <Button onClick={doCheckOut} loading={actionLoading}>ยืนยันเช็คเอาท์</Button>
+              <Button onClick={doCheckOut} loading={actionLoading}>เช็คเอาท์</Button>
             </>
           }
         >
-          <div className="space-y-4">
-            <div className="rounded-2xl border-2 border-orange-300 bg-gradient-to-r from-orange-50 to-red-50 p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <AlertTriangle className="h-5 w-5 text-orange-600" />
-                <p className="text-sm font-black text-orange-900">ออกจากงานก่อนเวลาปกติ</p>
-              </div>
-              <p className="text-lg font-black text-red-700 mb-2">
-                เหลือเวลาอีก {Math.floor(earlyCheckOutConfirm.earlyMinutes / 60)} ชม. {earlyCheckOutConfirm.earlyMinutes % 60} นาที
-              </p>
-              <p className="text-sm text-orange-700 font-semibold">
-                เวลาปกติที่กำหนดคือ {earlyCheckOutConfirm.shiftEndTime} น.
+          <div className="space-y-3">
+            <div className="rounded-2xl bg-[var(--bg)] p-4 text-center">
+              <p className="text-sm text-[var(--ink-2)]">ยังเหลือเวลางานอีก</p>
+              <p className="num mt-1 text-3xl font-bold text-[var(--ink)]">
+                {Math.floor(earlyCheckOutConfirm.earlyMinutes / 60)} <span className="text-base font-semibold">ชม.</span> {earlyCheckOutConfirm.earlyMinutes % 60} <span className="text-base font-semibold">นาที</span>
               </p>
             </div>
-
-            <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50 p-3">
-              <p className="text-xs font-black text-emerald-700 uppercase mb-1">การจ่ายเงิน</p>
-              <p className="text-sm text-emerald-900 font-semibold leading-relaxed">
-                หากออกก่อนเวลา จะไม่ถูกหักเงิน แต่รับเงินเท่าชั่วโมงที่ทำจริงเท่านั้น
-              </p>
-            </div>
-
-            <div className="rounded-xl border-2 border-yellow-200 bg-yellow-50 p-3">
-              <p className="text-xs font-black text-yellow-700 uppercase mb-1">กติกาเวลา</p>
-              <p className="text-sm text-yellow-900 font-semibold leading-relaxed">
-                ตัวอย่าง: ออกเวลา 16:59:59 จะไม่ถูกปัดเป็น 17:00 ระบบจะนับเฉพาะชั่วโมงที่ทำจริง ไม่ปัดขึ้น
-              </p>
-            </div>
-
-            <p className="text-center text-base font-black text-gray-800">
-              ยืนยันการออกจากงานก่อนเวลา?
-            </p>
+            <Callout tone="ok" icon={<Wallet size={20} />} title="ไม่โดนหักเงิน">
+              ได้ค่าแรงตามชั่วโมงที่ทำจริง
+            </Callout>
+            <Callout tone="info" icon={<Timer size={20} />} title="ไม่ปัดเวลาขึ้น">
+              เช่น ออก 16:59:59 จะนับเป็น 16:59 ไม่ใช่ 17:00
+            </Callout>
           </div>
         </Modal>
       )}

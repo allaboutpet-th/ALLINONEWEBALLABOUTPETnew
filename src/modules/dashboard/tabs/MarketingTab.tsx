@@ -28,7 +28,7 @@ const EMPTY: MarketingTabData = {
 };
 
 const STATUS_COLORS: Record<string, string> = {
-  active: '#10B981', paused: '#F59E0B', ended: '#A8A29A', cancelled: '#EF4444',
+  active: '#12A150', paused: '#E5A50A', ended: '#A8A29A', cancelled: '#E5383B',
 };
 const STATUS_LABELS: Record<string, string> = {
   active: 'กำลังทำ', paused: 'หยุดชั่วคราว', ended: 'จบแล้ว', cancelled: 'ยกเลิก',
@@ -176,9 +176,9 @@ export function MarketingTab({ dateRange, branchId, userBranchIds }: {
                 <BarChart data={data.lineCampaigns.slice(0, 6).map((c) => ({
                   label: c.name.slice(0, 12),
                   values: [
-                    { value: c.budget, color: '#3FA66B' },
-                    { value: c.spend, color: '#F59E0B' },
-                    { value: c.revenue, color: '#10B981' },
+                    { value: c.budget, color: 'var(--c-green)' },
+                    { value: c.spend, color: 'var(--c-amber)' },
+                    { value: c.revenue, color: 'var(--c-green)' },
                   ],
                 }))} height={200} />
               </div>

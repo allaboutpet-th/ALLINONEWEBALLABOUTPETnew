@@ -10,6 +10,7 @@ import { StockMoveModal } from './components/StockMoveModal';
 import { BranchCompare } from './components/BranchCompare';
 import { StockOverview } from './components/StockOverview';
 import { setHash } from '@/lib/hash';
+import { TabRail } from '@/components/ui';
 
 type TabKey = 'overview' | 'products' | 'receive' | 'withdraw' | 'lots' | 'movements' | 'compare';
 type MoveMode = 'receive' | 'withdraw' | 'transfer';
@@ -73,24 +74,7 @@ export function Stock() {
         </div>
       </div>
 
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-surface-100 pb-px">
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => handleTabChange(tab.key)}
-              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-                isActive ? 'border-primary-900 text-primary-900' : 'border-transparent text-surface-500 hover:text-primary-700'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <TabRail id="stock" label="เมนู" tabs={TABS} active={activeTab} onChange={handleTabChange} />
 
       {activeTab === 'overview' && <StockOverview />}
       {activeTab === 'products' && (
@@ -102,7 +86,7 @@ export function Stock() {
           {selectedProductId && (
             <div className="fixed inset-0 z-50 overflow-y-auto bg-black/30 backdrop-blur-sm">
               <div className="min-h-screen px-2 py-4 sm:px-4 sm:py-8">
-                <div className="mx-auto max-w-6xl rounded-card bg-white shadow-xl">
+                <div className="mx-auto max-w-6xl overflow-hidden rounded-[28px] bg-white shadow-xl animate-fade-in-up">
                   <div className="sticky top-0 z-10 flex items-center justify-between border-b border-surface-100 bg-white px-6 py-3">
                     <button
                       onClick={closeDetail}

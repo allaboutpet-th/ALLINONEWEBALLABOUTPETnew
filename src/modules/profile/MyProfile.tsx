@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Button, Badge } from '@/components/ui';
+import { Button } from '@/components/ui';
+import { AnimatePresence, motion, MotionConfig, useMotionValue, useReducedMotion, useSpring } from 'framer-motion';
+import { Section } from '@/modules/attendance/components/kit';
 import {
   User as UserIcon, Camera, Save, Building2, Phone, Calendar,
-  Briefcase, Wallet, Video, Upload, Check, AlertCircle, Clock, QrCode, Lock,
+  Briefcase, Wallet, Upload, Check, AlertCircle, Clock, QrCode, Lock,
 } from 'lucide-react';
 import type { Branch, SalaryPayType, SalaryOTType } from '@/lib/types';
 
@@ -281,323 +283,206 @@ export function MyProfile() {
 
   if (!profile) return null;
 
-  const initials = profile.full_name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+  // First letter with its tone/vowel marks (and a leading Thai vowel's consonant), e.g. วนพล → ว, เอ → เอ.
+  const initials = (profile.full_name.trim().match(/^[เแโใไ]?.[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*/u)?.[0] ?? '').toUpperCase();
   const displayedQr = pendingQrPreview ?? qrCodeUrl;
 
+  const branchName = availableBranches.find((b) => b.id === branchId)?.name;
+  const field = (label: string, icon: React.ReactNode, input: React.ReactNode, full = false) => (
+    <label className={`block ${full ? 'sm:col-span-2' : ''}`}>
+      <span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[var(--ink-2)]">{icon}{label}</span>
+      {input}
+    </label>
+  );
+  const seg = <T extends string>(id: string, value: T | '', options: { v: T; label: string }[], onChange: (v: T) => void) => (
+    <div className="flex rounded-full bg-[var(--bg)] p-1" role="radiogroup">
+      {options.map((o) => (
+        <button key={o.v} type="button" role="radio" aria-checked={value === o.v} onClick={() => onChange(o.v)}
+          className={`relative min-h-[40px] flex-1 rounded-full text-sm font-semibold transition-colors ${value === o.v ? 'text-white' : 'text-[var(--ink-2)]'}`}>
+          {value === o.v && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-full" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+          <span className="relative">{o.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-1">
-        <p className="label-mono">บัญชี</p>
-        <h2 className="section-heading">โปรไฟล์<span className="font-display">ของฉัน</span></h2>
-        <p className="text-sm text-surface-500">แก้ไขข้อมูลส่วนตัวของคุณ</p>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 rounded-card bg-error-50 px-4 py-3 text-sm text-error-700">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {validationErrors.length > 0 && (
-        <div className="flex flex-col gap-1 rounded-card bg-warning-50 px-4 py-3 text-sm text-warning-700">
-          <div className="flex items-center gap-2 font-medium">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            กรุณาตรวจสอบข้อมูลต่อไปนี้:
+    <MotionConfig reducedMotion="user">
+    <div className="space-y-4 pb-24 sm:space-y-5">
+      {/* Hero with a gentle 3D tilt */}
+      <TiltHero>
+        <div className="relative flex flex-col items-center gap-4 p-6 text-center text-white sm:flex-row sm:p-8 sm:text-left">
+          <div className="relative" style={{ transform: 'translateZ(40px)' }}>
+            <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 20 }}
+              className="relative h-28 w-28 overflow-hidden rounded-full ring-4 ring-white/40 shadow-[0_12px_30px_rgba(0,0,0,.25)] sm:h-32 sm:w-32">
+              {avatarUrl && avatarType === 'video' ? (
+                <video src={avatarUrl} autoPlay loop muted playsInline className="h-full w-full object-cover" />
+              ) : avatarUrl ? (
+                <img src={avatarUrl} alt={profile.full_name} className="h-full w-full object-cover" />
+              ) : (
+                <div className="grid h-full w-full place-items-center bg-white/20 text-4xl font-bold">{initials || <UserIcon className="h-10 w-10" />}</div>
+              )}
+              {uploading && <div className="absolute inset-0 grid place-items-center bg-black/40"><div className="h-7 w-7 animate-spin rounded-full border-2 border-white border-t-transparent" /></div>}
+            </motion.div>
+            <input ref={fileInputRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={handleFileSelect} className="hidden" />
+            <button onClick={() => fileInputRef.current?.click()} disabled={uploading} aria-label="เปลี่ยนรูปหรือวิดีโอโปรไฟล์"
+              className="absolute -bottom-1 -right-1 grid h-11 w-11 place-items-center rounded-full bg-[#fff] text-[var(--brand)] shadow-lg transition active:scale-90 disabled:opacity-60">
+              <Camera className="h-5 w-5" />
+            </button>
           </div>
-          <ul className="ml-6 list-disc">
-            {validationErrors.map((e, i) => <li key={i}>{e}</li>)}
-          </ul>
+          <div className="min-w-0 flex-1" style={{ transform: 'translateZ(24px)' }}>
+            <p className="text-sm text-white/80">โปรไฟล์ของฉัน</p>
+            <h2 className="truncate text-2xl font-bold sm:text-3xl">{fullName || profile.full_name}</h2>
+            <p className="mt-0.5 truncate text-white/85">{position || 'ยังไม่ระบุตำแหน่ง'}{branchName ? ` · ${branchName}` : ''}</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5 sm:justify-start">
+              {roles.map((r) => <span key={r.id} className="rounded-full bg-white/20 px-3 py-1 text-xs font-semibold backdrop-blur">{r.name}</span>)}
+              <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-semibold backdrop-blur">{profile.employment_type === 'monthly' ? 'พนักงานประจำ' : 'รายวัน'}</span>
+            </div>
+          </div>
         </div>
-      )}
+        <p className="relative px-6 pb-4 text-center text-xs text-white/70 sm:px-8 sm:text-left">รูปหรือวิดีโอสั้น · รูปไม่เกิน 5MB · วิดีโอไม่เกิน 15MB</p>
+      </TiltHero>
 
-      {saved && (
-        <div className="flex items-center gap-2 rounded-card bg-success-50 px-4 py-3 text-sm text-success-700">
-          <Check className="h-4 w-4 shrink-0" />
-          <span>บันทึกข้อมูลสำเร็จ — ข้อมูลอัปเดตทุกที่แล้ว</span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Avatar section */}
-        <Card animate className="lg:col-span-1">
-          <CardBody>
-            <h3 className="font-display text-lg text-primary-900">รูปโปรไฟล์</h3>
-            <p className="mt-1 text-xs text-surface-500">รูปภาพหรือวิดีโอสั้น (สูงสุด 15MB สำหรับวิดีโอ, 5MB สำหรับรูป)</p>
-
-            <div className="mt-4 flex flex-col items-center gap-4">
-              <div className="relative">
-                {avatarUrl && avatarType === 'video' ? (
-                  <video src={avatarUrl} autoPlay loop muted playsInline className="h-32 w-32 rounded-full object-cover border-4 border-surface-100" />
-                ) : avatarUrl ? (
-                  <img src={avatarUrl} alt={profile.full_name} className="h-32 w-32 rounded-full object-cover border-4 border-surface-100" />
-                ) : (
-                  <div className="flex h-32 w-32 items-center justify-center rounded-full bg-primary-900 font-display text-3xl text-white border-4 border-surface-100">
-                    {initials || <UserIcon className="h-10 w-10" />}
-                  </div>
-                )}
-                {uploading && (
-                  <div className="absolute inset-0 flex items-center justify-center rounded-full bg-primary-900/60">
-                    <div className="h-6 w-6 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  </div>
-                )}
-              </div>
-
-              <input ref={fileInputRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={handleFileSelect} className="hidden" />
-              <Button variant="secondary" onClick={() => fileInputRef.current?.click()} leftIcon={uploading ? <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary-900 border-t-transparent" /> : <Camera className="h-4 w-4" />} disabled={uploading}>
-                {uploading ? 'กำลังอัปโหลด...' : 'เปลี่ยนรูป/วิดีโอ'}
-              </Button>
-            </div>
-
-            <div className="mt-6 space-y-2 border-t border-surface-100 pt-4">
-              <div className="flex items-center gap-2 text-sm">
-                <Briefcase className="h-4 w-4 text-surface-400" />
-                <span className="text-surface-500">ตำแหน่ง:</span>
-                <span className="text-primary-900">{profile.position || '—'}</span>
-              </div>
-              <div className="flex items-center gap-2 text-sm">
-                <Wallet className="h-4 w-4 text-surface-400" />
-                <span className="text-surface-500">ประเภทจ้าง:</span>
-                <span className="text-primary-900">{profile.employment_type === 'monthly' ? 'ประจำ' : 'รายวัน'}</span>
-              </div>
-              <div className="flex items-start gap-2 text-sm">
-                <span className="text-surface-500 shrink-0">บทบาท:</span>
-                <div className="flex flex-wrap gap-1">
-                  {roles.length > 0 ? roles.map((r) => (
-                    <span key={r.id} className="rounded-pill bg-primary-50 px-2 py-0.5 font-mono text-[10px] text-primary-700">{r.name}</span>
-                  )) : <span className="text-surface-400">—</span>}
-                </div>
-              </div>
-            </div>
-          </CardBody>
-        </Card>
-
-        {/* Edit form */}
-        <Card animate className="lg:col-span-2">
-          <CardBody>
-            <h3 className="font-display text-lg text-primary-900">ข้อมูลส่วนตัว</h3>
-            <p className="mt-1 text-xs text-surface-500">เมื่อบันทึกแล้ว ข้อมูลจะอัปเดตทุกที่ที่แสดงโปรไฟล์</p>
-
-            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-600">ชื่อ-นามสกุล <span className="text-error-500">*</span></label>
-                <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} className="input-field" placeholder="ชื่อ-นามสกุล" />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-600">อีเมล</label>
-                <input type="email" value={profile.email} disabled className="input-field bg-surface-100 text-surface-400" />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-600 flex items-center gap-1"><Phone className="h-3.5 w-3.5 text-surface-400" /> เบอร์โทรศัพท์</label>
-                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="input-field" placeholder="08x-xxx-xxxx" />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-600 flex items-center gap-1"><Briefcase className="h-3.5 w-3.5 text-surface-400" /> ตำแหน่ง</label>
-                <input type="text" value={position} onChange={(e) => setPosition(e.target.value)} className="input-field" placeholder="เช่น พนักงานขาย" />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-600 flex items-center gap-1"><Calendar className="h-3.5 w-3.5 text-surface-400" /> วันเกิด</label>
-                <input type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} className="input-field" />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-surface-600 flex items-center gap-1"><Building2 className="h-3.5 w-3.5 text-surface-400" /> สาขาที่สังกัด</label>
-                <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="input-field">
-                  <option value="">— ไม่ระบุ —</option>
-                  {availableBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="mb-1.5 block text-sm font-medium text-surface-600 flex items-center gap-1"><Wallet className="h-3.5 w-3.5 text-surface-400" /> เลขบัญชีธนาคาร</label>
-                <input type="text" value={bankAccount} onChange={(e) => setBankAccount(e.target.value)} className="input-field" placeholder="xxx-x-x-x" />
-              </div>
-            </div>
-
-            {/* QR Code section */}
-            <div className="mt-6 border-t border-surface-100 pt-4">
-              <h4 className="mb-1 font-display text-sm text-primary-900 flex items-center gap-2">
-                <QrCode className="h-4 w-4" /> QR Code พร้อมเพย์ / บัญชีรับเงิน
-              </h4>
-              <p className="mb-3 text-xs text-surface-400">อัปโหลดรูป QR Code พร้อมเพย์หรือบัญชีธนาคาร (JPG, PNG ไม่เกิน 5MB)</p>
-
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-                <div className="flex shrink-0 flex-col items-center gap-2">
-                  <div className="flex h-32 w-32 items-center justify-center rounded-2xl border-2 border-dashed border-surface-200 bg-surface-soft">
-                    {displayedQr ? (
-                      <img src={displayedQr} alt="QR Code" className="h-full w-full rounded-2xl object-contain p-1" />
-                    ) : (
-                      <div className="flex flex-col items-center gap-1 text-surface-400">
-                        <QrCode className="h-8 w-8" />
-                        <span className="font-mono text-[10px]">ยังไม่ได้อัปโหลด</span>
-                      </div>
-                    )}
-                  </div>
-                  {uploadingQr && (
-                    <div className="flex items-center gap-1.5 text-xs text-surface-500">
-                      <div className="h-3 w-3 animate-spin rounded-full border-2 border-primary-900 border-t-transparent" />
-                      กำลังอัปโหลด...
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <input ref={qrInputRef} type="file" accept="image/jpeg,image/png" onChange={handleQrSelect} className="hidden" />
-                  <Button variant="secondary" size="sm" onClick={() => qrInputRef.current?.click()} leftIcon={<Upload className="h-3.5 w-3.5" />}>
-                    {displayedQr ? 'เปลี่ยนรูป QR Code' : 'อัปโหลด QR Code'}
-                  </Button>
-                  {pendingQrFile && (
-                    <div className="flex items-center gap-1.5 text-xs text-success-600">
-                      <Check className="h-3.5 w-3.5" />
-                      เลือกไฟล์แล้ว — กดบันทึกเพื่อยืนยัน
-                    </div>
-                  )}
-                  {qrCodeUrl && !pendingQrFile && (
-                    <p className="font-mono text-[10px] text-surface-400">บันทึกแล้วในระบบ</p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Salary settings */}
-            <div className="mt-6 border-t border-surface-100 pt-4">
-              <h4 className="mb-1 font-display text-sm text-primary-900 flex items-center gap-2">
-                <Wallet className="h-4 w-4" /> ตั้งค่าเงินเดือน
-              </h4>
-              <p className="mb-3 text-xs text-surface-400">อัตราที่ตั้งไว้จะถูก snapshot ในแต่ละงวดเงินเดือน ไม่กระทบงวดที่ปิดไปแล้ว</p>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-sm font-medium text-surface-600 flex items-center gap-1">
-                    <Wallet className="h-3.5 w-3.5 text-surface-400" /> อัตราเงินเดือนพื้นฐาน ({salaryPayType === 'monthly' ? 'บาท/เดือน' : 'บาท/วัน'})
-                  </label>
-                  <input type="number" step="100" min="0" value={baseSalaryRate} onChange={(e) => setBaseSalaryRate(e.target.value)} className="input-field" placeholder={salaryPayType === 'monthly' ? '15000' : '400'} />
-                  <p className="mt-1 text-xs text-surface-400">{salaryPayType === 'monthly' ? 'บาท/เดือน' : 'บาท/วัน'}</p>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-600">ประเภทการจ่าย</label>
-                  <div className="flex rounded-pill bg-surface-soft p-1">
-                    {(['monthly', 'daily'] as const).map((pt) => (
-                      <button key={pt} onClick={() => setSalaryPayType(pt)} className={`flex-1 rounded-pill px-4 py-2 text-xs font-medium transition ${salaryPayType === pt ? 'bg-primary-900 text-primary-50' : 'text-surface-600'}`}>
-                        {pt === 'monthly' ? 'ประจำ' : 'รายวัน'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-600 flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-surface-400" /> รูปแบบ OT</label>
-                  <div className="flex rounded-pill bg-surface-soft p-1">
-                    {(['multiplier', 'fixed'] as const).map((ot) => (
-                      <button key={ot} onClick={() => setSalaryOtType(ot)} className={`flex-1 rounded-pill px-4 py-2 text-xs font-medium transition ${salaryOtType === ot ? 'bg-primary-900 text-primary-50' : 'text-surface-600'}`}>
-                        {ot === 'multiplier' ? 'คูณอัตรา' : 'อัตราคงที่'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-1.5 block text-sm font-medium text-surface-600">
-                    {salaryOtType === 'multiplier' ? 'อัตราคูณ OT (เช่น 1.5 = 1.5 เท่า)' : 'อัตรา OT คงที่ (บาท/ชม.)'}
-                  </label>
-                  <input type="number" step="0.1" min="0" value={salaryOtValue} onChange={(e) => setSalaryOtValue(e.target.value)} className="input-field" placeholder={salaryOtType === 'multiplier' ? '1.5' : '50'} />
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 flex items-center gap-3 border-t border-surface-100 pt-4">
-              <Button onClick={handleSave} disabled={saving || uploadingQr} leftIcon={saving || uploadingQr ? <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Save className="h-4 w-4" />}>
-                {saving || uploadingQr ? 'กำลังบันทึก...' : 'บันทึก'}
-              </Button>
-              {saved && <Badge tone="success" dot>บันทึกแล้ว</Badge>}
-            </div>
-          </CardBody>
-        </Card>
-      </div>
-
-      {/* Change password card */}
-      <Card animate>
-        <CardBody>
-          <div className="flex items-center justify-between">
+      <AnimatePresence>
+        {(error || validationErrors.length > 0) && (
+          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} role="alert"
+            className="flex gap-3 rounded-2xl bg-red-500/10 p-4 text-sm text-[var(--danger)]">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
-              <h3 className="font-display text-lg text-primary-900 flex items-center gap-2">
-                <Lock className="h-5 w-5 text-surface-400" />
-                รหัสผ่าน
-              </h3>
-              <p className="mt-1 text-xs text-surface-500">เปลี่ยนรหัสผ่านสำหรับเข้าสู่ระบบของคุณ</p>
+              {error && <p>{error}</p>}
+              {validationErrors.length > 0 && <ul className="list-disc pl-4">{validationErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
             </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowPasswordSection((v) => !v)}
-            >
-              {showPasswordSection ? 'ยกเลิก' : 'เปลี่ยนรหัสผ่าน'}
-            </Button>
-          </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-          {showPasswordSection && (
-            <div className="mt-4 border-t border-surface-100 pt-4">
-              {passwordError && (
-                <div className="mb-3 flex items-center gap-2 rounded-card bg-error-50 px-4 py-3 text-sm text-error-700">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>{passwordError}</span>
-                </div>
-              )}
-              {passwordSuccess && (
-                <div className="mb-3 flex items-center gap-2 rounded-card bg-success-50 px-4 py-3 text-sm text-success-700">
-                  <Check className="h-4 w-4 shrink-0" />
-                  <span>เปลี่ยนรหัสผ่านสำเร็จ</span>
-                </div>
-              )}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-600">รหัสผ่านปัจจุบัน</label>
-                  <input
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="input-field"
-                    placeholder="กรอกรหัสผ่านเดิม"
-                    autoComplete="current-password"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-600">รหัสผ่านใหม่</label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="input-field"
-                    placeholder="อย่างน้อย 6 ตัวอักษร"
-                    autoComplete="new-password"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-surface-600">ยืนยันรหัสผ่านใหม่</label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="input-field"
-                    placeholder="กรอกซ้ำรหัสผ่านใหม่"
-                    autoComplete="new-password"
-                  />
-                </div>
-              </div>
-              <div className="mt-4">
-                <Button
-                  onClick={handleChangePassword}
-                  disabled={passwordLoading || !currentPassword || !newPassword || !confirmPassword}
-                  leftIcon={passwordLoading ? <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Lock className="h-4 w-4" />}
-                >
-                  {passwordLoading ? 'กำลังบันทึก...' : 'ยืนยันเปลี่ยนรหัสผ่าน'}
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
+        <Section icon={<UserIcon size={22} />} title="ข้อมูลส่วนตัว" sub="บันทึกแล้วอัปเดตทุกที่ที่แสดงโปรไฟล์" className="lg:col-span-2">
+          <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5">
+            {field('ชื่อ-นามสกุล *', null, <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} className="m-input" placeholder="ชื่อ-นามสกุล" />)}
+            {field('อีเมล', null, <input type="email" value={profile.email} disabled className="m-input opacity-60" />)}
+            {field('เบอร์โทรศัพท์', <Phone className="h-4 w-4" />, <input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="m-input num" placeholder="08x-xxx-xxxx" />)}
+            {field('ตำแหน่ง', <Briefcase className="h-4 w-4" />, <input type="text" value={position} onChange={(e) => setPosition(e.target.value)} className="m-input" placeholder="เช่น พนักงานขาย" />)}
+            {field('วันเกิด', <Calendar className="h-4 w-4" />, <input type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} className="m-input num" />)}
+            {field('สาขาที่สังกัด', <Building2 className="h-4 w-4" />, (
+              <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="m-input">
+                <option value="">— ไม่ระบุ —</option>
+                {availableBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            ))}
+          </div>
+        </Section>
+
+        <Section icon={<QrCode size={22} />} title="บัญชีรับเงิน" sub="เลขบัญชีและ QR พร้อมเพย์">
+          <div className="space-y-4 p-4 sm:p-5">
+            {field('เลขบัญชีธนาคาร', <Wallet className="h-4 w-4" />, <input type="text" inputMode="numeric" value={bankAccount} onChange={(e) => setBankAccount(e.target.value)} className="m-input num" placeholder="xxx-x-xxxxx-x" />)}
+            <div className="flex items-center gap-4">
+              <button type="button" onClick={() => qrInputRef.current?.click()} aria-label="อัปโหลด QR Code"
+                className="group relative grid h-32 w-32 shrink-0 place-items-center overflow-hidden rounded-3xl border-2 border-dashed border-[var(--line)] bg-[var(--bg)] transition hover:border-[var(--brand)]">
+                {displayedQr ? <img src={displayedQr} alt="QR Code" className="h-full w-full object-contain p-2" /> : (
+                  <span className="flex flex-col items-center gap-1 text-[var(--ink-3)] group-hover:text-[var(--brand)]"><QrCode className="h-8 w-8" /><span className="text-xs">แตะเพื่ออัปโหลด</span></span>
+                )}
+                {uploadingQr && <span className="absolute inset-0 grid place-items-center bg-black/30"><span className="h-6 w-6 animate-spin rounded-full border-2 border-white border-t-transparent" /></span>}
+              </button>
+              <input ref={qrInputRef} type="file" accept="image/jpeg,image/png" onChange={handleQrSelect} className="hidden" />
+              <div className="min-w-0 space-y-2 text-sm">
+                <Button variant="secondary" size="sm" onClick={() => qrInputRef.current?.click()} leftIcon={<Upload className="h-4 w-4" />}>
+                  {displayedQr ? 'เปลี่ยน QR' : 'อัปโหลด QR'}
                 </Button>
+                {pendingQrFile ? <p className="flex items-center gap-1.5 text-[var(--success)]"><Check className="h-4 w-4" /> เลือกแล้ว กดบันทึกเพื่อยืนยัน</p>
+                  : qrCodeUrl ? <p className="text-[var(--ink-3)]">บันทึกในระบบแล้ว</p> : <p className="text-[var(--ink-3)]">JPG หรือ PNG ไม่เกิน 5MB</p>}
               </div>
             </div>
-          )}
-        </CardBody>
-      </Card>
+          </div>
+        </Section>
+
+        <Section icon={<Wallet size={22} />} title="ตั้งค่าเงินเดือน" sub="มีผลกับงวดถัดไป ไม่แก้งวดที่ปิดแล้ว">
+          <div className="space-y-4 p-4 sm:p-5">
+            <div>
+              <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">ประเภทการจ่าย</span>
+              {seg('pay', salaryPayType, [{ v: 'monthly', label: 'ประจำ' }, { v: 'daily', label: 'รายวัน' }], setSalaryPayType)}
+            </div>
+            {field(`อัตราพื้นฐาน (${salaryPayType === 'monthly' ? 'บาท/เดือน' : 'บาท/วัน'})`, null,
+              <input type="number" inputMode="decimal" step="100" min="0" value={baseSalaryRate} onChange={(e) => setBaseSalaryRate(e.target.value)} className="m-input num" placeholder={salaryPayType === 'monthly' ? '15000' : '400'} />)}
+            <div>
+              <span className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-[var(--ink-2)]"><Clock className="h-4 w-4" /> รูปแบบ OT</span>
+              {seg('ot', salaryOtType, [{ v: 'multiplier', label: 'คูณอัตรา' }, { v: 'fixed', label: 'อัตราคงที่' }], setSalaryOtType)}
+            </div>
+            {field(salaryOtType === 'multiplier' ? 'อัตราคูณ OT (เช่น 1.5 เท่า)' : 'อัตรา OT คงที่ (บาท/ชม.)', null,
+              <input type="number" inputMode="decimal" step="0.1" min="0" value={salaryOtValue} onChange={(e) => setSalaryOtValue(e.target.value)} className="m-input num" placeholder={salaryOtType === 'multiplier' ? '1.5' : '50'} />)}
+          </div>
+        </Section>
+
+        <Section icon={<Lock size={22} />} title="รหัสผ่าน" sub="เปลี่ยนรหัสผ่านสำหรับเข้าสู่ระบบ" className="lg:col-span-2"
+          action={<Button variant="secondary" size="sm" onClick={() => setShowPasswordSection((v) => !v)}>{showPasswordSection ? 'ปิด' : 'เปลี่ยนรหัสผ่าน'}</Button>}>
+          <AnimatePresence initial={false}>
+            {showPasswordSection && (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
+                <div className="space-y-4 p-4 sm:p-5">
+                  {passwordError && <p role="alert" className="flex items-center gap-2 rounded-2xl bg-red-500/10 p-3 text-sm text-[var(--danger)]"><AlertCircle className="h-4 w-4 shrink-0" />{passwordError}</p>}
+                  {passwordSuccess && <p className="flex items-center gap-2 rounded-2xl bg-green-500/10 p-3 text-sm text-[var(--success)]"><Check className="h-4 w-4 shrink-0" />เปลี่ยนรหัสผ่านสำเร็จ</p>}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    {field('รหัสผ่านปัจจุบัน', null, <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="m-input" autoComplete="current-password" />)}
+                    {field('รหัสผ่านใหม่', null, <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="m-input" placeholder="อย่างน้อย 6 ตัวอักษร" autoComplete="new-password" />)}
+                    {field('ยืนยันรหัสผ่านใหม่', null, <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="m-input" autoComplete="new-password" />)}
+                  </div>
+                  <Button onClick={handleChangePassword} loading={passwordLoading} disabled={!currentPassword || !newPassword || !confirmPassword} leftIcon={<Lock className="h-4 w-4" />}>
+                    ยืนยันเปลี่ยนรหัสผ่าน
+                  </Button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </Section>
+      </div>
+
+      {/* Sticky save bar */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--surface)]/90 px-4 pb-[max(.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl items-center justify-end gap-3">
+          <AnimatePresence>
+            {saved && (
+              <motion.span initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className="flex items-center gap-1.5 text-sm font-semibold text-[var(--success)]">
+                <Check className="h-4 w-4" /> บันทึกแล้ว
+              </motion.span>
+            )}
+          </AnimatePresence>
+          <Button onClick={handleSave} loading={saving || uploadingQr} leftIcon={<Save className="h-4 w-4" />} className="max-sm:flex-1">
+            บันทึกข้อมูล
+          </Button>
+        </div>
+      </div>
+    </div>
+    </MotionConfig>
+  );
+}
+
+/** Brand hero card that tilts a few degrees toward the pointer (skipped for reduced motion / touch). */
+function TiltHero({ children }: { children: React.ReactNode }) {
+  const rx = useMotionValue(0);
+  const ry = useMotionValue(0);
+  const rotateX = useSpring(rx, { stiffness: 150, damping: 15 });
+  const rotateY = useSpring(ry, { stiffness: 150, damping: 15 });
+  const reduce = useReducedMotion();
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (reduce || e.pointerType !== 'mouse') return;
+    const r = e.currentTarget.getBoundingClientRect();
+    ry.set(((e.clientX - r.left) / r.width - 0.5) * 10);
+    rx.set(-((e.clientY - r.top) / r.height - 0.5) * 10);
+  };
+  return (
+    <div style={{ perspective: 1000 }}>
+      <motion.div
+        onPointerMove={onMove}
+        onPointerLeave={() => { rx.set(0); ry.set(0); }}
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        style={{ rotateX, rotateY, transformStyle: 'preserve-3d', background: 'var(--brand-grad)' }}
+        className="relative overflow-hidden rounded-[28px] shadow-[0_16px_40px_rgb(var(--brand-rgb)/.28)]"
+      >
+        <span className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10" />
+        <span className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-white/[.07]" />
+        {children}
+      </motion.div>
     </div>
   );
 }

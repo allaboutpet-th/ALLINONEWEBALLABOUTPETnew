@@ -94,7 +94,7 @@ export function Timeline() {
               <p className="text-sm text-white/80">ไทม์ไลน์วันนี้ · {activeBranch?.name ?? 'ทุกสาขา'}</p>
               <p className="num mt-1 text-3xl font-bold">{formatBangkokTime(now.toISOString())}</p>
             </div>
-            <span className={`inline-flex min-h-[32px] items-center gap-2 rounded-full px-3 text-xs font-semibold ${realtimeConnected ? 'bg-white text-[var(--success)]' : 'bg-white/20 text-white'}`}>
+            <span className={`inline-flex min-h-[32px] items-center gap-2 rounded-full px-3 text-xs font-semibold ${realtimeConnected ? 'bg-[#fff] text-[var(--success)]' : 'bg-white/20 text-white'}`}>
               {realtimeConnected ? (
                 <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-60" /><span className="relative h-2 w-2 rounded-full bg-[var(--success)]" /></span>
               ) : <Radio size={14} />}

@@ -6,6 +6,7 @@ import { NoAccess } from '@/components/NoAccess';
 import { Card, CardBody, Badge, StatCard, Button, EmptyState, Modal } from '@/components/ui';
 import type { PurchaseOrder, PurchaseOrderItem, Supplier } from '@/lib/types';
 import { PurchaseOrderForm } from './components/PurchaseOrderForm';
+import { TabRail } from '@/components/ui';
 
 type SectionKey = 'orders' | 'suppliers';
 
@@ -259,26 +260,8 @@ export function Purchasing() {
       </div>
 
       {/* Section toggle */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-surface-100 pb-px">
-        <button
-          onClick={() => setActiveSection('orders')}
-          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-            activeSection === 'orders' ? 'border-primary-900 text-primary-900' : 'border-transparent text-surface-500 hover:text-primary-700'
-          }`}
-        >
-          <Package className="h-4 w-4" />
-          ใบสั่งซื้อ
-        </button>
-        <button
-          onClick={() => setActiveSection('suppliers')}
-          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-            activeSection === 'suppliers' ? 'border-primary-900 text-primary-900' : 'border-transparent text-surface-500 hover:text-primary-700'
-          }`}
-        >
-          <Truck className="h-4 w-4" />
-          ซัพพลายเออร์
-        </button>
-      </div>
+      <TabRail id="purchasing" label="หมวดจัดซื้อ" active={activeSection} onChange={setActiveSection}
+        tabs={[{ key: 'orders' as const, label: 'ใบสั่งซื้อ', icon: Package }, { key: 'suppliers' as const, label: 'ซัพพลายเออร์', icon: Truck }]} />
 
       {/* === Orders section === */}
       {activeSection === 'orders' && (

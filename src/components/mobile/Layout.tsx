@@ -42,7 +42,7 @@ export function BottomNav({ current, onNavigate }: { current: string; onNavigate
                 whileTap={{ scale: 0.92 }}
                 onClick={() => onNavigate('scan')}
                 aria-label="สแกนใบออเดอร์"
-                className="absolute -top-[52px] grid h-[66px] w-[66px] place-items-center rounded-full text-white shadow-[0_8px_20px_rgba(255,106,19,.45)] ring-[5px] ring-white"
+                className="absolute -top-[52px] grid h-[66px] w-[66px] place-items-center rounded-full text-white shadow-[0_8px_20px_rgb(var(--brand-rgb)/.45)] ring-[5px] ring-white"
                 style={{ background: 'var(--brand-grad)' }}
               >
                 <ScanLine size={30} strokeWidth={2} />

@@ -30,6 +30,7 @@ const EMPTY: OverviewData = {
 
 const WITHDRAW_LABELS: Record<string, string> = {
   storefront: 'หน้าร้าน',
+  line_branch: 'LINE สาขา',
   online_line: 'LINE OA',
   online_tiktok: 'TikTok',
   online_shopee: 'Shopee',
@@ -46,15 +47,16 @@ const WITHDRAW_LABELS: Record<string, string> = {
 };
 
 const WITHDRAW_COLORS: Record<string, string> = {
-  storefront: '#EC4899',
-  online_line: '#3FA66B',
-  online_tiktok: '#44403C',
-  online_shopee: '#F59E0B',
-  online_lazada: '#FB7185',
-  credit_partner: '#8B5CF6',
-  cost_partner: '#EF4444',
-  express_spx: '#06B6D4',
-  express_food: '#84CC16',
+  storefront: 'var(--brand)',
+  line_branch: 'var(--c-blue)',
+  online_line: 'var(--c-green)',
+  online_tiktok: 'var(--c-teal)',
+  online_shopee: 'var(--c-amber)',
+  online_lazada: 'var(--c-pink)',
+  credit_partner: 'var(--c-violet)',
+  cost_partner: '#E5383B',
+  express_spx: 'var(--c-teal)',
+  express_food: 'var(--c-lime)',
 };
 
 export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: {
@@ -135,7 +137,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
       const lineOaSalesValue = lineOaRows.reduce((s, r) => s + Number(r.total_amount || 0), 0);
 
       // Sales trend for date range from sales_records
-      let rangeQ = supabase.from('sales_records').select('date, total_amount, amount_storefront, amount_line_oa')
+      let rangeQ = supabase.from('sales_records').select('date, total_amount, amount_storefront, amount_line_branch, amount_line_oa')
         .gte('date', dateRange.from).lte('date', dateRange.to);
       rangeQ = branchFilter(rangeQ);
       const { data: rangeData } = await rangeQ;
@@ -185,12 +187,16 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
 
       // 1. From sales_records (storefront + LINE OA)
       let totalStorefrontSr = 0;
+      let totalLineBranchSr = 0;
       let totalLineOaSr = 0;
       for (const r of (rangeData ?? []) as any[]) {
         totalStorefrontSr += Number(r.amount_storefront || 0);
+        totalLineBranchSr += Number(r.amount_line_branch || 0);
         totalLineOaSr += Number(r.amount_line_oa || 0);
       }
       if (totalStorefrontSr > 0) channelMap.set('storefront', totalStorefrontSr);
+      // LINE สาขา is part of total_amount too; leaving it out made the donut total smaller than sales.
+      if (totalLineBranchSr > 0) channelMap.set('line_branch', totalLineBranchSr);
       if (totalLineOaSr > 0) channelMap.set('online_line', totalLineOaSr);
 
       // 2. From stock_movements (only sales channels not already covered)
@@ -294,7 +300,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
                 <p className="label-mono text-primary-600">Sales movement / {dateRange.from} — {dateRange.to}</p>
                 <h3 className="mt-1 font-display text-lg font-semibold text-primary-900 dark:text-primary-50 flex items-center gap-1.5">
                   แนวโน้มยอดขายรวมรายวัน
-                <HelpIcon text="ยอดขายรวมรายวันในช่วงเวลาที่เลือก จาก sales_records (บันทึกยอดขาย)" />
+                <HelpIcon text="ยอดขายรวมรายวันในช่วงเวลาที่เลือก จากบันทึกยอดขาย (บันทึกยอดขาย)" />
                 </h3>
               </div>
               {salesChange !== null && (
@@ -309,7 +315,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
               <div className="mt-4">
                 <JaggedLineChart
                   data={data.dailyTotals.map((d) => ({ label: d.date.slice(5), value: d.amount }))}
-                  color="#C5738E"
+                  color="#FF6A13"
                   height={270}
                   valueFormatter={(v) => fmtBaht(v)}
                   metricLabel="ยอดขายรวมรายวัน"
@@ -328,7 +334,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
               <h3 className="font-display text-base font-semibold text-primary-900 dark:text-primary-50 flex items-center gap-1.5">
                 <Trophy className="h-4 w-4 text-warning-500" />
                 สินค้าขายดี Top 5
-                <HelpIcon text="สินค้าที่มียอดเบิกออกสูงสุดในช่วงเวลาที่เลือก จาก stock_movements (withdraw)" />
+                <HelpIcon text="สินค้าที่มียอดเบิกออกสูงสุดในช่วงเวลาที่เลือก จากการเคลื่อนไหวสต็อก (withdraw)" />
               </h3>
               <div className="flex gap-2">
                 <select value={filterBrand} onChange={(e) => { setFilterBrand(e.target.value); setFilterCategory(''); }} className="input-field w-28 text-xs">
@@ -350,7 +356,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
                   {data.topProducts.map((p, i) => {
                     const totalAmount = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
                     const share = (p.amount / totalAmount) * 100;
-                    const colors = ['#EC4899', '#F59E0B', '#3FA66B', '#06B6D4', '#8B5CF6'];
+                    const colors = ['var(--brand)', 'var(--c-amber)', 'var(--c-green)', 'var(--c-teal)', 'var(--c-violet)'];
                     return (
                       <div key={i} style={{ width: `${share}%`, backgroundColor: colors[i] ?? '#94A3B8' }} />
                     );
@@ -361,7 +367,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
                   {data.topProducts.map((p, i) => {
                     const totalAmount = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
                     const share = (p.amount / totalAmount) * 100;
-                    const colors = ['#EC4899', '#F59E0B', '#3FA66B', '#06B6D4', '#8B5CF6'];
+                    const colors = ['var(--brand)', 'var(--c-amber)', 'var(--c-green)', 'var(--c-teal)', 'var(--c-violet)'];
                     return (
                       <div key={i} className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition hover:bg-surface-50 dark:hover:bg-surface-800">
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: colors[i] ?? '#94A3B8' }} />
@@ -383,7 +389,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
             <p className="label-mono text-primary-600">Mix / channel share</p>
             <h3 className="mt-1 font-display text-lg font-semibold text-primary-900 dark:text-primary-50 flex items-center gap-1.5">
               สัดส่วนยอดขายตามช่องทาง
-              <HelpIcon text="แยกตามประเภทช่องทางที่เบิกออก (withdraw_type) จาก stock_movements ซ่อนช่องทางที่ยอดเป็น 0" />
+              <HelpIcon text="แยกตามประเภทช่องทางที่เบิกออก จากการเคลื่อนไหวสต็อก ซ่อนช่องทางที่ยอดเป็น 0" />
             </h3>
             {data.channelBreakdown.length === 0 ? (
               <ChartEmptyState icon={<BarChart3 className="h-6 w-6" />} message="จะแสดงเมื่อมีการเบิกสินค้าออกในช่วงเวลานี้" />
@@ -407,7 +413,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
             <CardBody>
               <h3 className="font-display text-base font-semibold text-primary-900 dark:text-primary-50 flex items-center gap-1.5">
                 เปรียบเทียบยอดขายแต่ละสาขา
-                <HelpIcon text="กราฟเส้นเปรียบเทียบยอดขายรายวันของแต่ละสาขา จาก sales_records (แสดงเฉพาะเมื่อเลือก 'ทุกสาขา')" />
+                <HelpIcon text="กราฟเส้นเปรียบเทียบยอดขายรายวันของแต่ละสาขา จากบันทึกยอดขาย (แสดงเฉพาะเมื่อเลือก 'ทุกสาขา')" />
               </h3>
               {data.branchComparison.length === 0 ? (
                 <ChartEmptyState icon={<TrendingUp className="h-6 w-6" />} message="จะแสดงเมื่อเลือก 'ทุกสาขา' และมียอดขายจากหลายสาขา" />

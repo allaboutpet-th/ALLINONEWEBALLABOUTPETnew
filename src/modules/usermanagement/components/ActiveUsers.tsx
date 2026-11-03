@@ -138,7 +138,49 @@ export function ActiveUsers({ canEdit, roles, onStatsUpdate }: Props) {
         <Card><EmptyState icon={<Search className="h-8 w-8" />} title="ไม่พบผู้ใช้" /></Card>
       ) : (
         <Card>
-          <div className="overflow-x-auto">
+          {/* Phones: one card per user */}
+          <ul className="divide-y divide-[var(--line)] md:hidden">
+            {filtered.map((u) => {
+              const userRoles = (u.user_roles ?? []).map((ur) => roleName(ur.role_id)).filter(Boolean);
+              return (
+                <li key={u.id} className="p-4">
+                  <div className="flex items-start gap-3">
+                    {u.avatar_url ? (
+                      <img src={u.avatar_url} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
+                    ) : (
+                      <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--brand-50)] text-sm font-bold text-[var(--brand)]">
+                        {(u.full_name.trim().replace(/^(พี่|น้อง|นางสาว|นาย|นาง|คุณ)\s*/, '') || u.full_name).match(/^[เแโใไ]?.[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*/u)?.[0] ?? '?'}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="truncate font-semibold text-[var(--ink)]">{u.full_name}</p>
+                        <Badge tone={u.status === 'active' ? 'success' : u.status === 'pending' ? 'warning' : 'neutral'} dot>
+                          {u.status === 'active' ? 'ใช้งาน' : u.status === 'pending' ? 'รออนุมัติ' : 'ปิดใช้งาน'}
+                        </Badge>
+                      </div>
+                      <p className="truncate text-sm text-[var(--ink-3)]">{u.email}</p>
+                      <p className="mt-0.5 text-sm text-[var(--ink-2)]">{u.position ?? 'ไม่ระบุตำแหน่ง'}</p>
+                      {userRoles.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {userRoles.map((r) => <Badge key={r!.id} tone={roleTone(r!.key)}>{r!.name}</Badge>)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  {canEdit && (
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => setEditingUser(u)} leftIcon={<Edit className="h-3.5 w-3.5" />}>แก้ไข</Button>
+                      <Button size="sm" variant="secondary" onClick={() => openRoleEditor(u)}>บทบาท</Button>
+                      <Button size="sm" variant="secondary" onClick={() => toggleStatus(u)}>{u.status === 'active' ? 'ปิด' : 'เปิด'}</Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-surface-100 text-left text-xs text-surface-400">

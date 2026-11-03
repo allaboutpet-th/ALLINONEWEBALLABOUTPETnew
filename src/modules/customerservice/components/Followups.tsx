@@ -4,7 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { Card, CardBody, Badge, Button, EmptyState, Modal } from '@/components/ui';
 import type { CSFollowup, CSFollowupStatus } from '@/lib/types';
-import { bangkokToday } from '@/lib/timezone';
+import { bangkokToday, formatBangkokDate } from '@/lib/timezone';
 
 const STATUS_FLOW: CSFollowupStatus[] = ['pending', 'done', 'skipped'];
 const STATUS_LABEL: Record<CSFollowupStatus, string> = {

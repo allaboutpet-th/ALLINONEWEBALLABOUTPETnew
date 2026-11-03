@@ -148,15 +148,15 @@ export function OnlineOrders() {
       </div>
 
       {/* Controls */}
-      <div className="flex flex-col gap-3 rounded-[16px] border border-[#ECE7DF] bg-white p-3 shadow-sm sm:p-4">
+      <div className="flex flex-col gap-3 rounded-[16px] border border-[var(--line)] bg-white p-3 shadow-sm sm:p-4">
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setFiltersOpen((prev) => !prev)}
-            className="flex items-center gap-2 text-sm font-semibold text-[#37173C]"
+            className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]"
             aria-expanded={filtersOpen}
           >
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#F7F6F3] text-[#37173C]">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--bg)] text-[var(--ink)]">
               {filtersOpen ? '−' : '+'}
             </span>
             ตัวกรอง
@@ -181,12 +181,12 @@ export function OnlineOrders() {
         {filtersOpen && (
           <div className="flex flex-col gap-2.5">
             <div className="relative w-full">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" style={{ color: '#BCB8C0' }} />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" style={{ color: 'var(--ink-3)' }} />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full rounded-xl border border-[#ECE7DF] bg-white pl-9 text-sm text-[#37173C] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
+                className="w-full rounded-xl border border-[var(--line)] bg-white pl-9 text-sm text-[var(--ink)] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
                 style={{ padding: '9px 12px 9px 36px', fontSize: '13px' }}
                 placeholder="ค้นหาเลขออเดอร์, ลูกค้า, พัสดุ, สินค้า..."
               />
@@ -196,7 +196,7 @@ export function OnlineOrders() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as 'all' | OnlineOrderStatus)}
-                className="w-full rounded-xl border border-[#ECE7DF] bg-white px-2.5 py-2.5 text-sm text-[#37173C] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
+                className="w-full rounded-xl border border-[var(--line)] bg-white px-2.5 py-2.5 text-sm text-[var(--ink)] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
               >
                 <option value="all">สถานะทั้งหมด</option>
                 <option value="pending">รอดำเนินการ</option>
@@ -209,7 +209,7 @@ export function OnlineOrders() {
               <select
                 value={platformFilter}
                 onChange={(e) => setPlatformFilter(e.target.value as 'all' | OnlinePlatform)}
-                className="w-full rounded-xl border border-[#ECE7DF] bg-white px-2.5 py-2.5 text-sm text-[#37173C] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
+                className="w-full rounded-xl border border-[var(--line)] bg-white px-2.5 py-2.5 text-sm text-[var(--ink)] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
               >
                 <option value="all">ทุกแพลตฟอร์ม</option>
                 <option value="line">LINE</option>
@@ -220,8 +220,8 @@ export function OnlineOrders() {
             </div>
 
             <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2 text-xs font-medium text-[#8D8994]">
-                <Calendar className="h-4 w-4" style={{ color: '#BCB8C0' }} />
+              <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-2)]">
+                <Calendar className="h-4 w-4" style={{ color: 'var(--ink-3)' }} />
                 <span>ช่วงเวลา</span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -229,14 +229,14 @@ export function OnlineOrders() {
                   type="date"
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
-                  className="w-full rounded-xl border border-[#ECE7DF] bg-white px-2.5 py-2.5 text-sm text-[#37173C] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
+                  className="w-full rounded-xl border border-[var(--line)] bg-white px-2.5 py-2.5 text-sm text-[var(--ink)] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
                   placeholder="จาก"
                 />
                 <input
                   type="date"
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
-                  className="w-full rounded-xl border border-[#ECE7DF] bg-white px-2.5 py-2.5 text-sm text-[#37173C] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
+                  className="w-full rounded-xl border border-[var(--line)] bg-white px-2.5 py-2.5 text-sm text-[var(--ink)] outline-none transition focus:border-[#06C755] focus:ring-2 focus:ring-[#06C755]/15"
                   placeholder="ถึง"
                 />
               </div>
@@ -259,7 +259,7 @@ export function OnlineOrders() {
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-t-transparent" style={{ borderColor: '#06C755', borderTopColor: 'transparent' }} />
         </div>
       ) : filteredOrders.length === 0 ? (
-        <div className="rounded-[16px] p-8" style={{ background: '#FFFFFF', border: '1px solid #ECE7DF' }}>
+        <div className="rounded-[16px] p-8" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
           <EmptyState icon={<ShoppingCart className="h-8 w-8" />} title={hasActiveFilters ? "ไม่พบออเดอร์ที่ตรงกับตัวกรอง" : "ยังไม่มีออเดอร์"} />
         </div>
       ) : (
@@ -272,7 +272,7 @@ export function OnlineOrders() {
             return (
               <div
                 key={o.id}
-                className="rounded-[16px] border border-[#ECE7DF] bg-white p-3 shadow-sm sm:p-4"
+                className="rounded-[16px] border border-[var(--line)] bg-white p-3 shadow-sm sm:p-4"
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -286,8 +286,8 @@ export function OnlineOrders() {
                       {PLATFORM_LABELS[o.platform] ?? o.platform}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-[#37173C]">{o.order_number}</p>
-                      <p className="truncate text-[11px] text-[#8D8994] sm:text-xs">
+                      <p className="truncate text-sm font-bold text-[var(--ink)]">{o.order_number}</p>
+                      <p className="truncate text-[11px] text-[var(--ink-2)] sm:text-xs">
                         {o.customer_name ?? 'ไม่ระบุลูกค้า'} · {new Date(o.created_at).toLocaleDateString('th-TH', { day: '2-digit', month: 'short', year: '2-digit' })}
                       </p>
                       {canEdit && (
@@ -312,11 +312,11 @@ export function OnlineOrders() {
                       {isCompleted && <span className="h-1.5 w-1.5 rounded-full" style={{ background: '#2FA86B' }} />}
                       {STATUS_LABELS[o.status]}
                     </span>
-                    <span className="text-base font-bold text-[#37173C] sm:text-lg">{fmtBaht(Number(o.total_amount))}</span>
+                    <span className="text-base font-bold text-[var(--ink)] sm:text-lg">{fmtBaht(Number(o.total_amount))}</span>
                     {o.items && o.items.length > 0 && (
                       <button
                         onClick={() => setExpanded(expanded === o.id ? null : o.id)}
-                        className="flex items-center gap-1 rounded-full bg-[#F7F6F3] px-2.5 py-1 text-[10px] text-[#8D8994] transition hover:opacity-70 sm:text-xs"
+                        className="flex items-center gap-1 rounded-full bg-[var(--bg)] px-2.5 py-1 text-[10px] text-[var(--ink-2)] transition hover:opacity-70 sm:text-xs"
                       >
                         <Package className="h-3 w-3" />
                         {o.items.length} รายการ
@@ -338,8 +338,8 @@ export function OnlineOrders() {
                 </div>
 
                 {canEdit && o.status !== 'completed' && o.status !== 'cancelled' && o.status !== 'returned' && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: '#ECE7DF' }}>
-                    <span className="flex items-center gap-1 text-[10px] text-[#BCB8C0] sm:text-xs"><Clock className="h-3 w-3" /> อัปเดตสถานะ:</span>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3" style={{ borderColor: 'var(--line)' }}>
+                    <span className="flex items-center gap-1 text-[10px] text-[var(--ink-3)] sm:text-xs"><Clock className="h-3 w-3" /> อัปเดตสถานะ:</span>
                     {nextStatus && (
                       <button
                         onClick={() => quickUpdateStatus(o.id, nextStatus)}
@@ -354,7 +354,7 @@ export function OnlineOrders() {
                         key={s}
                         onClick={() => quickUpdateStatus(o.id, s)}
                         disabled={isUpdating}
-                        className="rounded-full bg-[#F7F6F3] px-3 py-1 text-[10px] text-[#8D8994] transition hover:opacity-70 disabled:opacity-50 sm:text-xs"
+                        className="rounded-full bg-[var(--bg)] px-3 py-1 text-[10px] text-[var(--ink-2)] transition hover:opacity-70 disabled:opacity-50 sm:text-xs"
                       >
                         {STATUS_LABELS[s]}
                       </button>
@@ -371,10 +371,10 @@ export function OnlineOrders() {
                 )}
 
                 {expanded === o.id && o.items && o.items.length > 0 && (
-                  <div className="mt-3 overflow-x-auto border-t pt-3" style={{ borderColor: '#ECE7DF' }}>
+                  <div className="mt-3 overflow-x-auto border-t pt-3" style={{ borderColor: 'var(--line)' }}>
                     <table className="min-w-[520px] w-full text-sm">
                       <thead>
-                        <tr className="text-left text-[10px] text-[#BCB8C0] sm:text-xs">
+                        <tr className="text-left text-[10px] text-[var(--ink-3)] sm:text-xs">
                           <th className="pb-2 pr-3">สินค้า</th>
                           <th className="pb-2 pr-3">จำนวน</th>
                           <th className="pb-2 pr-3">ราคา/หน่วย</th>
@@ -384,8 +384,8 @@ export function OnlineOrders() {
                       </thead>
                       <tbody>
                         {o.items.map((item) => (
-                          <tr key={item.id} style={{ borderTop: '1px solid #F7F6F3' }}>
-                            <td className="py-1.5 pr-3 text-[11px] text-[#37173C] sm:text-xs">{item.product_name}</td>
+                          <tr key={item.id} style={{ borderTop: '1px solid var(--bg)' }}>
+                            <td className="py-1.5 pr-3 text-[11px] text-[var(--ink)] sm:text-xs">{item.product_name}</td>
                             <td className="py-1.5 pr-3 font-mono text-[10px] sm:text-xs">{item.quantity}</td>
                             <td className="py-1.5 pr-3 font-mono text-[10px] sm:text-xs">{fmtBaht(Number(item.unit_price))}</td>
                             <td className="py-1.5 pr-3 font-mono text-[10px] sm:text-xs">{fmtBaht(Number(item.discount))}</td>
@@ -394,7 +394,7 @@ export function OnlineOrders() {
                         ))}
                       </tbody>
                     </table>
-                    <div className="mt-2 flex flex-col gap-1 text-[10px] text-[#8D8994] sm:flex-row sm:justify-between sm:text-xs">
+                    <div className="mt-2 flex flex-col gap-1 text-[10px] text-[var(--ink-2)] sm:flex-row sm:justify-between sm:text-xs">
                       <span>ค่าส่ง: {fmtBaht(Number(o.shipping_cost))} · ค่าธรรมเนียม: {fmtBaht(Number(o.platform_fee))}</span>
                       <span>กำไรสุทธิ: {fmtBaht(Number(o.net_profit))}</span>
                     </div>
@@ -426,12 +426,12 @@ export function OnlineOrders() {
 
 function StatBox({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
-    <div className="flex min-h-[96px] flex-col justify-between rounded-[16px] border border-[#ECE7DF] bg-white p-3 shadow-sm sm:p-4">
+    <div className="flex min-h-[96px] flex-col justify-between rounded-[16px] border border-[var(--line)] bg-white p-3 shadow-sm sm:p-4">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-semibold text-[#8D8994] sm:text-xs">{label}</span>
-        <span className="text-[#BCB8C0]">{icon}</span>
+        <span className="text-[10px] font-semibold text-[var(--ink-2)] sm:text-xs">{label}</span>
+        <span className="text-[var(--ink-3)]">{icon}</span>
       </div>
-      <span className="mt-2 text-xl font-bold text-[#37173C] sm:text-2xl">{value}</span>
+      <span className="mt-2 text-xl font-bold text-[var(--ink)] sm:text-2xl">{value}</span>
     </div>
   );
 }

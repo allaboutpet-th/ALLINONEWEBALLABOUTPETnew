@@ -1,7 +1,7 @@
 export { Button } from './Button';
 export { Card, CardHeader, CardBody } from './Card';
 export { Badge } from './Badge';
-export { Modal } from './Modal';
+export { Modal, Callout } from './Modal';
 export { LogoPlaceholder } from './LogoPlaceholder';
 export { StatCard } from './StatCard';
 export { ProgressBar } from './ProgressBar';
@@ -13,3 +13,4 @@ export { Pagination } from './Pagination';
 export { BottomSheetSelect } from './BottomSheetSelect';
 export { LoadingState } from './LoadingState';
 export { MultiSelect } from './MultiSelect';
+export { TabRail } from './TabRail';

@@ -258,7 +258,7 @@ export function History() {
                   className={`relative min-h-[40px] shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${filter === f.value ? 'text-white' : 'text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] hover:text-[var(--ink)]'}`}
                 >
                   {filter === f.value && (
-                    <motion.span layoutId="att-hist-filter" className="absolute inset-0 rounded-full bg-[var(--brand)] shadow-[0_6px_14px_rgba(255,106,19,.3)]" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />
+                    <motion.span layoutId="att-hist-filter" className="absolute inset-0 rounded-full bg-[var(--brand)] shadow-[0_6px_14px_rgb(var(--brand-rgb)/.3)]" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />
                   )}
                   <span className="relative">{f.label}</span>
                 </button>

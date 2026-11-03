@@ -80,7 +80,7 @@ export function SalesRecordPage() {
       <motion.button
         whileTap={{ scale: 0.98 }}
         onClick={() => setPickBranch(true)}
-        className="relative w-full overflow-hidden rounded-[22px] p-5 text-left text-white shadow-[0_10px_24px_rgba(242,78,10,.25)]"
+        className="relative w-full overflow-hidden rounded-[22px] p-5 text-left text-white shadow-[0_10px_24px_rgb(var(--brand-rgb)/.25)]"
         style={{ background: 'var(--brand-grad)' }}
       >
         <span className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full bg-white/15" />

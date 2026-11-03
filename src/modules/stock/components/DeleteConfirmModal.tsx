@@ -63,11 +63,11 @@ export function DeleteConfirmModal({
             </Button>
           )}
           {step === 1 ? (
-            <Button variant="error" onClick={() => setStep(2)} leftIcon={<Trash2 className="h-3.5 w-3.5" />}>
+            <Button variant="danger" onClick={() => setStep(2)} leftIcon={<Trash2 className="h-3.5 w-3.5" />}>
               ดำเนินการลบต่อ
             </Button>
           ) : (
-            <Button variant="error" onClick={handleConfirm} disabled={!canConfirm}>
+            <Button variant="danger" onClick={handleConfirm} disabled={!canConfirm}>
               ลบถาวร
             </Button>
           )}

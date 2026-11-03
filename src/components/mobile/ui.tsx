@@ -118,7 +118,7 @@ export function PillBars({
       <div className="flex min-w-full items-end justify-between gap-1.5 px-1" style={{ minWidth: data.length > 10 ? data.length * 22 : undefined }}>
         {data.map((d, i) => (
           <div key={i} className="flex flex-1 flex-col items-center gap-1.5">
-            <div className="relative w-full max-w-[44px] overflow-hidden rounded-full bg-[#F0F1F4]" style={{ height }}>
+            <div className="relative w-full max-w-[44px] overflow-hidden rounded-full bg-[var(--bg)]" style={{ height }}>
               <motion.div
                 className="absolute inset-x-0 bottom-0 rounded-full"
                 style={{ background: i === highlight ? 'var(--brand-grad)' : '#FFB98A' }}
@@ -148,7 +148,7 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="relative flex rounded-full bg-[#ECEDF1] p-1" role="tablist">
+    <div className="relative flex rounded-full bg-[var(--bg)] p-1" role="tablist">
       {options.map((o) => (
         <button
           key={o.value}

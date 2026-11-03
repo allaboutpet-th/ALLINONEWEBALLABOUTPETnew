@@ -276,12 +276,12 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
     <div className="space-y-6">
       <div className="dashboard-stat-panel">
       <div className="dashboard-stat-items grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="รายได้รวม" value={fmtBaht(data.totalRevenue)} hint="จาก sales_records" icon={<TrendingUp className="h-5 w-5" />} animate
+        <StatCard label="รายได้รวม" value={fmtBaht(data.totalRevenue)} hint="จากบันทึกยอดขาย" icon={<TrendingUp className="h-5 w-5" />} animate
           extra={revChange !== null ? <ChangeBadge pct={revChange} /> : undefined} />
-        <StatCard label="ต้นทุนรวม" value={fmtBaht(data.totalCost)} hint="รับเข้าจาก stock_movements" icon={<TrendingDown className="h-5 w-5" />} variant="dark" animate
+        <StatCard label="ต้นทุนรวม" value={fmtBaht(data.totalCost)} hint="รับเข้าจากการเคลื่อนไหวสต็อก" icon={<TrendingDown className="h-5 w-5" />} variant="dark" animate
           extra={costChange !== null ? <ChangeBadge pct={costChange} /> : undefined} />
         <StatCard label="กำไรขั้นต้น" value={fmtBaht(data.grossProfit)} hint={`margin ${data.profitMargin.toFixed(1)}%`} icon={<DollarSign className="h-5 w-5" />} animate />
-        <StatCard label="เงินเดือนรวม" value={fmtBaht(data.totalSalary)} hint="จาก salary_records" icon={<Wallet className="h-5 w-5" />} animate />
+        <StatCard label="เงินเดือนรวม" value={fmtBaht(data.totalSalary)} hint="จากงวดเงินเดือน" icon={<Wallet className="h-5 w-5" />} animate />
       </div>
       </div>
 
@@ -309,7 +309,7 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
           <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
             <Truck className="h-5 w-5 text-warning-500" />
             ยอดสั่งซื้อเข้าสต็อกรายเดือน
-            <HelpIcon text="แนวโน้มมูลค่าการสั่งซื้อจาก purchase_orders ใน 6 เดือนล่าสุด แสดงว่าแต่ละเดือนใช้เงินไปกับสต็อกเท่าไร" />
+            <HelpIcon text="แนวโน้มมูลค่าการสั่งซื้อจากใบสั่งซื้อ ใน 6 เดือนล่าสุด แสดงว่าแต่ละเดือนใช้เงินไปกับสต็อกเท่าไร" />
           </h3>
           {data.monthlyPurchasing.every((m) => m.amount === 0) ? (
             <ChartEmptyState icon={<BarChart3 className="h-6 w-6" />} message="จะแสดงเมื่อมีใบสั่งซื้อในช่วงเวลานี้" />
@@ -384,15 +384,15 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
         <CardBody>
           <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
             ซื้อเข้า vs ขายออก
-            <HelpIcon text="เปรียบเทียบมูลค่าซื้อเข้า (purchase_orders) กับมูลค่าขายออก (sales_records) รายวัน ในช่วงเวลาเดียวกัน" />
+            <HelpIcon text="เปรียบเทียบมูลค่าซื้อเข้า (ใบสั่งซื้อ) กับมูลค่าขายออก (บันทึกยอดขาย) รายวัน ในช่วงเวลาเดียวกัน" />
           </h3>
           {data.buyVsSell.every((d) => d.buy === 0 && d.sell === 0) ? (
             <ChartEmptyState icon={<BarChart3 className="h-6 w-6" />} message="จะแสดงเมื่อมีข้อมูลซื้อเข้าหรือขายออก" />
           ) : (
             <div className="mt-4">
               <MultiLineChart series={[
-                { label: 'ซื้อเข้า', color: '#F59E0B', points: data.buyVsSell.map((d) => ({ label: d.date.slice(5), value: d.buy })) },
-                { label: 'ขายออก', color: '#EC4899', points: data.buyVsSell.map((d) => ({ label: d.date.slice(5), value: d.sell })) },
+                { label: 'ซื้อเข้า', color: 'var(--c-amber)', points: data.buyVsSell.map((d) => ({ label: d.date.slice(5), value: d.buy })) },
+                { label: 'ขายออก', color: 'var(--brand)', points: data.buyVsSell.map((d) => ({ label: d.date.slice(5), value: d.sell })) },
               ]} height={220} valueFormatter={(v) => fmtBaht(v)} />
             </div>
           )}
@@ -406,7 +406,7 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               <Truck className="h-5 w-5 text-warning-500" />
               ค่าใช้จ่ายการสั่งซื้อ
-              <HelpIcon text="แยกเป็น ค่าสินค้า ค่าขนส่ง ค่าบริการ ส่วนลด และค่าใช้จ่ายอื่น จาก purchase_orders" />
+              <HelpIcon text="แยกเป็น ค่าสินค้า ค่าขนส่ง ค่าบริการ ส่วนลด และค่าใช้จ่ายอื่น จากใบสั่งซื้อ" />
             </h3>
             {data.purchasingCost === 0 ? (
               <ChartEmptyState icon={<Truck className="h-6 w-6" />} message="จะแสดงเมื่อมีใบสั่งซื้อในช่วงเวลานี้" />
@@ -475,7 +475,7 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
           <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
             <Building2 className="h-5 w-5 text-primary-500" />
             ซื้อจากซัพพลายเออร์เจ้าไหนเยอะสุด
-            <HelpIcon text="มูลค่าและจำนวนใบสั่งซื้อแยกตามซัพพลายเออร์ จาก purchase_orders + suppliers" />
+            <HelpIcon text="มูลค่าและจำนวนใบสั่งซื้อแยกตามซัพพลายเออร์ จากใบสั่งซื้อ + suppliers" />
           </h3>
           {data.supplierBreakdown.length === 0 ? (
             <ChartEmptyState icon={<Building2 className="h-6 w-6" />} message="จะแสดงเมื่อมีใบสั่งซื้อที่ระบุซัพพลายเออร์" />
@@ -514,13 +514,13 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               <Truck className="h-5 w-5 text-warning-500" />
               แนวโน้มการสั่งซื้อรายวัน
-              <HelpIcon text="มูลค่าการสั่งซื้อรายวันจาก purchase_orders ในช่วงเวลาที่เลือก" />
+              <HelpIcon text="มูลค่าการสั่งซื้อรายวันจากใบสั่งซื้อ ในช่วงเวลาที่เลือก" />
             </h3>
             {data.dailyPurchasing.every((d) => d.value === 0) ? (
               <ChartEmptyState icon={<AreaIcon className="h-6 w-6" />} message="จะแสดงเมื่อมีใบสั่งซื้อในช่วงเวลานี้" />
             ) : (
               <div className="mt-4">
-                <AreaChart data={data.dailyPurchasing.map((d) => ({ label: d.date.slice(5), value: d.value }))} color="#F59E0B"
+                <AreaChart data={data.dailyPurchasing.map((d) => ({ label: d.date.slice(5), value: d.value }))} color="#E5A50A"
                   valueFormatter={(v) => fmtBaht(v)} />
               </div>
             )}
@@ -553,7 +553,7 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
           <CardBody>
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               รายได้แยกช่องทาง
-              <HelpIcon text="สัดส่วนรายได้ตามช่องทางขาย จาก sales_records (หน้าร้าน, LINE)" />
+              <HelpIcon text="สัดส่วนรายได้ตามช่องทางขาย จากบันทึกยอดขาย (หน้าร้าน, LINE)" />
             </h3>
             {data.revenueByPlatform.length === 0 ? (
               <ChartEmptyState icon={<PieIcon className="h-6 w-6" />} message="จะแสดงเมื่อมียอดขายในช่วงเวลานี้" />
@@ -578,7 +578,7 @@ export function FinanceTab({ dateRange, prevRange, branchId, userBranchIds }: {
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               <Building2 className="h-5 w-5 text-primary-500" />
               รายได้แยกสาขา
-              <HelpIcon text="เปรียบเทียบรายได้แยกตามสาขา จาก sales_records" />
+              <HelpIcon text="เปรียบเทียบรายได้แยกตามสาขา จากบันทึกยอดขาย" />
             </h3>
             {data.revenueByBranch.length === 0 ? (
               <ChartEmptyState icon={<BarChart3 className="h-6 w-6" />} message="จะแสดงเมื่อมียอดขายจากสาขา" />

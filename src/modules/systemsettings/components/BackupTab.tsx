@@ -3,7 +3,7 @@ import { Archive, Download, Clock, HardDrive } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { Card, CardBody, Button, Badge } from '@/components/ui';
-import { bangkokToday } from '@/lib/timezone';
+import { bangkokToday, formatBangkokDateTime } from '@/lib/timezone';
 
 const BACKUP_SHEETS = [
   { key: 'products', label: 'สินค้า', table: 'products' },
