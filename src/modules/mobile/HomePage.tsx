@@ -1,25 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import * as Icons from 'lucide-react';
-import { Search, Receipt, Fingerprint, Wallet, Store, ChevronRight, X, History, BarChart3, type LucideIcon } from 'lucide-react';
+import { Search, Receipt, Fingerprint, Wallet, Store, ChevronRight, X } from 'lucide-react';
+import { useFavourites, useMenu } from '@/lib/menu';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { useNav } from '@/components/mobile/Layout';
 import { baht, isoDate, useSalesBranch, weekDays } from './lib';
 import { setHash } from '@/lib/hash';
 
-interface Shortcut {
-  key: string;
-  label: string;
-  icon: LucideIcon;
-  tint: string;
-}
-
-const TINTS = ['#FF6A13', '#12A150', '#2F7CF6', '#8B5CF6', '#0EA5E9', '#F59E0B', '#EC4899', '#14B8A6', '#EF4444', '#6366F1', '#F97316', '#0F766E', '#64748B'];
 const DAY = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
 
 export function HomePage() {
-  const { user, profile, modules, access, branches } = useAuth();
+  const { user, profile, access, branches } = useAuth();
   const { go } = useNav();
   const [q, setQ] = useState('');
   const [branchId, setBranchId] = useSalesBranch();
@@ -32,30 +24,14 @@ export function HomePage() {
   const days = useMemo(() => weekDays(new Date()), []);
   const today = isoDate(new Date());
 
-  const quick: Shortcut[] = [
+  const quick = [
     { key: 'sales', label: 'บันทึกยอดขาย\nหน้าร้าน', icon: Receipt, tint: '' },
     { key: 'checkin', label: 'เช็คอิน', icon: Fingerprint, tint: '' },
     { key: 'salary', label: 'เงินเดือน', icon: Wallet, tint: '' },
   ];
 
-  // Every module this role can open, plus the mobile-only pages.
-  const shortcuts: Shortcut[] = useMemo(() => {
-    const mods = modules
-      .filter((m) => access[m.key] && access[m.key] !== 'none')
-      .map((m, i) => ({
-        key: m.key === 'sales' ? 'sales_module' : m.key,
-        label: m.name,
-        icon: (Icons as unknown as Record<string, LucideIcon>)[m.icon] ?? Icons.Circle,
-        tint: TINTS[i % TINTS.length],
-      }));
-    return [
-      { key: 'sales', label: 'บันทึกยอดขาย', icon: Receipt, tint: '#FF6A13' },
-      { key: 'checkin', label: 'เช็คอิน', icon: Fingerprint, tint: '#12A150' },
-      { key: 'sales-history', label: 'ประวัติการบันทึก', icon: History, tint: '#F59E0B' },
-      { key: 'sales-stats', label: 'สรุปยอดขาย', icon: BarChart3, tint: '#8B5CF6' },
-      ...mods,
-    ];
-  }, [modules, access]);
+  const menu = useMenu();
+  const [favs] = useFavourites(menu);
 
   useEffect(() => {
     if (viewIds.length === 0) return;
@@ -97,7 +73,7 @@ export function HomePage() {
       );
   }, [user, days]);
 
-  const list = shortcuts.filter((s) => s.label.includes(q.trim()));
+  const list = q.trim() ? menu.filter((s) => s.label.includes(q.trim())) : favs;
   const todayRec = week.filter((a) => a.date === today).pop();
   const branch = branches.find((b) => b.id === branchId);
   const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
@@ -105,7 +81,7 @@ export function HomePage() {
   return (
     <div>
       {/* Orange header */}
-      <div className="relative overflow-hidden rounded-b-[32px] pb-24 text-white safe-top" style={{ background: 'var(--brand-grad)' }}>
+      <div className="relative overflow-hidden rounded-b-[32px] pb-24 text-white safe-top lg:rounded-[32px]" style={{ background: 'var(--brand-grad)' }}>
         <div className="pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -left-12 top-24 h-40 w-40 rounded-full bg-white/[.07]" />
 
@@ -182,13 +158,17 @@ export function HomePage() {
         </motion.div>
       </div>
 
-      {/* All shortcuts */}
-      <section className="mt-6 px-4">
-        <h2 className="mb-1 text-[17px] font-bold text-[var(--ink)]">{q ? `ผลการค้นหา "${q}"` : 'เมนูทั้งหมด'}</h2>
-        {list.length === 0 ? (
+      <div className="lg:mt-2 lg:grid lg:grid-cols-[1.35fr_1fr] lg:items-start lg:gap-5">
+      {/* Favourite shortcuts */}
+      <section className="mt-6 px-4 lg:m-card lg:mt-4 lg:p-5">
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="text-[17px] font-bold text-[var(--ink)]">{q ? `ผลการค้นหา "${q}"` : 'รายการโปรด'}</h2>
+          {!q && <button onClick={() => go('services')} className="min-h-[40px] px-1 text-sm font-semibold text-[var(--link)]">แก้ไข</button>}
+        </div>
+        {list.length === 0 && q ? (
           <p className="py-8 text-center text-[var(--ink-3)]">ไม่พบเมนูที่ค้นหา</p>
         ) : (
-          <div className="grid grid-cols-4 gap-y-2 sm:grid-cols-5">
+          <div className="grid grid-cols-4 gap-y-2 sm:grid-cols-8 lg:grid-cols-4">
             {list.map((s, i) => (
               <motion.button
                 key={s.key}
@@ -205,13 +185,24 @@ export function HomePage() {
                 <span className="line-clamp-2 text-center text-[13px] leading-tight text-[var(--ink-2)]">{s.label}</span>
               </motion.button>
             ))}
+            {!q && (
+              <motion.button whileTap={{ scale: 0.92 }} onClick={() => go('services')} className="flex min-h-[92px] flex-col items-center gap-2 rounded-2xl px-1 pt-2">
+                <span className="grid h-[52px] w-[52px] grid-cols-2 place-items-center gap-1 p-2.5" aria-hidden>
+                  <span className="h-[13px] w-[13px] rounded-full border-2 border-[var(--link)]" />
+                  <span className="h-[13px] w-[13px] rounded-full border-2 border-[var(--ink-3)]" />
+                  <span className="h-[13px] w-[13px] rounded-full border-2 border-[var(--ink-3)]" />
+                  <span className="h-[13px] w-[13px] rounded-[4px]" style={{ background: 'var(--brand)' }} />
+                </span>
+                <span className="text-center text-[13px] leading-tight text-[var(--ink-2)]">ดูทั้งหมด</span>
+              </motion.button>
+            )}
           </div>
         )}
       </section>
 
       {/* Daily check-in card */}
       {!q && (
-        <section className="mt-5 px-4">
+        <section className="mt-5 px-4 lg:mt-4 lg:px-0">
           <div className="m-card overflow-hidden">
             <div className="flex items-center gap-3 bg-[var(--brand-50)] px-4 py-4">
               <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white text-[var(--brand)] shadow-sm">
@@ -266,6 +257,7 @@ export function HomePage() {
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }
