@@ -80,18 +80,24 @@
   /* Dark mode surfaces are layered so cards remain distinct from the page. */
   html.dark {
     color-scheme: dark;
-    --dark-page: #11100f;
-    --dark-panel: #191716;
-    --dark-card: #24201e;
-    --dark-soft: #2d2825;
-    --dark-border: #403934;
-    --dark-text: #f4ede8;
-    --dark-muted: #b6aaa2;
+    /* Same values as the --bg / --surface / --line tokens below, so legacy and new UI match. */
+    --dark-page: #121110;
+    --dark-panel: #1E1B19;
+    --dark-card: #1E1B19;
+    --dark-soft: #26221F;
+    --dark-border: #2E2A27;
+    --dark-text: #F4F1EE;
+    --dark-muted: #B8B2AD;
   }
 
-  html.dark body,
-  html.dark .bg-white {
+  html.dark body {
     background-color: var(--dark-page) !important;
+    color: var(--dark-text);
+  }
+
+  /* White cards become raised surfaces, not page-coloured holes. */
+  html.dark .bg-white {
+    background-color: var(--dark-card) !important;
     color: var(--dark-text);
   }
 
@@ -130,9 +136,10 @@
     color: var(--dark-muted) !important;
   }
 
-  html.dark input,
-  html.dark select,
-  html.dark textarea {
+  /* Transparent inputs (e.g. the search pill on the orange header) keep their parent's colour. */
+  html.dark input:not(.bg-transparent):not([type='checkbox']):not([type='radio']),
+  html.dark select:not(.bg-transparent),
+  html.dark textarea:not(.bg-transparent) {
     background-color: var(--dark-card) !important;
     border-color: var(--dark-border) !important;
     color: var(--dark-text) !important;
@@ -1032,3 +1039,25 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-ring, .scan-line { animation-duration: 0s; animation-iteration-count: 1; }
 }
+
+/* ============================================================
+   Dark mode: retire the old rose palette, use the orange tokens
+   ============================================================ */
+html.dark { --app-accent-light: #3A2214; }
+html.dark .text-primary-800, html.dark .text-primary-700 { color: var(--ink) !important; }
+html.dark .text-primary-600, html.dark .text-primary-500 { color: #FF8A3D !important; }
+html.dark .bg-primary-50, html.dark .bg-primary-100 { background-color: var(--brand-50) !important; }
+html.dark .border-primary-100, html.dark .border-primary-200 { border-color: #5A3418 !important; }
+html.dark .input-field:focus,
+html.dark .m-input:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 4px rgba(255,106,19,.22) !important; }
+html.dark .ring-primary-200, html.dark .ring-primary-300 { --tw-ring-color: rgba(255,106,19,.35); }
+html.dark .ring-primary-500 { --tw-ring-color: var(--brand); }
+html.dark .m-card { box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgba(0,0,0,.25); }
+html.dark .bg-white\/95 { background-color: rgba(30,27,25,.92) !important; }
+html.dark .bg-green-50 { background-color: rgba(18,161,80,.14) !important; }
+html.dark .bg-red-50 { background-color: rgba(229,56,59,.14) !important; }
+html.dark .bg-amber-50, html.dark .bg-yellow-50, html.dark .bg-warning-50 { background-color: rgba(245,158,11,.14) !important; }
+html.dark .bg-blue-50, html.dark .bg-sky-50, html.dark .bg-info-50 { background-color: rgba(47,124,246,.14) !important; }
+html.dark .bg-success-50 { background-color: rgba(18,161,80,.14) !important; }
+html.dark .bg-error-50 { background-color: rgba(229,56,59,.14) !important; }
+html.dark .text-gray-700, html.dark .text-slate-700, html.dark .text-slate-600 { color: var(--ink-2) !important; }

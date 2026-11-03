@@ -11,14 +11,14 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const variantClasses: Record<CardVariant, string> = {
-  light: 'border border-surface-200 bg-white text-primary-900 shadow-[0_1px_2px_rgba(30,58,138,0.03)]',
-  dark: 'border border-primary-800 bg-primary-900 text-primary-50 shadow-[0_8px_24px_rgba(30,58,138,0.12)]',
-  soft: 'border border-surface-200 bg-surface-soft text-primary-900',
+  light: 'm-card text-[var(--ink)]',
+  dark: 'text-white shadow-[0_10px_24px_rgba(242,78,10,.25)] [background:var(--brand-grad)]',
+  soft: 'bg-[var(--bg)] text-[var(--ink)]',
 };
 
 const radiusClasses: Record<CardRadius, string> = {
-  card: 'rounded-xl',
-  'card-lg': 'rounded-2xl',
+  card: '!rounded-[18px]',
+  'card-lg': '!rounded-[24px]',
 };
 
 export const Card = forwardRef<HTMLDivElement, CardProps>(
@@ -41,7 +41,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
           'transition-all duration-200',
           radiusClasses[radius],
           variantClasses[variant],
-          hover ? 'hover:-translate-y-0.5 hover:shadow-[0_2px_20px_rgba(0,0,0,0.06)]' : '',
+          hover ? 'hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(17,24,39,0.10)]' : '',
           animate ? 'animate-fade-in-up' : '',
           className,
         ].join(' ')}
@@ -63,10 +63,10 @@ interface CardHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> 
 
 export function CardHeader({ title, subtitle, action, className = '', children, ...props }: CardHeaderProps) {
   return (
-    <div className={`flex items-start justify-between gap-4 px-6 pt-6 ${className}`} {...props}>
+    <div className={`flex items-start justify-between gap-4 px-4 pt-4 sm:px-6 sm:pt-6 ${className}`} {...props}>
       <div className="min-w-0">
-        {title && <h3 className="font-display text-base font-semibold leading-tight text-primary-900">{title}</h3>}
-        {subtitle && <p className="mt-1 text-sm text-surface-500">{subtitle}</p>}
+        {title && <h3 className="text-lg font-bold leading-tight text-[var(--ink)]">{title}</h3>}
+        {subtitle && <p className="mt-1 text-sm text-[var(--ink-3)]">{subtitle}</p>}
         {children}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -76,7 +76,7 @@ export function CardHeader({ title, subtitle, action, className = '', children, 
 
 export function CardBody({ className = '', children, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={`p-6 ${className}`} {...props}>
+    <div className={`p-4 sm:p-6 ${className}`} {...props}>
       {children}
     </div>
   );

@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { TabRail } from '@/components/ui';
 import { Settings, SlidersHorizontal, Download, Upload, Archive, AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
@@ -12,12 +14,12 @@ import { setHash } from '@/lib/hash';
 
 type TabKey = 'platforms' | 'export' | 'import' | 'backup' | 'clear_stock';
 
-const TABS: { key: TabKey; label: string; icon: typeof Settings; adminOnly?: boolean }[] = [
-  { key: 'platforms', label: 'แพลตฟอร์ม', icon: SlidersHorizontal },
-  { key: 'export', label: 'ส่งออก', icon: Download },
-  { key: 'import', label: 'นำเข้า', icon: Upload },
-  { key: 'backup', label: 'สำรองข้อมูล', icon: Archive, adminOnly: true },
-  { key: 'clear_stock', label: 'ล้างสต๊อก', icon: AlertTriangle, adminOnly: true },
+const TABS: { key: TabKey; label: string; icon: typeof Settings; desc: string; adminOnly?: boolean }[] = [
+  { key: 'platforms', label: 'แพลตฟอร์ม', icon: SlidersHorizontal, desc: 'เปิด-ปิดโมดูลและช่องทางขายของร้าน' },
+  { key: 'export', label: 'ส่งออก', icon: Download, desc: 'ดาวน์โหลดข้อมูลเป็นไฟล์ Excel' },
+  { key: 'import', label: 'นำเข้า', icon: Upload, desc: 'เพิ่มข้อมูลจำนวนมากจากไฟล์' },
+  { key: 'backup', label: 'สำรองข้อมูล', icon: Archive, desc: 'เก็บสำเนาข้อมูลทั้งระบบ', adminOnly: true },
+  { key: 'clear_stock', label: 'ล้างสต๊อก', icon: AlertTriangle, desc: 'ลบข้อมูลสต๊อกทั้งหมด ใช้อย่างระวัง', adminOnly: true },
 ];
 
 interface Props {
@@ -45,39 +47,51 @@ export function SystemSettings({ onNavigate }: Props) {
 
   const visibleTabs = TABS.filter((t) => !t.adminOnly || isAdmin);
 
+  const current = visibleTabs.find((t) => t.key === activeTab) ?? visibleTabs[0];
+  const CurIcon = current.icon;
+
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="label-mono">ตั้งค่าระบบ</p>
-        <h2 className="section-heading">
-          <span className="font-display">ตั้งค่าระบบ</span>
-        </h2>
-      </div>
+    <div className="space-y-4 sm:space-y-5">
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="relative overflow-hidden rounded-[24px] p-5 text-white shadow-[0_12px_30px_rgba(242,78,10,.25)] sm:p-6"
+        style={{ background: 'var(--brand-grad)' }}
+      >
+        <span className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/10" />
+        <motion.span
+          aria-hidden
+          className="pointer-events-none absolute right-6 top-1/2 hidden -translate-y-1/2 text-white/15 sm:block"
+          animate={{ rotate: 360 }}
+          transition={{ duration: 40, repeat: Infinity, ease: 'linear' }}
+        >
+          <Settings className="h-28 w-28" />
+        </motion.span>
+        <div className="relative flex items-center gap-4">
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/20 backdrop-blur"><CurIcon className="h-7 w-7" /></span>
+          <div className="min-w-0">
+            <p className="text-sm text-white/80">ตั้งค่าระบบ</p>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div key={current.key} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
+                <h2 className="truncate text-2xl font-bold">{current.label}</h2>
+                <p className="truncate text-sm text-white/85">{current.desc}</p>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </div>
+      </motion.section>
 
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-surface-100 pb-px">
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => handleTabChange(tab.key)}
-              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition ${
-                isActive ? 'border-primary-900 text-primary-900' : 'border-transparent text-surface-500 hover:text-primary-700'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <TabRail id="ss" label="เมนูตั้งค่าระบบ" tabs={visibleTabs} active={activeTab} onChange={handleTabChange} />
 
-      {activeTab === 'platforms' && <PlatformsTab canEdit={canEdit} onNavigate={onNavigate} />}
-      {activeTab === 'export' && <ExportTab />}
-      {activeTab === 'import' && <ImportTab canEdit={canEdit} />}
-      {activeTab === 'backup' && isAdmin && <BackupTab canEdit={canEdit} />}
-      {activeTab === 'clear_stock' && isAdmin && <ClearStockTab canEdit={canEdit} />}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={activeTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
+          {activeTab === 'platforms' && <PlatformsTab canEdit={canEdit} onNavigate={onNavigate} />}
+          {activeTab === 'export' && <ExportTab />}
+          {activeTab === 'import' && <ImportTab canEdit={canEdit} />}
+          {activeTab === 'backup' && isAdmin && <BackupTab canEdit={canEdit} />}
+          {activeTab === 'clear_stock' && isAdmin && <ClearStockTab canEdit={canEdit} />}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
