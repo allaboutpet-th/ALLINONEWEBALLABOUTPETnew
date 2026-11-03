@@ -10,8 +10,11 @@ import { saveSalesRecord } from '@/modules/sales/saveSalesRecord';
 import type { SalesRecord } from '@/lib/types';
 import { baht, isoDate, useSalesBranch, weekDays } from './lib';
 
-type DailySale = SalesRecord & { branches?: { name: string } | null };
-const SELECT = '*, branches(name)';
+type Who = { full_name: string | null } | null;
+type DailySale = SalesRecord & { branches?: { name: string } | null; creator?: Who; updater?: Who };
+// Every record the account may see (RLS limits it by sales access), not only its own:
+// imported and older rows have no created_by / updated_by, so an own-only filter hid them.
+const SELECT = '*, branches(name), creator:profiles!created_by(full_name), updater:profiles!updated_by(full_name)';
 
 const DAY = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
 const dt = (s: DailySale) =>
@@ -22,7 +25,7 @@ const sum = (rows: DailySale[]) => rows.reduce((t, r) => t + Number(r.total_amou
 /* Tab: บันทึกยอดขาย                                                   */
 /* ------------------------------------------------------------------ */
 export function SalesRecordPage() {
-  const { user, branches, access } = useAuth();
+  const { branches, access } = useAuth();
   const { go } = useNav();
   const [branchId, setBranchId] = useSalesBranch();
   const [pickBranch, setPickBranch] = useState(false);
@@ -34,15 +37,15 @@ export function SalesRecordPage() {
   const branch = branches.find((b) => b.id === branchId);
 
   useEffect(() => {
-    if (!user) return;
+    if (!branchId) return;
     supabase
       .from('sales_records')
       .select(SELECT)
-      .or(`created_by.eq.${user.id},updated_by.eq.${user.id}`)
-      .order('updated_at', { ascending: false })
+      .eq('branch_id', branchId)
+      .order('date', { ascending: false })
       .limit(3)
       .then(({ data }) => setMine((data ?? []) as DailySale[]));
-  }, [user, reload]);
+  }, [branchId, reload]);
 
   useEffect(() => {
     if (!branchId) return;
@@ -310,28 +313,30 @@ function SaleRow({ s }: { s: DailySale }) {
         <p className="mt-1 flex items-center gap-1.5 text-sm text-[var(--ink-3)]">
           <Clock size={14} /> {dt(s)} · {s.bill_count || 0} บิล
         </p>
+        {(s.updater?.full_name || s.creator?.full_name) && (
+          <p className="mt-0.5 truncate text-sm text-[var(--ink-3)]">บันทึกโดย {s.updater?.full_name || s.creator?.full_name}</p>
+        )}
       </div>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* ประวัติการบันทึก (own records, filter by branch)                     */
+/* ประวัติการบันทึก (all visible records, filter by branch)             */
 /* ------------------------------------------------------------------ */
 export function SalesHistoryPage() {
-  const { user, branches } = useAuth();
+  const { branches } = useAuth();
   const [branchId] = useSalesBranch();
   const [filter, setFilter] = useState<string | null>(null);
   const [rows, setRows] = useState<DailySale[] | null>(null);
   const current = filter ?? (branchId || 'all');
 
   useEffect(() => {
-    if (!user) return;
     setRows(null);
-    let q = supabase.from('sales_records').select(SELECT).or(`created_by.eq.${user.id},updated_by.eq.${user.id}`).order('date', { ascending: false }).limit(200);
+    let q = supabase.from('sales_records').select(SELECT).order('date', { ascending: false }).limit(200);
     if (current !== 'all') q = q.eq('branch_id', current);
     q.then(({ data }) => setRows((data ?? []) as DailySale[]));
-  }, [user, current]);
+  }, [current]);
 
   return (
     <div className="mx-auto max-w-screen-sm">
@@ -354,10 +359,10 @@ export function SalesHistoryPage() {
 }
 
 /* ------------------------------------------------------------------ */
-/* ยอดขายทั้งหมด (own records, weekly / monthly, by branch)              */
+/* ยอดขายทั้งหมด (all visible records, weekly / monthly, by branch)      */
 /* ------------------------------------------------------------------ */
 export function SalesStatsPage() {
-  const { user, branches } = useAuth();
+  const { branches } = useAuth();
   const [mode, setMode] = useState<'week' | 'month'>('week');
   const [anchor, setAnchor] = useState(new Date());
   const [branch, setBranch] = useState('all');
@@ -372,12 +377,11 @@ export function SalesStatsPage() {
   const to = isoDate(days[days.length - 1]);
 
   useEffect(() => {
-    if (!user) return;
     setRows(null);
-    let q = supabase.from('sales_records').select(SELECT).or(`created_by.eq.${user.id},updated_by.eq.${user.id}`).gte('date', from).lte('date', to);
+    let q = supabase.from('sales_records').select(SELECT).gte('date', from).lte('date', to);
     if (branch !== 'all') q = q.eq('branch_id', branch);
     q.then(({ data }) => setRows((data ?? []) as DailySale[]));
-  }, [user, branch, from, to]);
+  }, [branch, from, to]);
 
   const shift = (dir: number) =>
     setAnchor((a) => (mode === 'week' ? new Date(a.getFullYear(), a.getMonth(), a.getDate() + dir * 7) : new Date(a.getFullYear(), a.getMonth() + dir, 1)));
