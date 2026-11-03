@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Plus, X, Save, History, ArrowLeft, Check, Sheet, RefreshCw, ExternalLink } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { motion } from 'framer-motion';
+import { CountUp } from '@/modules/dashboard/exec';
+import { bangkokToday } from '@/lib/timezone';
+import { Plus, X, Save, Check, Sheet, RefreshCw, ExternalLink, ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react';
 import { loadSheetMonth, monthTab, ORDER_SHEET_URL } from '../sheetImport';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import { EmptyState } from '@/components/ui';
 import type { DailyOrderLog, PlatformSection, CarrierEntry, PrintCheck } from '../types';
 
 const PLATFORM_BORDER_HEX: Record<string, string> = {
@@ -142,15 +144,23 @@ function computeTotal(sections: PlatformSection[]): number {
   return total;
 }
 
+const shiftDay = (ymd: string, n: number) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/** Monday-start week containing ymd. */
+const weekOf = (ymd: string) => { const dow0 = (new Date(`${ymd}T12:00:00Z`).getUTCDay() + 6) % 7; return Array.from({ length: 7 }, (_, i) => shiftDay(ymd, i - dow0)); };
+const fmt = (ymd: string, o: Intl.DateTimeFormatOptions) => new Date(`${ymd}T12:00:00+07:00`).toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', ...o });
+const thLong = (ymd: string) => fmt(ymd, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const thShort = (ymd: string) => fmt(ymd, { day: 'numeric', month: 'short' });
+const dow = (ymd: string) => fmt(ymd, { weekday: 'short' });
+
 export function DailyOrdersTab() {
+  const today = bangkokToday();
   const { activeBranch, user } = useAuth();
   const [title, setTitle] = useState('ศูนย์คัดแยกออเดอร์');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(bangkokToday());
   const [sections, setSections] = useState<PlatformSection[]>(deepClone(PLATFORM_SECTIONS));
   const [carriers, setCarriers] = useState<CarrierEntry[]>(deepClone(DEFAULT_CARRIERS));
   const [printChecks, setPrintChecks] = useState<PrintCheck[]>(deepClone(DEFAULT_PRINT_CHECKS));
   const [history, setHistory] = useState<DailyOrderLog[]>([]);
-  const [showHistory, setShowHistory] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadedLog, setLoadedLog] = useState<string | null>(null);
   const [sheetBusy, setSheetBusy] = useState<'' | 'day' | 'month'>('');
@@ -312,6 +322,24 @@ export function DailyOrdersTab() {
     } finally { setSheetBusy(''); }
   };
 
+  const pickDate = (d: string) => {
+    const log = history.find((h) => h.log_date === d);
+    setSheetMsg(null);
+    if (log) { loadLog(log); return; }
+    newLog();
+    setDate(d);
+  };
+
+  // Open today's saved log (if any) once history arrives.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !history.length) return;
+    opened.current = true;
+    const log = history.find((h) => h.log_date === date);
+    if (log) loadLog(log);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on first history load
+  }, [history]);
+
   const loadLog = (log: DailyOrderLog) => {
     setLoadedLog(log.id);
     setTitle(log.title);
@@ -320,7 +348,6 @@ export function DailyOrdersTab() {
     if (pd?.sections) setSections(pd.sections);
     setCarriers(log.carrier_list ?? deepClone(DEFAULT_CARRIERS));
     setPrintChecks(log.print_checks ?? deepClone(DEFAULT_PRINT_CHECKS));
-    setShowHistory(false);
   };
 
   const newLog = () => {
@@ -330,57 +357,65 @@ export function DailyOrdersTab() {
     setSections(deepClone(PLATFORM_SECTIONS));
     setCarriers(deepClone(DEFAULT_CARRIERS));
     setPrintChecks(deepClone(DEFAULT_PRINT_CHECKS));
-    setShowHistory(false);
   };
 
   return (
     <div className="space-y-4">
-      {/* Manifest bar */}
-      <div className="relative overflow-hidden rounded-xl bg-slate-800 px-4 py-3 text-white">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="bg-transparent text-lg font-bold text-white outline-none"
-            />
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="bg-transparent text-sm text-slate-300 outline-none"
-            />
+      {/* Manifest hero */}
+      <section className="relative overflow-hidden rounded-[28px] p-5 text-white shadow-[0_18px_44px_rgba(17,24,39,.22)] sm:p-6" style={{ background: 'radial-gradient(120% 140% at 100% 0%, var(--brand) 0%, transparent 55%), linear-gradient(160deg,#1A1F2B,#262C3A)' }}>
+        <div className="pointer-events-none absolute right-6 top-0 h-full w-24 opacity-[.12]" style={{ backgroundImage: 'repeating-linear-gradient(90deg, transparent 0 2px, #fff 2px 3px, transparent 3px 5px, #fff 5px 7px)' }} />
+        <div className="relative flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="ชื่อบันทึก" className="w-full bg-transparent text-sm text-white/70 outline-none" />
+            <p className="mt-1 text-[26px] font-extrabold leading-tight sm:text-[34px]">{thLong(date)}</p>
+            <p className="mt-1 text-sm text-white/70">{loadedLog ? 'บันทึกไว้แล้ว · แก้ไขแล้วกดบันทึกได้' : 'ยังไม่ได้บันทึกวันนี้'}</p>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-2xl font-bold">{totalOrders}</span>
-            <span className="text-xs text-slate-400">ออเดอร์ทั้งหมด</span>
+          <div className="text-right">
+            <p className="num text-[44px] font-extrabold leading-none sm:text-[56px]"><CountUp value={totalOrders} format={(n) => Math.round(n).toLocaleString('th-TH')} /></p>
+            <p className="text-sm text-white/70">ออเดอร์ทั้งหมด</p>
           </div>
         </div>
-        {/* Barcode pattern */}
-        <div className="pointer-events-none absolute right-0 top-0 h-full w-16 opacity-20"
-          style={{ backgroundImage: 'repeating-linear-gradient(90deg, transparent, transparent 2px, white 2px, white 3px, transparent 3px, transparent 5px, white 5px, white 6px)' }}
-        />
-      </div>
+      </section>
 
-      <div className="flex gap-2">
-        <button onClick={saveLog} disabled={saving}
-          className="flex items-center gap-2 rounded-lg bg-primary-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-800 disabled:opacity-50"
-        >
-          <Save className="h-4 w-4" /> {saving ? 'กำลังบันทึก...' : 'บันทึกวันนี้เข้าประวัติ'}
-        </button>
-        <button onClick={() => { void loadHistory(); setShowHistory(true); }}
-          className="flex items-center gap-2 rounded-lg border border-surface-200 px-4 py-2 text-sm text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-400"
-        >
-          <History className="h-4 w-4" /> ประวัติ
-        </button>
+      {/* Day picker: week strip + any date */}
+      <div className="m-card p-3 sm:p-4">
+        <div className="flex items-center gap-2">
+          <button onClick={() => pickDate(shiftDay(date, -7))} aria-label="สัปดาห์ก่อน" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-[var(--bg)]"><ChevronLeft size={20} /></button>
+          <div className="no-scrollbar grid flex-1 grid-cols-7 gap-1 overflow-x-auto">
+            {weekOf(date).map((d) => {
+              const log = history.find((h) => h.log_date === d);
+              const on = d === date;
+              return (
+                <button key={d} onClick={() => pickDate(d)} aria-pressed={on}
+                  className={`relative flex min-h-[64px] min-w-[44px] flex-col items-center justify-center rounded-2xl transition ${on ? 'text-white' : 'hover:bg-[var(--bg)]'}`}>
+                  {on && <motion.span layoutId="oc-day" className="absolute inset-0 rounded-2xl shadow-[0_8px_18px_rgb(var(--brand-rgb)/.3)]" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
+                  <span className={`relative text-[11px] ${on ? 'text-white/80' : 'text-[var(--ink-3)]'}`}>{dow(d)}</span>
+                  <span className={`num relative text-lg font-bold ${on ? '' : d === today ? 'text-[var(--brand)]' : 'text-[var(--ink)]'}`}>{Number(d.slice(8))}</span>
+                  <span className={`num relative text-[11px] font-semibold ${on ? 'text-white' : log ? 'text-[var(--success)]' : 'text-[var(--ink-3)]'}`}>{log ? log.total_orders : '–'}</span>
+                </button>
+              );
+            })}
+          </div>
+          <button onClick={() => pickDate(shiftDay(date, 7))} aria-label="สัปดาห์ถัดไป" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-[var(--bg)]"><ChevronRight size={20} /></button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--line)] pt-3">
+          <label className="flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--bg)] px-3 text-sm text-[var(--ink-2)]">
+            <CalendarDays size={16} />
+            <input type="date" value={date} onChange={(e) => e.target.value && pickDate(e.target.value)} aria-label="เลือกวันที่" className="num bg-transparent outline-none" />
+          </label>
+          {date !== today && <button onClick={() => pickDate(today)} className="min-h-[40px] rounded-full px-3 text-sm font-semibold text-[var(--link)]">กลับไปวันนี้</button>}
+          <button onClick={saveLog} disabled={saving} className="m-btn ml-auto min-h-[40px] px-4 text-sm disabled:opacity-50">
+            <Save className="h-4 w-4" /> {saving ? 'กำลังบันทึก…' : loadedLog ? 'บันทึกการแก้ไข' : 'บันทึกวันนี้'}
+          </button>
+        </div>
       </div>
 
       {/* Google Sheet link: fill the form from the sheet instead of typing */}
       <div className="m-card flex flex-wrap items-center gap-2 p-3">
         <span className="grid h-10 w-10 place-items-center rounded-xl bg-green-500/10 text-[var(--success)]"><Sheet className="h-5 w-5" /></span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[12rem] flex-1">
           <p className="text-sm font-bold text-[var(--ink)]">ดึงจาก Google Sheet</p>
-          <p className="truncate text-xs text-[var(--ink-3)]">แท็บ "{monthTab(date)}" · ไม่ต้องกรอกซ้ำ</p>
+          <p className="text-xs text-[var(--ink-3)]">แท็บ "{monthTab(date)}" · ไม่ต้องกรอกซ้ำ</p>
         </div>
         <button onClick={importDay} disabled={!!sheetBusy} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--success)] px-4 text-sm font-semibold text-white disabled:opacity-50">
           <RefreshCw className={`h-4 w-4 ${sheetBusy === 'day' ? 'animate-spin' : ''}`} /> ดึงวันที่เลือก
@@ -390,43 +425,40 @@ export function DailyOrdersTab() {
         </button>
         <a href={ORDER_SHEET_URL} target="_blank" rel="noopener noreferrer" aria-label="เปิดไฟล์ Google Sheet" className="grid h-10 w-10 place-items-center rounded-full text-[var(--ink-3)] hover:bg-[var(--bg)]"><ExternalLink className="h-4 w-4" /></a>
         {sheetMsg && <p role="status" className={`w-full text-sm ${sheetMsg.ok ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>{sheetMsg.text}</p>}
-        {loadedLog && (
-          <button onClick={newLog}
-            className="flex items-center gap-2 rounded-lg border border-surface-200 px-4 py-2 text-sm text-surface-600 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-400"
-          >
-            <Plus className="h-4 w-4" /> วันใหม่
-          </button>
-        )}
       </div>
 
-      {/* History view */}
-      {showHistory && (
-        <div className="rounded-xl border border-surface-100 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-surface-700 dark:text-surface-300">ประวัติการบันทึก</h3>
-            <button onClick={() => setShowHistory(false)} className="text-surface-400 hover:text-surface-600">
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-          </div>
-          {history.length === 0 ? (
-            <EmptyState icon={<History className="h-8 w-8 text-surface-300" />} title="ยังไม่มีประวัติที่บันทึกไว้" />
-          ) : (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {history.map((log) => (
-                <button key={log.id} onClick={() => loadLog(log)}
-                  className="flex items-center justify-between rounded-lg border border-surface-100 px-4 py-3 text-left transition hover:border-primary-300 hover:bg-surface-50 dark:border-surface-800 dark:hover:bg-surface-800"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-surface-700 dark:text-surface-300">{log.log_date}</p>
-                    <p className="text-xs text-surface-400">{log.title}</p>
-                  </div>
-                  <span className="font-mono text-lg font-bold text-primary-700">{log.total_orders}</span>
-                </button>
-              ))}
+      {/* Last 30 saved days: tap a bar to open that day */}
+      {history.length > 0 && (() => {
+        const days = Array.from({ length: 30 }, (_, i) => shiftDay(today, i - 29));
+        const byDay = new Map(history.map((h) => [h.log_date, h.total_orders]));
+        const max = Math.max(1, ...days.map((d) => byDay.get(d) ?? 0));
+        const vals = days.map((d) => byDay.get(d) ?? 0).filter(Boolean);
+        const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+        return (
+          <div className="m-card p-4">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-[15px] font-bold text-[var(--ink)]">ย้อนหลัง 30 วัน</p>
+              <p className="text-xs text-[var(--ink-3)]">เฉลี่ย <span className="num font-bold text-[var(--ink)]">{Math.round(avg)}</span> ออเดอร์/วัน · แตะแท่งเพื่อเปิดวันนั้น</p>
             </div>
-          )}
-        </div>
-      )}
+            <div className="relative flex h-32 items-end gap-[3px]">
+              {avg > 0 && <span className="pointer-events-none absolute inset-x-0 border-t border-dashed border-[var(--ink-3)]/40" style={{ bottom: `${(avg / max) * 100}%` }} />}
+              {days.map((d, i) => {
+                const v = byDay.get(d) ?? 0;
+                const on = d === date;
+                return (
+                  <button key={d} onClick={() => pickDate(d)} title={`${thLong(d)}: ${v} ออเดอร์`} aria-label={`${thLong(d)} ${v} ออเดอร์`}
+                    className="group relative flex h-full flex-1 items-end">
+                    <motion.span initial={{ height: 0 }} animate={{ height: v ? `${Math.max(4, (v / max) * 100)}%` : '3px' }} transition={{ delay: i * 0.012, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                      className={`w-full rounded-t-md transition ${on ? '' : v ? 'opacity-60 group-hover:opacity-100' : 'bg-[var(--line)]'}`}
+                      style={v ? { background: on ? 'var(--brand)' : 'var(--brand-grad)' } : undefined} />
+                  </button>
+                );
+              })}
+            </div>
+            <div className="num mt-1 flex justify-between text-[11px] text-[var(--ink-3)]"><span>{thShort(days[0])}</span><span>{thShort(days[29])}</span></div>
+          </div>
+        );
+      })()}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
         {/* Main content: platform cards */}
@@ -448,13 +480,15 @@ export function DailyOrdersTab() {
                           <thead>
                             <tr className="border-b border-surface-100 bg-surface-50 dark:border-surface-800 dark:bg-surface-900/50">
                               <th className="w-8 px-2 py-1.5"></th>
-                              <th className="px-2 py-1.5 text-left font-medium text-surface-400">ร้านค้า</th>
+                              <th className="sticky left-0 z-[1] min-w-[9.5rem] bg-[var(--bg)] px-2 py-1.5 text-left font-medium text-[var(--ink-3)]">ร้านค้า</th>
                               {table.data.carriers.map((carrier, ci) => (
-                                <th key={ci} className="px-1 py-1.5 text-center font-medium text-surface-400 min-w-[80px]">
-                                  <input
+                                <th key={ci} className="min-w-[112px] px-1 py-1.5 text-center align-top font-medium text-surface-400">
+                                  <textarea
+                                    rows={2}
                                     value={carrier}
                                     onChange={(e) => updateCarrierName(secIdx, tblIdx, ci, e.target.value)}
-                                    className="w-full bg-transparent text-center text-xs font-medium text-surface-500 outline-none focus:bg-surface-100 dark:focus:bg-surface-800 rounded"
+                                    aria-label="ชื่อขนส่ง"
+                                    className="w-full resize-none bg-transparent text-center text-xs font-medium leading-tight text-[var(--ink-2)] outline-none focus:bg-[var(--bg)] rounded"
                                   />
                                 </th>
                               ))}
@@ -471,7 +505,7 @@ export function DailyOrdersTab() {
                                       <X className="h-3.5 w-3.5" />
                                     </button>
                                   </td>
-                                  <td className="px-2 py-1">
+                                  <td className="sticky left-0 z-[1] min-w-[9.5rem] bg-[var(--surface)] px-2 py-1">
                                     <input
                                       value={store.name}
                                       onChange={(e) => updateStoreName(secIdx, tblIdx, store.id, e.target.value)}

@@ -1,285 +1,198 @@
-import { useState, useEffect, useCallback } from 'react';
-import { AlertTriangle, Clock, Wallet, CheckCircle, PackageCheck, ArrowRight } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import { Package, AlertTriangle, Wallet, PackageCheck, CalendarCheck, ArrowRight } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { StatCard, BarChart, EmptyState } from '@/components/ui';
-import type { ProblemCase, WarehouseDamage, PackingResult } from '../types';
-import { LEGEND_COLORS } from '../types';
+import { JaggedLineChart, DonutChart, BarChart } from '@/components/ui';
+import { bangkokToday } from '@/lib/timezone';
+import { TiltCard, CountUp, Sparkline, Delta, Panel } from '@/modules/dashboard/exec';
+import type { ProblemCase, WarehouseDamage, PackingResult, DailyOrderLog, PlatformSection } from '../types';
 
-const CHART_COLOR_HEX: Record<string, string> = {
-  แดง: '#EF4444',
-  ชมพู: '#EC4899',
-  ม่วง: '#8B5CF6',
-  ส้ม: '#F97316',
-  เหลือง: '#F59E0B',
-  เทา: '#94A3B8',
-  ฟ้า: '#0EA5E9',
-};
+type Tab = 'dashboard' | 'daily_orders' | 'problem_cases' | 'warehouse_damage' | 'packing_results';
+type Range = '7' | '30' | '90';
 
-interface DashboardTabProps {
-  onNavigate: (tab: 'dashboard' | 'daily_orders' | 'problem_cases' | 'warehouse_damage' | 'packing_results') => void;
-}
+const COLOR_HEX: Record<string, string> = { แดง: '#EF4444', ชมพู: '#EC4899', ม่วง: '#8B5CF6', ส้ม: '#F97316', เหลือง: '#F59E0B', เทา: '#94A3B8', ฟ้า: '#0EA5E9' };
+const PLATFORM_HEX: Record<string, string> = { shopee: 'var(--brand)', lazada: 'var(--c-blue)', tiktok: 'var(--c-violet)', 'line oa': 'var(--c-green)' };
 
-type DateRange = '7d' | '30d' | 'month' | 'all';
+const shift = (ymd: string, n: number) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const thShort = (ymd: string) => new Date(`${ymd}T12:00:00+07:00`).toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short' });
+const baht = (n: number) => `฿${Math.round(n).toLocaleString('th-TH')}`;
+const int = (n: number) => Math.round(n).toLocaleString('th-TH');
+export const isClosed = (s: string) => /ปิดเคส|เคลมสำเร็จ/.test(s);
 
-const RANGE_LABELS: Record<DateRange, string> = {
-  '7d': '7 วัน',
-  '30d': '30 วัน',
-  month: 'เดือนนี้',
-  all: 'ทั้งหมด',
-};
-
-function getStartDate(range: DateRange): string | null {
-  if (range === 'all') return null;
-  const now = new Date();
-  if (range === '7d') now.setDate(now.getDate() - 7);
-  else if (range === '30d') now.setDate(now.getDate() - 30);
-  else if (range === 'month') { now.setDate(1); now.setHours(0, 0, 0, 0); }
-  return now.toISOString().split('T')[0];
-}
-
-export function DashboardTab({ onNavigate }: DashboardTabProps) {
-  const [range, setRange] = useState<DateRange>('30d');
-  const [problemCases, setProblemCases] = useState<ProblemCase[]>([]);
-  const [warehouseDamages, setWarehouseDamages] = useState<WarehouseDamage[]>([]);
-  const [packingResults, setPackingResults] = useState<PackingResult[]>([]);
+export function DashboardTab({ onNavigate }: { onNavigate: (tab: Tab) => void }) {
+  const today = bangkokToday();
+  const [range, setRange] = useState<Range>('30');
+  const [logs, setLogs] = useState<DailyOrderLog[]>([]);
+  const [cases, setCases] = useState<ProblemCase[]>([]);
+  const [damages, setDamages] = useState<WarehouseDamage[]>([]);
+  const [packs, setPacks] = useState<PackingResult[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    const startDate = getStartDate(range);
-    const filters = startDate ? `?start=${startDate}` : '';
+  useEffect(() => {
+    (async () => {
+      const [l, c, d, p] = await Promise.all([
+        supabase.from('oc_daily_order_logs').select('*').order('log_date'),
+        supabase.from('oc_problem_cases').select('*').order('case_date', { ascending: false }),
+        supabase.from('oc_warehouse_damages').select('*'),
+        supabase.from('oc_packing_results').select('*'),
+      ]);
+      setLogs((l.data ?? []) as DailyOrderLog[]);
+      setCases((c.data ?? []) as ProblemCase[]);
+      setDamages((d.data ?? []) as WarehouseDamage[]);
+      setPacks((p.data ?? []) as PackingResult[]);
+      setLoading(false);
+    })();
+  }, []);
 
-    const [pcRes, wdRes, prRes] = await Promise.all([
-      supabase.from('oc_problem_cases').select('*').order('case_date', { ascending: false }),
-      supabase.from('oc_warehouse_damages').select('*').order('damage_date', { ascending: false }),
-      supabase.from('oc_packing_results').select('*').order('order_date', { ascending: false }),
-    ]);
+  const n = Number(range);
+  const from = shift(today, -(n - 1));
+  const prevFrom = shift(from, -n);
+  // One total per day (several logs for one day are summed, e.g. per branch).
+  const perDay = new Map<string, number>();
+  for (const l of logs) perDay.set(l.log_date, (perDay.get(l.log_date) ?? 0) + Number(l.total_orders || 0));
+  const days = Array.from({ length: n }, (_, i) => shift(from, i));
+  const series = days.map((d) => perDay.get(d) ?? 0);
+  const rangeTotal = series.reduce((a, b) => a + b, 0);
+  const prevTotal = Array.from({ length: n }, (_, i) => perDay.get(shift(prevFrom, i)) ?? 0).reduce((a, b) => a + b, 0);
+  const todayOrders = perDay.get(today) ?? 0;
 
-    let pc = (pcRes.data as ProblemCase[]) ?? [];
-    let wd = (wdRes.data as WarehouseDamage[]) ?? [];
-    let pr = (prRes.data as PackingResult[]) ?? [];
-
-    if (startDate) {
-      pc = pc.filter((r) => r.case_date >= startDate);
-      wd = wd.filter((r) => r.damage_date >= startDate);
-      pr = pr.filter((r) => r.order_date >= startDate);
+  const platform = new Map<string, number>();
+  for (const l of logs) {
+    if (l.log_date < from || l.log_date > today) continue;
+    for (const s of ((l.platform_data as { sections?: PlatformSection[] })?.sections ?? [])) {
+      const v = s.tables.reduce((t, tb) => t + tb.data.stores.reduce((u, st) => u + st.counts.reduce((w, x) => w + (x || 0), 0), 0), 0);
+      platform.set(s.name, (platform.get(s.name) ?? 0) + v);
     }
-
-    setProblemCases(pc);
-    setWarehouseDamages(wd);
-    setPackingResults(pr);
-    setLoading(false);
-  }, [range]);
-
-  useEffect(() => { void loadData(); }, [loadData]);
-
-  const closedStatuses = ['ปิดเคสแล้ว', 'เคลมสำเร็จ'];
-  const openCases = problemCases.filter((c) => !closedStatuses.includes(c.claim_status));
-  const unpaidDamages = warehouseDamages.filter((d) => d.payment_status === 'ยังไม่ได้จ่าย');
-  const now = new Date();
-  const paidThisMonth = warehouseDamages.filter((d) => {
-    if (d.payment_status !== 'จ่ายแล้ว') return false;
-    const dt = new Date(d.damage_date);
-    return dt.getMonth() === now.getMonth() && dt.getFullYear() === now.getFullYear();
-  });
-  const packingWaiting = packingResults.filter((p) => p.status === 'รอคำตอบ');
-
-  const unpaidTotal = unpaidDamages.reduce((s, d) => s + Number(d.damage_amount), 0);
-  const paidTotal = paidThisMonth.reduce((s, d) => s + Number(d.damage_amount), 0);
-
-  // Chart: cases by color category
-  const colorCounts: Record<string, number> = {};
-  for (const c of problemCases) {
-    const color = c.request_type_color || 'เทา';
-    colorCounts[color] = (colorCounts[color] || 0) + 1;
   }
-  const colorChartData = Object.keys(LEGEND_COLORS).map((key) => ({
-    label: key,
-    values: [{ value: colorCounts[key] || 0, color: CHART_COLOR_HEX[key] ?? '#94A3B8', name: key }],
-  })).filter((d) => d.values[0].value > 0);
 
-  // Chart: cases by store
-  const storeCounts: Record<string, number> = {};
-  for (const c of problemCases) {
-    if (c.store_name) storeCounts[c.store_name] = (storeCounts[c.store_name] || 0) + 1;
-  }
-  const storeChartData = Object.entries(storeCounts)
-    .map(([name, count]) => ({ label: name, values: [{ value: count, color: '#6B7280', name }] }))
-    .sort((a, b) => b.values[0].value - a.values[0].value)
-    .slice(0, 10);
+  const inRange = cases.filter((c) => c.case_date >= from);
+  const open = cases.filter((c) => !isClosed(c.claim_status));
+  const byType = new Map<string, number>();
+  for (const c of inRange) { const k = c.request_type || 'ไม่ระบุ'; byType.set(k, (byType.get(k) ?? 0) + 1); }
+  const types = [...byType.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const typeMax = Math.max(1, ...types.map((t) => t[1]));
 
-  // Chart: warehouse damage by month (stacked: paid vs unpaid)
-  const monthMap: Record<string, { paid: number; unpaid: number }> = {};
-  for (const d of warehouseDamages) {
+  const unpaid = damages.filter((d) => /ยังไม่/.test(d.payment_status));
+  const unpaidSum = unpaid.reduce((t, d) => t + Number(d.damage_amount || 0), 0);
+  const waiting = packs.filter((p) => /รอ/.test(p.status));
+
+  const months = new Map<string, { paid: number; unpaid: number }>();
+  for (const d of damages) {
     const m = d.damage_date.slice(0, 7);
-    if (!monthMap[m]) monthMap[m] = { paid: 0, unpaid: 0 };
-    if (d.payment_status === 'จ่ายแล้ว') monthMap[m].paid += Number(d.damage_amount);
-    else monthMap[m].unpaid += Number(d.damage_amount);
+    const e = months.get(m) ?? { paid: 0, unpaid: 0 };
+    if (/ยังไม่/.test(d.payment_status)) e.unpaid += Number(d.damage_amount || 0); else e.paid += Number(d.damage_amount || 0);
+    months.set(m, e);
   }
-  const monthKeys = Object.keys(monthMap).sort();
-  const monthChartData = monthKeys.map((m) => ({
-    label: m.slice(5),
-    values: [
-      { value: monthMap[m].paid, color: '#10B981', name: 'จ่ายแล้ว' },
-      { value: monthMap[m].unpaid, color: '#EF4444', name: 'ค้างจ่าย' },
-    ],
-  }));
+  const monthRows = [...months.entries()].sort().slice(-6);
 
-  // Latest 5 open cases
-  const latestOpen = [...openCases].sort((a, b) => b.case_date.localeCompare(a.case_date)).slice(0, 5);
-
-  // Top 5 unpaid damages
-  const topUnpaid = [...unpaidDamages].sort((a, b) => Number(b.damage_amount) - Number(a.damage_amount)).slice(0, 5);
-
-  if (loading) {
-    return (
-      <div className="flex h-64 items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary-900 border-t-transparent" />
-      </div>
-    );
-  }
+  const kpis = [
+    { label: `ออเดอร์ ${n} วัน`, value: rangeTotal, fmt: int, delta: prevTotal ? ((rangeTotal - prevTotal) / prevTotal) * 100 : null, icon: Package, go: 'daily_orders' as Tab, head: true },
+    { label: 'ออเดอร์วันนี้', value: todayOrders, fmt: int, sub: todayOrders ? undefined : 'ยังไม่ได้บันทึก', icon: CalendarCheck, go: 'daily_orders' as Tab },
+    { label: 'เคสที่ยังไม่ปิด', value: open.length, fmt: int, sub: `ทั้งหมด ${int(cases.length)} เคส`, icon: AlertTriangle, go: 'problem_cases' as Tab },
+    { label: 'ค่าเสียหายค้างจ่าย', value: unpaidSum, fmt: baht, sub: `${unpaid.length} รายการ`, icon: Wallet, go: 'warehouse_damage' as Tab },
+    { label: 'แพ็คกระป๋องรอคำตอบ', value: waiting.length, fmt: int, sub: `จาก ${packs.length} ออเดอร์`, icon: PackageCheck, go: 'packing_results' as Tab },
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* Date range filter */}
-      <div className="flex items-center gap-2">
-        {(Object.keys(RANGE_LABELS) as DateRange[]).map((r) => (
-          <button
-            key={r}
-            onClick={() => setRange(r)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-              range === r
-                ? 'bg-primary-900 text-white'
-                : 'bg-surface-100 text-surface-600 hover:bg-surface-200 dark:bg-surface-800 dark:text-surface-400'
-            }`}
-          >
-            {RANGE_LABELS[r]}
-          </button>
+    <div className="space-y-4 sm:space-y-5">
+      <div className="flex justify-end">
+        <div className="flex gap-1 rounded-full bg-[var(--surface)] p-1 shadow-[inset_0_0_0_1px_var(--line)]">
+          {(['7', '30', '90'] as Range[]).map((r) => (
+            <button key={r} onClick={() => setRange(r)} aria-pressed={range === r} className={`relative min-h-[38px] rounded-full px-4 text-sm font-semibold ${range === r ? 'text-white' : 'text-[var(--ink-2)]'}`}>
+              {range === r && <motion.span layoutId="oc-range" className="absolute inset-0 rounded-full" style={{ background: 'var(--brand-grad)' }} />}
+              <span className="relative">{r} วัน</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+        {kpis.map((k, i) => (
+          <TiltCard key={k.label} delay={i * 0.05} onClick={() => onNavigate(k.go)}
+            className={`rounded-[24px] p-4 ${k.head ? 'col-span-2 text-white shadow-[0_18px_40px_rgb(var(--brand-rgb)/.3)] lg:col-span-1' : 'm-card'} ${i === 4 ? 'col-span-2 lg:col-span-1' : ''}`}>
+            {k.head && <span aria-hidden className="absolute inset-0" style={{ background: 'linear-gradient(150deg,#1F2430,#2B3142 55%,var(--brand-600))' }} />}
+            <div className="relative">
+              <div className="flex items-start justify-between gap-2">
+                <p className={`text-sm font-medium ${k.head ? 'text-white/75' : 'text-[var(--ink-2)]'}`}>{k.label}</p>
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${k.head ? 'bg-white/15' : 'bg-[var(--brand-50)] text-[var(--brand)]'}`}><k.icon size={18} /></span>
+              </div>
+              <p className={`num mt-2 whitespace-nowrap text-[clamp(22px,5vw,30px)] font-extrabold leading-none ${k.head ? '' : 'text-[var(--ink)]'}`}>
+                {loading ? '–' : <CountUp value={k.value} format={k.fmt} />}
+              </p>
+              <div className="mt-2 min-h-[22px] text-xs">
+                {k.head ? <Delta pct={k.delta ?? null} label="vs ช่วงก่อน" onDark /> : <span className="text-[var(--ink-3)]">{k.sub}</span>}
+              </div>
+              {k.head && !loading && <div className="mt-2"><Sparkline values={series} color="#fff" height={40} /></div>}
+            </div>
+          </TiltCard>
         ))}
       </div>
 
-      {/* Metric cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <StatCard
-          label="เคสปัญหาทั้งหมด"
-          value={problemCases.length}
-          icon={<AlertTriangle className="h-5 w-5" />}
-        />
-        <StatCard
-          label="เคสที่ยังไม่ปิด"
-          value={openCases.length}
-          icon={<Clock className="h-5 w-5" />}
-          className={openCases.length > 0 ? 'ring-2 ring-amber-300' : ''}
-        />
-        <StatCard
-          label="ค่าเสียหายรอจ่าย"
-          value={`฿${unpaidTotal.toLocaleString('th-TH')}`}
-          icon={<Wallet className="h-5 w-5" />}
-          className={unpaidTotal > 0 ? 'ring-2 ring-red-300' : ''}
-        />
-        <StatCard
-          label="จ่ายแล้ว (เดือนนี้)"
-          value={`฿${paidTotal.toLocaleString('th-TH')}`}
-          icon={<CheckCircle className="h-5 w-5" />}
-        />
-        <StatCard
-          label="แพ็คกระป๋องรอคำตอบ"
-          value={packingWaiting.length}
-          icon={<PackageCheck className="h-5 w-5" />}
-        />
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
+        <Panel eyebrow="Orders" title="ออเดอร์รายวัน" className="lg:col-span-8"
+          action={<button onClick={() => onNavigate('daily_orders')} className="inline-flex min-h-[36px] items-center gap-1 text-sm font-semibold text-[var(--link)]">ดูรายวัน <ArrowRight size={15} /></button>}>
+          {loading ? <div className="h-[260px] animate-pulse rounded-2xl bg-[var(--bg)]" />
+            : rangeTotal === 0 ? <Empty text='ยังไม่มีบันทึกออเดอร์ในช่วงนี้ — ไปที่ "บันทึกออเดอร์รายวัน" แล้วกด "ซิงก์ทั้งเดือน"' />
+            : <JaggedLineChart data={days.map((d, i) => ({ label: thShort(d), value: series[i] }))} color="var(--brand)" height={260} valueFormatter={(v) => `${int(v)} ออเดอร์`} metricLabel="ออเดอร์" />}
+        </Panel>
+        <Panel eyebrow="Platforms" title="แยกตามแพลตฟอร์ม" className="lg:col-span-4" delay={0.05}>
+          {platform.size === 0 ? <Empty text="ยังไม่มีข้อมูลในช่วงนี้" />
+            : <DonutChart data={[...platform.entries()].filter(([, v]) => v > 0).map(([k, v]) => ({ label: k, value: v, color: PLATFORM_HEX[k.toLowerCase()] ?? 'var(--c-teal)' }))}
+                centerLabel="ออเดอร์" centerValue={int([...platform.values()].reduce((a, b) => a + b, 0))} valueFormatter={(v) => `${int(v)} ออเดอร์`} />}
+        </Panel>
       </div>
 
-      {/* Charts row */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {colorChartData.length > 0 && (
-          <div className="rounded-xl border border-surface-100 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-            <h3 className="mb-3 text-sm font-semibold text-surface-700 dark:text-surface-300">เคสปัญหาแยกตามสี/ประเภท</h3>
-            <BarChart data={colorChartData} height={200} valueFormatter={(v) => `${v}`} />
-          </div>
-        )}
-        {storeChartData.length > 0 && (
-          <div className="rounded-xl border border-surface-100 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-            <h3 className="mb-3 text-sm font-semibold text-surface-700 dark:text-surface-300">เคสปัญหาแยกตามร้านค้า</h3>
-            <BarChart data={storeChartData} height={200} valueFormatter={(v) => `${v}`} />
-          </div>
-        )}
-      </div>
-
-      {/* Monthly damage chart */}
-      {monthChartData.length > 0 && (
-        <div className="rounded-xl border border-surface-100 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-          <h3 className="mb-3 text-sm font-semibold text-surface-700 dark:text-surface-300">ค่าเสียหายคลังรายเดือน</h3>
-          <BarChart data={monthChartData} height={220} valueFormatter={(v) => `฿${v.toLocaleString('th-TH')}`} />
-        </div>
-      )}
-
-      {/* Tables row */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Latest open cases */}
-        <div className="rounded-xl border border-surface-100 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-surface-700 dark:text-surface-300">5 เคสล่าสุดที่ยังไม่ปิด</h3>
-            <button
-              onClick={() => onNavigate('problem_cases')}
-              className="flex items-center gap-1 text-xs text-primary-600 hover:text-primary-800"
-            >
-              ดูทั้งหมด <ArrowRight className="h-3 w-3" />
-            </button>
-          </div>
-          {latestOpen.length === 0 ? (
-            <EmptyState icon={<CheckCircle className="h-8 w-8 text-surface-300" />} title="ไม่มีเคสที่ยังไม่ปิด" />
-          ) : (
-            <div className="space-y-2">
-              {latestOpen.map((c) => (
-                <div key={c.id} className="flex items-center gap-3 rounded-lg border border-surface-100 px-3 py-2 dark:border-surface-800">
-                  <span className="font-mono text-xs text-surface-400">{c.case_date.slice(5)}</span>
-                  <span className="text-sm text-surface-600 dark:text-surface-400">{c.store_name}</span>
-                  <span className="ml-auto max-w-[180px] truncate text-xs text-surface-500">{c.case_detail}</span>
-                  <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                    {c.claim_status || 'รอดำเนินการ'}
-                  </span>
-                </div>
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
+        <Panel eyebrow="Cases" title={`ประเภทเคส ${n} วัน`} className="lg:col-span-5">
+          {types.length === 0 ? <Empty text="ไม่มีเคสในช่วงนี้" /> : (
+            <ol className="space-y-3">
+              {types.map(([t, v], i) => (
+                <li key={t}>
+                  <div className="flex items-start justify-between gap-3 text-sm">
+                    <span className="break-words font-medium text-[var(--ink)]">{t}</span>
+                    <span className="num shrink-0 font-bold text-[var(--ink)]">{v}</span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-[var(--bg)]">
+                    <motion.div className="h-full rounded-full" style={{ background: 'var(--brand-grad)' }} initial={{ width: 0 }} whileInView={{ width: `${(v / typeMax) * 100}%` }} viewport={{ once: true }} transition={{ delay: i * 0.06, duration: 0.7 }} />
+                  </div>
+                </li>
               ))}
-            </div>
+            </ol>
           )}
-        </div>
-
-        {/* Top unpaid damages */}
-        <div className="rounded-xl border border-surface-100 bg-white p-4 dark:border-surface-800 dark:bg-surface-900">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-surface-700 dark:text-surface-300">5 รายการค่าเสียหายที่ยังไม่จ่ายมากสุด</h3>
-            <button
-              onClick={() => onNavigate('warehouse_damage')}
-              className="flex items-center gap-1 text-xs text-primary-600 hover:text-primary-800"
-            >
-              ดูทั้งหมด <ArrowRight className="h-3 w-3" />
-            </button>
-          </div>
-          {topUnpaid.length === 0 ? (
-            <EmptyState icon={<CheckCircle className="h-8 w-8 text-surface-300" />} title="ไม่มีค่าเสียหายค้างจ่าย" />
-          ) : (
-            <div className="space-y-2">
-              {topUnpaid.map((d) => (
-                <div key={d.id} className="flex items-center gap-3 rounded-lg border border-surface-100 px-3 py-2 dark:border-surface-800">
-                  <span className="font-mono text-xs text-surface-400">{d.damage_date.slice(5)}</span>
-                  <span className="text-sm text-surface-600 dark:text-surface-400">{d.case_code}</span>
-                  <span className="ml-auto font-mono text-sm font-semibold text-red-600">
-                    ฿{Number(d.damage_amount).toLocaleString('th-TH')}
-                  </span>
-                </div>
+        </Panel>
+        <Panel eyebrow="Open cases" title="เคสที่ยังไม่ปิดล่าสุด" className="lg:col-span-7" delay={0.05}
+          action={<button onClick={() => onNavigate('problem_cases')} className="inline-flex min-h-[36px] items-center gap-1 text-sm font-semibold text-[var(--link)]">ดูทั้งหมด <ArrowRight size={15} /></button>}>
+          {open.length === 0 ? <Empty text="ไม่มีเคสค้าง เยี่ยมมาก" /> : (
+            <ul className="divide-y divide-[var(--line)]">
+              {open.slice(0, 6).map((c) => (
+                <li key={c.id}>
+                  <button onClick={() => onNavigate('problem_cases')} className="flex w-full items-start gap-3 py-3 text-left">
+                    <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: COLOR_HEX[c.request_type_color] ?? 'var(--brand)' }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-sm font-semibold text-[var(--ink)]">{c.product_name || c.order_number || '—'}</span>
+                      <span className="block break-words text-xs text-[var(--ink-3)]">{thShort(c.case_date)} · {c.platform} · {c.request_type}</span>
+                    </span>
+                    {c.claim_status && <span className="shrink-0 rounded-lg bg-amber-500/15 px-2 py-1 text-xs font-semibold text-amber-700 dark:text-amber-400">{c.claim_status.split(',')[0]}</span>}
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
+        </Panel>
       </div>
 
-      {problemCases.length === 0 && warehouseDamages.length === 0 && packingResults.length === 0 && (
-        <EmptyState
-          icon={<AlertTriangle className="h-10 w-10 text-surface-300" />}
-          title="ยังไม่มีข้อมูลในระบบ"
-          description="เริ่มบันทึกเคสปัญหา ค่าเสียหาย หรือผลแพ็คกระป๋องในแท็บย่อย"
-        />
-      )}
+      <Panel eyebrow="Warehouse damage" title="ค่าเสียหายคลังรายเดือน"
+        action={<button onClick={() => onNavigate('warehouse_damage')} className="inline-flex min-h-[36px] items-center gap-1 text-sm font-semibold text-[var(--link)]">ดูรายการ <ArrowRight size={15} /></button>}>
+        {monthRows.length === 0 ? <Empty text="ยังไม่มีค่าเสียหาย" />
+          : <BarChart height={220} valueFormatter={baht} data={monthRows.map(([m, v]) => ({
+              label: new Date(`${m}-15T12:00:00+07:00`).toLocaleDateString('th-TH', { month: 'short', year: '2-digit' }),
+              values: [{ name: 'จ่ายแล้ว', value: v.paid, color: 'var(--c-green)' }, { name: 'ยังไม่จ่าย', value: v.unpaid, color: '#E5383B' }],
+            }))} />}
+      </Panel>
     </div>
   );
+}
+
+function Empty({ text }: { text: string }) {
+  return <p className="rounded-2xl bg-[var(--bg)] px-4 py-10 text-center text-sm text-[var(--ink-3)]">{text}</p>;
 }
