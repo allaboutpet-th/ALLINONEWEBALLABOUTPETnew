@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { OnlineOrders } from './components/OnlineOrders';
 import { OnlineCustomers } from './components/OnlineCustomers';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'orders' | 'customers';
 
@@ -25,7 +26,7 @@ export function Online() {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `onl-${key}`;
+    setHash(`onl-${key}`);
   };
 
   return (

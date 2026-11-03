@@ -7,6 +7,7 @@ import { SalesRecords } from './components/SalesRecords';
 import { SalesTargets } from './components/SalesTargets';
 import { Returns } from './components/Returns';
 import { SalesIssues } from './components/SalesIssues';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'overview' | 'records' | 'targets' | 'returns' | 'issues';
 
@@ -31,7 +32,7 @@ export function Sales() {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `sal-${key}`;
+    setHash(`sal-${key}`);
   };
 
   return (

@@ -3,6 +3,7 @@ import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { useNav } from '@/components/mobile/Layout';
 import { CheckInOut } from '@/modules/attendance/components/CheckInOut';
+import { setHash } from '@/lib/hash';
 
 export function CheckInPage() {
   const { access } = useAuth();
@@ -10,7 +11,7 @@ export function CheckInPage() {
   if (access.attendance === 'none') return <NoAccess moduleName="เวลาทำงาน" />;
 
   const open = (tab: string) => {
-    window.location.hash = `att-${tab}`;
+    setHash(`att-${tab}`);
     go('attendance');
   };
 

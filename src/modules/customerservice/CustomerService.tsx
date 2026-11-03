@@ -12,6 +12,7 @@ import { Followups } from './components/Followups';
 import { Reviews } from './components/Reviews';
 import { PartnerBills } from './components/PartnerBills';
 import { StoreEvaluationTab } from './components/StoreEvaluationPlaceholder';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'returns' | 'claims' | 'complaints' | 'followups' | 'reviews' | 'bills' | 'evaluation';
 
@@ -38,7 +39,7 @@ export function CustomerService() {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `cs-${key}`;
+    setHash(`cs-${key}`);
   };
 
   return (

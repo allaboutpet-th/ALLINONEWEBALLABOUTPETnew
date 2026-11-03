@@ -9,6 +9,7 @@ import { ProductDetail } from './components/ProductDetail';
 import { StockMoveModal } from './components/StockMoveModal';
 import { BranchCompare } from './components/BranchCompare';
 import { StockOverview } from './components/StockOverview';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'overview' | 'products' | 'receive' | 'withdraw' | 'lots' | 'movements' | 'compare';
 type MoveMode = 'receive' | 'withdraw' | 'transfer';
@@ -45,7 +46,7 @@ export function Stock() {
     setActiveTab(key);
     setSelectedProductId(null);
     setSelectedVariantId(null);
-    window.location.hash = `stk-${key}`;
+    setHash(`stk-${key}`);
     if (key === 'receive' || key === 'withdraw') setMoveMode(key);
     else setMoveMode(null);
   };
@@ -53,7 +54,7 @@ export function Stock() {
   const closeMoveMode = () => {
     setMoveMode(null);
     setActiveTab('products');
-    window.location.hash = 'stk-products';
+    setHash('stk-products');
   };
 
   const closeDetail = () => {

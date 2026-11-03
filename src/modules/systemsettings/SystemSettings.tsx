@@ -8,6 +8,7 @@ import { ImportTab } from './components/ImportTab';
 import { BackupTab } from './components/BackupTab';
 import { ClearStockTab } from './components/ClearStockTab';
 import type { ModuleKey } from '@/lib/types';
+import { setHash } from '@/lib/hash';
 
 type TabKey = 'platforms' | 'export' | 'import' | 'backup' | 'clear_stock';
 
@@ -39,7 +40,7 @@ export function SystemSettings({ onNavigate }: Props) {
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = `ss-${key}`;
+    setHash(`ss-${key}`);
   };
 
   const visibleTabs = TABS.filter((t) => !t.adminOnly || isAdmin);

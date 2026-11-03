@@ -13,6 +13,7 @@ import { FinanceTab } from './tabs/FinanceTab';
 import { StoreEvalTab } from './tabs/StoreEvalTab';
 import { SettingsTab } from './tabs/SettingsTab';
 import { NoAccess } from '@/components/NoAccess';
+import { setHash } from '@/lib/hash';
 
 type DatePreset = 'today' | '7d' | '30d' | 'this_week' | 'last_week' | 'custom';
 
@@ -65,7 +66,7 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
       const firstTab = visibleTabs[0];
       if (firstTab) {
         setActiveTab(firstTab.key);
-        window.location.hash = firstTab.key;
+        setHash(firstTab.key);
       }
     }
   }, [visibleTabs, activeTab]);
@@ -74,7 +75,7 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
 
   const handleTabChange = (key: TabKey) => {
     setActiveTab(key);
-    window.location.hash = key;
+    setHash(key);
   };
 
   const dateRange = getDateRange(datePreset, customFrom, customTo);
