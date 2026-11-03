@@ -1,11 +1,13 @@
 import { useEffect, useState, useCallback } from 'react';
-import { TrendingUp, Package, Users, Wallet, ArrowRight, Trophy, BarChart3, UserMinus, MessageCircle } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { TrendingUp, Package, Users, Wallet, Trophy, BarChart3, UserMinus, MessageCircle, Store } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, StatCard, HelpIcon, LineChart, DonutChart, BarChart, MultiLineChart, JaggedLineChart } from '@/components/ui';
+import { HelpIcon, DonutChart, MultiLineChart, JaggedLineChart } from '@/components/ui';
 import { bangkokStartOfDay, bangkokEndOfDay, bangkokToday, toBangkokDate, enumerateDates } from '@/lib/timezone';
 import { PLATFORM_COLORS, PLATFORM_LABELS, BRANCH_CHART_COLORS, fmtBaht, pctChange } from '../dashboardTypes';
 import { CHART_PALETTE } from '@/components/ui/Charts';
-import { ChangeBadge, ChartEmptyState } from '../dashboardHelpers';
+import { ChartEmptyState } from '../dashboardHelpers';
+import { TiltCard, CountUp, Sparkline, Delta, Panel } from '../exec';
 import type { TabKey } from '../dashboardTypes';
 
 interface OverviewData {
@@ -16,6 +18,7 @@ interface OverviewData {
   staffOnLeave: number;
   lineOaOrderCount: number;
   lineOaSalesValue: number;
+  prevRangeSales: number;
   dailyTotals: { date: string; amount: number }[];
   topProducts: { name: string; quantity: number; amount: number }[];
   channelBreakdown: { label: string; value: number; color: string }[];
@@ -24,7 +27,7 @@ interface OverviewData {
 
 const EMPTY: OverviewData = {
   totalSales: 0, prevSales: 0, stockValue: 0, staffToday: 0, staffOnLeave: 0,
-  lineOaOrderCount: 0, lineOaSalesValue: 0, dailyTotals: [], topProducts: [],
+  lineOaOrderCount: 0, lineOaSalesValue: 0, prevRangeSales: 0, dailyTotals: [], topProducts: [],
   channelBreakdown: [], branchComparison: [],
 };
 
@@ -59,8 +62,9 @@ const WITHDRAW_COLORS: Record<string, string> = {
   express_food: 'var(--c-lime)',
 };
 
-export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: {
+export function OverviewTab({ dateRange, prevRange, branchId, userBranchIds, onNavigate }: {
   dateRange: { from: string; to: string };
+  prevRange: { from: string; to: string };
   branchId: string | null;
   userBranchIds: string[] | null;
   onNavigate: (tab: TabKey) => void;
@@ -141,6 +145,10 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
         .gte('date', dateRange.from).lte('date', dateRange.to);
       rangeQ = branchFilter(rangeQ);
       const { data: rangeData } = await rangeQ;
+      let prevQ = supabase.from('sales_records').select('total_amount').gte('date', prevRange.from).lte('date', prevRange.to);
+      prevQ = branchFilter(prevQ);
+      const { data: prevData } = await prevQ;
+      const prevRangeSales = (prevData ?? []).reduce((s, r) => s + Number(r.total_amount), 0);
       const allDates = enumerateDates(dateRange.from, dateRange.to);
       const dailyMap = new Map<string, number>();
       for (const r of (rangeData ?? []) as any[]) dailyMap.set(r.date, (dailyMap.get(r.date) ?? 0) + Number(r.total_amount));
@@ -257,243 +265,186 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
 
       setData({
         totalSales: todaySales, prevSales, stockValue, staffToday, staffOnLeave,
-        lineOaOrderCount, lineOaSalesValue, dailyTotals, topProducts,
+        lineOaOrderCount, lineOaSalesValue, prevRangeSales, dailyTotals, topProducts,
         channelBreakdown, branchComparison,
       });
       setLoading(false);
     })();
-  }, [branchId, userBranchIds, branchFilter, dateRange.from, dateRange.to, filterBrand, filterCategory]);
-
-  if (loading) return <div className="flex justify-center py-16"><div className="h-6 w-6 animate-spin rounded-full border-2 border-primary-600 border-t-transparent" /></div>;
+  }, [branchId, userBranchIds, branchFilter, dateRange.from, dateRange.to, prevRange.from, prevRange.to, filterBrand, filterCategory]);
 
   const salesChange = pctChange(data.totalSales, data.prevSales);
+  const rangeTotal = data.dailyTotals.reduce((s, d) => s + d.amount, 0);
+  const rangeChange = pctChange(rangeTotal, data.prevRangeSales);
+  const days = Math.max(1, data.dailyTotals.length);
+  const avgDay = rangeTotal / days;
+  const best = data.dailyTotals.reduce((b, d) => (d.amount > b.amount ? d : b), { date: '', amount: 0 });
+  const spark = data.dailyTotals.map((d) => d.amount);
+  const branchRank = data.branchComparison
+    .map((b) => ({ name: b.name, color: b.color, total: b.dailyData.reduce((s, d) => s + d.amount, 0) }))
+    .sort((a, b) => b.total - a.total);
+  const branchMax = Math.max(1, ...branchRank.map((b) => b.total));
+  const channelTotal = data.channelBreakdown.reduce((s, c) => s + c.value, 0);
+  const topTotal = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
+  const thDay = (d: string) => new Date(`${d}T12:00:00+07:00`).toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short' });
+  const skeleton = <span className="inline-block h-7 w-24 animate-pulse rounded-lg bg-[var(--bg)]" />;
+
+  const kpis = [
+    { label: 'ยอดขายช่วงที่เลือก', value: rangeTotal, fmt: fmtBaht, delta: rangeChange, deltaLabel: 'vs ช่วงก่อน', icon: TrendingUp, go: 'sales' as TabKey, spark: true },
+    { label: 'ยอดขายวันนี้', value: data.totalSales, fmt: fmtBaht, delta: salesChange, deltaLabel: 'vs เมื่อวาน', icon: BarChart3, go: 'sales' as TabKey },
+    { label: 'เฉลี่ยต่อวัน', value: avgDay, fmt: fmtBaht, sub: best.amount ? `สูงสุด ${thDay(best.date)} · ${fmtBaht(best.amount)}` : undefined, icon: Trophy, go: 'sales' as TabKey },
+    { label: 'มูลค่าสต็อก', value: data.stockValue, fmt: fmtBaht, sub: 'คงเหลือ × ต้นทุน', icon: Package, go: 'stock' as TabKey },
+  ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-end justify-between">
-        <div>
-          <p className="label-mono text-primary-600">Today at a glance</p>
-          <h3 className="mt-1 font-display text-lg font-semibold text-primary-900 dark:text-primary-50">ตัวเลขสำคัญของวันนี้</h3>
-        </div>
-        <p className="hidden text-xs text-surface-400 sm:block">กดดูรายละเอียดจากการ์ดทางลัดด้านล่าง</p>
+    <div className="space-y-4 sm:space-y-5">
+      {/* KPI band: the first card is the headline (dark, wide), the rest support it */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {kpis.map((k, i) => {
+          const head = i === 0;
+          return (
+            <TiltCard key={k.label} delay={i * 0.06} onClick={() => onNavigate(k.go)}
+              className={`rounded-[24px] p-4 sm:p-5 ${head ? 'col-span-2 text-white shadow-[0_18px_40px_rgb(var(--brand-rgb)/.3)] lg:col-span-1' : i === 3 ? 'm-card col-span-2 lg:col-span-1' : 'm-card'}`}>
+              {head && <span aria-hidden className="absolute inset-0 -z-0" style={{ background: 'linear-gradient(150deg, #1F2430, #2B3142 55%, var(--brand-600))' }} />}
+              <div className="relative">
+                <div className="flex items-center justify-between gap-2">
+                  <p className={`text-sm font-medium ${head ? 'text-white/75' : 'text-[var(--ink-2)]'}`}>{k.label}</p>
+                  <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${head ? 'bg-white/15' : 'bg-[var(--brand-50)] text-[var(--brand)]'}`}><k.icon size={18} /></span>
+                </div>
+                <p className={`num mt-2 whitespace-nowrap text-[clamp(20px,5.4vw,30px)] font-extrabold leading-none tracking-tight ${head ? '' : 'text-[var(--ink)]'}`}>
+                  {loading ? skeleton : <CountUp value={k.value} format={k.fmt} />}
+                </p>
+                <div className="mt-2 flex min-h-[22px] flex-wrap items-center gap-2 text-xs">
+                  {!loading && k.delta !== undefined && <Delta pct={k.delta} label={k.deltaLabel} onDark={head} />}
+                  {!loading && k.sub && <span className={head ? 'text-white/70' : 'text-[var(--ink-3)]'}>{k.sub}</span>}
+                </div>
+                {k.spark && !loading && <div className="mt-3 text-[var(--brand)]"><Sparkline values={spark} color="#fff" height={44} /></div>}
+              </div>
+            </TiltCard>
+          );
+        })}
       </div>
 
-      {/* Asymmetric hero row: compact metrics + larger trend canvas */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-4">
-          <div className="h-full rounded-2xl border border-surface-200 bg-white p-4 shadow-[0_8px_30px_rgba(30,58,138,0.04)] dark:border-surface-700 dark:bg-surface-900">
-            <div className="grid grid-cols-2 gap-3">
-              <CompactMetric label="ยอดขายวันนี้" value={fmtBaht(data.totalSales)} icon={<TrendingUp className="h-4 w-4" />} trend={salesChange} trendLabel="vs เมื่อวาน" hint={fmtBaht(data.prevSales)} />
-              <CompactMetric label="มูลค่าสต็อก" value={fmtBaht(data.stockValue)} icon={<Package className="h-4 w-4" />} hint="คงเหลือ × ต้นทุน" />
-              <CompactMetric label="เข้างานวันนี้" value={String(data.staffToday)} icon={<Users className="h-4 w-4" />} hint="คนเช็คอินแล้ว" />
-              <CompactMetric label="ลา/หยุดวันนี้" value={String(data.staffOnLeave)} icon={<UserMinus className="h-4 w-4" />} hint="วันลาอนุมัติแล้ว" />
-              <CompactMetric label="LINE OA วันนี้" value={String(data.lineOaOrderCount)} icon={<MessageCircle className="h-4 w-4" />} hint="คำสั่งซื้อผ่าน LINE" />
-              <CompactMetric label="ยอดขาย OA" value={fmtBaht(data.lineOaSalesValue)} icon={<Wallet className="h-4 w-4" />} hint="มูลค่าจาก LINE OA" />
-            </div>
-          </div>
-        </div>
-
-        <div className="lg:col-span-8">
-          <div className="h-full rounded-2xl border border-surface-200 bg-white p-5 shadow-[0_8px_30px_rgba(30,58,138,0.04)] dark:border-surface-700 dark:bg-surface-900">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="label-mono text-primary-600">Sales movement / {dateRange.from} — {dateRange.to}</p>
-                <h3 className="mt-1 font-display text-lg font-semibold text-primary-900 dark:text-primary-50 flex items-center gap-1.5">
-                  แนวโน้มยอดขายรวมรายวัน
-                <HelpIcon text="ยอดขายรวมรายวันในช่วงเวลาที่เลือก จากบันทึกยอดขาย (บันทึกยอดขาย)" />
-                </h3>
-              </div>
-              {salesChange !== null && (
-                <span className={`inline-flex items-center gap-1 text-xs font-medium ${salesChange >= 0 ? 'text-success-600' : 'text-error-500'}`}>
-                  {salesChange >= 0 ? '+' : ''}{salesChange.toFixed(1)}% vs last week
-                </span>
-              )}
-            </div>
-            {data.dailyTotals.every((d) => d.amount === 0) ? (
+      {/* Trend (wide) + team today (narrow) */}
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
+        <Panel eyebrow="Sales movement" title={<>แนวโน้มยอดขายรายวัน<HelpIcon text="ยอดขายรวมรายวันในช่วงเวลาที่เลือก จากบันทึกยอดขาย เส้นประคือค่าเฉลี่ย" /></>}
+          action={!loading && <Delta pct={rangeChange} label="vs ช่วงก่อน" />} className="lg:col-span-8">
+          {loading ? <div className="h-[270px] animate-pulse rounded-2xl bg-[var(--bg)]" />
+            : data.dailyTotals.every((d) => d.amount === 0) ? (
               <ChartEmptyState icon={<TrendingUp className="h-6 w-6" />} message="จะแสดงเมื่อมีบันทึกยอดขายในช่วงเวลานี้" />
             ) : (
-              <div className="mt-4">
-                <JaggedLineChart
-                  data={data.dailyTotals.map((d) => ({ label: d.date.slice(5), value: d.amount }))}
-                  color="#FF6A13"
-                  height={270}
-                  valueFormatter={(v) => fmtBaht(v)}
-                  metricLabel="ยอดขายรวมรายวัน"
-                />
-              </div>
+              <JaggedLineChart data={data.dailyTotals.map((d) => ({ label: thDay(d.date), value: d.amount }))} color="var(--brand)" height={270} valueFormatter={(v) => fmtBaht(v)} metricLabel="ยอดขายรวม" />
             )}
+        </Panel>
+
+        <Panel eyebrow="Team today" title="ทีมงานวันนี้" className="lg:col-span-4" delay={0.05}>
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              { label: 'เข้างานแล้ว', value: data.staffToday, icon: Users, tone: 'var(--success)', go: 'workforce' as TabKey },
+              { label: 'ลา / หยุด', value: data.staffOnLeave, icon: UserMinus, tone: 'var(--c-amber)', go: 'workforce' as TabKey },
+              { label: 'ออเดอร์ LINE OA', value: data.lineOaOrderCount, icon: MessageCircle, tone: 'var(--c-green)', go: 'customers' as TabKey },
+              { label: 'ยอด LINE OA', value: data.lineOaSalesValue, icon: Wallet, tone: 'var(--c-blue)', go: 'customers' as TabKey, baht: true },
+            ].map((s) => (
+              <button key={s.label} onClick={() => onNavigate(s.go)} className="group rounded-2xl bg-[var(--bg)] p-3 text-left transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(17,24,39,.08)]">
+                <span className="grid h-8 w-8 place-items-center rounded-xl" style={{ background: `color-mix(in srgb, ${s.tone} 14%, transparent)`, color: s.tone }}><s.icon size={16} /></span>
+                <p className="mt-2 text-xs text-[var(--ink-2)]">{s.label}</p>
+                <p className="num truncate text-xl font-bold text-[var(--ink)]">{loading ? '–' : <CountUp value={s.value} format={(n) => (s.baht ? fmtBaht(n) : Math.round(n).toLocaleString('th-TH'))} />}</p>
+              </button>
+            ))}
           </div>
-        </div>
+        </Panel>
       </div>
 
-      {/* Ranked products get more room than the channel summary */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-7">
-        <Card animate className="lg:col-span-4">
-          <CardBody>
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold text-primary-900 dark:text-primary-50 flex items-center gap-1.5">
-                <Trophy className="h-4 w-4 text-warning-500" />
-                สินค้าขายดี Top 5
-                <HelpIcon text="สินค้าที่มียอดเบิกออกสูงสุดในช่วงเวลาที่เลือก จากการเคลื่อนไหวสต็อก (withdraw)" />
-              </h3>
-              <div className="flex gap-2">
-                <select value={filterBrand} onChange={(e) => { setFilterBrand(e.target.value); setFilterCategory(''); }} className="input-field w-28 text-xs">
-                  <option value="">แบรนด์ทั้งหมด</option>
-                  {brandOptions.map((b) => <option key={b} value={b}>{b}</option>)}
-                </select>
-                <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="input-field w-28 text-xs" disabled={!filterBrand && categoryOptions.length === 0}>
-                  <option value="">หมวดหมู่ทั้งหมด</option>
-                  {categoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
+      {/* Products (wide) + channel mix */}
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
+        <Panel eyebrow="Best sellers" className="lg:col-span-7"
+          title={<><Trophy className="h-4 w-4 text-[var(--c-amber)]" />สินค้าขายดี Top 5<HelpIcon text="สินค้าที่มียอดเบิกขายสูงสุดในช่วงเวลาที่เลือก" /></>}
+          action={
+            <div className="flex gap-2">
+              <select aria-label="แบรนด์" value={filterBrand} onChange={(e) => { setFilterBrand(e.target.value); setFilterCategory(''); }} className="min-h-[36px] max-w-[8.5rem] rounded-full bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--ink-2)] outline-none">
+                <option value="">ทุกแบรนด์</option>
+                {brandOptions.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+              <select aria-label="หมวดหมู่" value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="min-h-[36px] max-w-[8.5rem] rounded-full bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--ink-2)] outline-none">
+                <option value="">ทุกหมวด</option>
+                {categoryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
             </div>
-            {data.topProducts.length === 0 ? (
+          }>
+          {loading ? <div className="h-48 animate-pulse rounded-2xl bg-[var(--bg)]" />
+            : data.topProducts.length === 0 ? (
               <ChartEmptyState icon={<Trophy className="h-6 w-6" />} message="จะแสดงเมื่อมีรายการขายในช่วงเวลาที่เลือก" />
             ) : (
-              <div className="mt-4">
-                {/* Share bar */}
-                <div className="mb-4 flex h-2 w-full overflow-hidden rounded-full">
-                  {data.topProducts.map((p, i) => {
-                    const totalAmount = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
-                    const share = (p.amount / totalAmount) * 100;
-                    const colors = ['var(--brand)', 'var(--c-amber)', 'var(--c-green)', 'var(--c-teal)', 'var(--c-violet)'];
-                    return (
-                      <div key={i} style={{ width: `${share}%`, backgroundColor: colors[i] ?? '#94A3B8' }} />
-                    );
-                  })}
-                </div>
-                {/* Table rows */}
-                <div className="space-y-1">
-                  {data.topProducts.map((p, i) => {
-                    const totalAmount = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
-                    const share = (p.amount / totalAmount) * 100;
-                    const colors = ['var(--brand)', 'var(--c-amber)', 'var(--c-green)', 'var(--c-teal)', 'var(--c-violet)'];
-                    return (
-                      <div key={i} className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition hover:bg-surface-50 dark:hover:bg-surface-800">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: colors[i] ?? '#94A3B8' }} />
-                        <span className="flex-1 truncate text-sm text-surface-700 dark:text-surface-300">{p.name}</span>
-                        <span className="font-mono text-xs text-surface-400">{share.toFixed(1)}%</span>
-                        <span className="font-mono text-xs text-surface-500">{p.quantity} ชิ้น</span>
-                        <span className="font-mono text-sm font-medium text-primary-700 dark:text-primary-300">{fmtBaht(p.amount)}</span>
+              <ol className="space-y-2.5">
+                {data.topProducts.map((p, i) => (
+                  <li key={p.name + i} className="flex items-center gap-3">
+                    <span className={`num grid h-8 w-8 shrink-0 place-items-center rounded-xl text-sm font-extrabold ${i === 0 ? 'text-white' : 'bg-[var(--bg)] text-[var(--ink-2)]'}`} style={i === 0 ? { background: 'var(--brand-grad)' } : undefined}>{i + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="truncate text-sm font-semibold text-[var(--ink)]">{p.name}</p>
+                        <p className="num shrink-0 text-sm font-bold text-[var(--ink)]">{fmtBaht(p.amount)}</p>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </CardBody>
-        </Card>
-
-        <Card animate className="lg:col-span-3">
-          <CardBody>
-            <p className="label-mono text-primary-600">Mix / channel share</p>
-            <h3 className="mt-1 font-display text-lg font-semibold text-primary-900 dark:text-primary-50 flex items-center gap-1.5">
-              สัดส่วนยอดขายตามช่องทาง
-              <HelpIcon text="แยกตามประเภทช่องทางที่เบิกออก จากการเคลื่อนไหวสต็อก ซ่อนช่องทางที่ยอดเป็น 0" />
-            </h3>
-            {data.channelBreakdown.length === 0 ? (
-              <ChartEmptyState icon={<BarChart3 className="h-6 w-6" />} message="จะแสดงเมื่อมีการเบิกสินค้าออกในช่วงเวลานี้" />
-            ) : (
-              <div className="mt-4">
-                <DonutChart
-                  data={data.channelBreakdown.map((c) => ({ label: c.label, value: c.value, color: c.color }))}
-                  centerLabel="ยอดรวม"
-                  centerValue={fmtBaht(data.channelBreakdown.reduce((s, c) => s + c.value, 0))}
-                />
-              </div>
-            )}
-          </CardBody>
-        </Card>
-      </div>
-
-      {/* Branch comparison + a narrow action rail */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {isAllBranches && (
-          <Card animate className="lg:col-span-8">
-            <CardBody>
-              <h3 className="font-display text-base font-semibold text-primary-900 dark:text-primary-50 flex items-center gap-1.5">
-                เปรียบเทียบยอดขายแต่ละสาขา
-                <HelpIcon text="กราฟเส้นเปรียบเทียบยอดขายรายวันของแต่ละสาขา จากบันทึกยอดขาย (แสดงเฉพาะเมื่อเลือก 'ทุกสาขา')" />
-              </h3>
-              {data.branchComparison.length === 0 ? (
-                <ChartEmptyState icon={<TrendingUp className="h-6 w-6" />} message="จะแสดงเมื่อเลือก 'ทุกสาขา' และมียอดขายจากหลายสาขา" />
-              ) : (
-                <div className="mt-4">
-                  <MultiLineChart series={data.branchComparison.slice(0, 5).map((b) => ({
-                    label: b.name, color: b.color,
-                    points: b.dailyData.map((d) => ({ label: d.date.slice(5), value: d.amount })),
-                  }))} height={220} valueFormatter={(v) => fmtBaht(v)} />
-                </div>
-              )}
-            </CardBody>
-          </Card>
-        )}
-
-        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isAllBranches ? 'lg:col-span-4' : 'lg:col-span-12'}`}>
-          {[
-            { tab: 'sales' as TabKey, label: 'ยอดขายวันนี้', icon: TrendingUp, value: fmtBaht(data.totalSales), hint: `เทียบเมื่อวาน ${fmtBaht(data.prevSales)}`, color: 'text-primary-700' },
-            { tab: 'stock' as TabKey, label: 'มูลค่าสต็อก', icon: Package, value: fmtBaht(data.stockValue), hint: 'คงเหลือ × ต้นทุน', color: 'text-warning-600' },
-            { tab: 'workforce' as TabKey, label: 'พนักงานวันนี้', icon: Users, value: String(data.staffToday), hint: 'คนเช็คอินแล้ว', color: 'text-success-700' },
-            { tab: 'customers' as TabKey, label: 'ออเดอร์ออนไลน์', icon: Wallet, value: String(data.lineOaOrderCount), hint: 'คำสั่งซื้อ LINE OA วันนี้', color: 'text-primary-600' },
-          ].map((qc) => {
-            const Icon = qc.icon;
-            return (
-              <Card key={qc.tab} animate className="cursor-pointer transition-shadow hover:shadow-lg">
-                <CardBody className="!p-4">
-                  <button onClick={() => onNavigate(qc.tab)} className="flex w-full items-center justify-between text-left">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-50 dark:bg-surface-800">
-                        <Icon className={`h-4 w-4 ${qc.color}`} />
-                      </div>
-                      <div>
-                        <p className="label-mono">{qc.label}</p>
-                        <p className="font-display text-lg text-primary-900 dark:text-primary-50">{qc.value}</p>
-                        <p className="mt-0.5 text-xs text-surface-500">{qc.hint}</p>
+                      <div className="mt-1 flex items-center gap-2">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg)]">
+                          <motion.div className="h-full rounded-full" style={{ background: CHART_PALETTE[i % CHART_PALETTE.length] }}
+                            initial={{ width: 0 }} whileInView={{ width: `${(p.amount / data.topProducts[0].amount) * 100}%` }} viewport={{ once: true }}
+                            transition={{ delay: 0.1 + i * 0.07, duration: 0.8, ease: [0.22, 1, 0.36, 1] }} />
+                        </div>
+                        <span className="num w-24 shrink-0 text-right text-xs text-[var(--ink-3)]">{p.quantity.toLocaleString('th-TH')} ชิ้น · {((p.amount / topTotal) * 100).toFixed(0)}%</span>
                       </div>
                     </div>
-                    <ArrowRight className="h-4 w-4 text-surface-300" />
-                  </button>
-                </CardBody>
-              </Card>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
+                  </li>
+                ))}
+              </ol>
+            )}
+        </Panel>
 
-function CompactMetric({
-  label,
-  value,
-  icon,
-  hint,
-  trend,
-  trendLabel,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-  hint?: string;
-  trend?: number | null;
-  trendLabel?: string;
-}) {
-  return (
-    <div className="flex flex-col gap-1 rounded-lg border border-surface-100 bg-surface-50/50 p-3 dark:border-surface-700 dark:bg-surface-800/50">
-      <div className="flex items-start justify-between">
-        <p className="text-[11px] font-medium text-surface-500 dark:text-surface-400">{label}</p>
-        <div className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-100 text-surface-500 dark:bg-surface-700 dark:text-surface-400">
-          {icon}
-        </div>
+        <Panel eyebrow="Channel mix" title={<>สัดส่วนตามช่องทาง<HelpIcon text="ยอดขายแยกตามช่องทาง ซ่อนช่องทางที่ยอดเป็น 0" /></>} className="lg:col-span-5" delay={0.05}>
+          {loading ? <div className="h-48 animate-pulse rounded-2xl bg-[var(--bg)]" />
+            : data.channelBreakdown.length === 0 ? (
+              <ChartEmptyState icon={<BarChart3 className="h-6 w-6" />} message="จะแสดงเมื่อมียอดขายในช่วงเวลานี้" />
+            ) : (
+              <DonutChart data={data.channelBreakdown.map((c) => ({ label: c.label, value: c.value, color: c.color }))} centerLabel="ยอดรวม" centerValue={fmtBaht(channelTotal)} />
+            )}
+        </Panel>
       </div>
-      <p className="font-display text-xl font-bold leading-none text-primary-900 dark:text-primary-50">{value}</p>
-      {trend !== undefined && trend !== null && trendLabel && (
-        <p className={`text-[11px] font-medium ${trend >= 0 ? 'text-success-600' : 'text-error-500'}`}>
-          {trend >= 0 ? '+' : ''}{trend.toFixed(1)}% {trendLabel}
-        </p>
-      )}
-      {hint && trend === undefined && (
-        <p className="text-[11px] text-surface-400">{hint}</p>
+
+      {/* Branch league table + daily comparison, only for "all branches" */}
+      {isAllBranches && (
+        <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
+          <Panel eyebrow="Branch ranking" title="อันดับสาขา" className="lg:col-span-5">
+            {loading ? <div className="h-40 animate-pulse rounded-2xl bg-[var(--bg)]" />
+              : branchRank.length === 0 ? <ChartEmptyState icon={<Store className="h-6 w-6" />} message="ยังไม่มียอดขายของสาขาในช่วงนี้" />
+              : (
+                <ol className="space-y-3">
+                  {branchRank.map((b, i) => (
+                    <li key={b.name}>
+                      <div className="flex items-baseline justify-between gap-2 text-sm">
+                        <span className="flex min-w-0 items-center gap-2 font-semibold text-[var(--ink)]">
+                          <span className="num text-xs text-[var(--ink-3)]">{String(i + 1).padStart(2, '0')}</span>
+                          <span className="truncate">{b.name}</span>
+                        </span>
+                        <span className="num shrink-0 font-bold text-[var(--ink)]">{fmtBaht(b.total)}</span>
+                      </div>
+                      <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-[var(--bg)]">
+                        <motion.div className="h-full rounded-full" style={{ background: b.color }} initial={{ width: 0 }} whileInView={{ width: `${(b.total / branchMax) * 100}%` }} viewport={{ once: true }}
+                          transition={{ delay: i * 0.08, duration: 0.9, ease: [0.22, 1, 0.36, 1] }} />
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+          </Panel>
+          <Panel eyebrow="Branch trend" title={<>ยอดขายรายวันแต่ละสาขา<HelpIcon text="เปรียบเทียบยอดขายรายวันของแต่ละสาขา (สูงสุด 5 สาขา)" /></>} className="lg:col-span-7" delay={0.05}>
+            {loading ? <div className="h-[220px] animate-pulse rounded-2xl bg-[var(--bg)]" />
+              : data.branchComparison.length === 0 ? <ChartEmptyState icon={<TrendingUp className="h-6 w-6" />} message="จะแสดงเมื่อมียอดขายจากหลายสาขา" />
+              : (
+                <MultiLineChart series={data.branchComparison.slice(0, 5).map((b) => ({
+                  label: b.name, color: b.color,
+                  points: b.dailyData.map((d) => ({ label: thDay(d.date), value: d.amount })),
+                }))} height={220} valueFormatter={(v) => fmtBaht(v)} />
+              )}
+          </Panel>
+        </div>
       )}
     </div>
   );

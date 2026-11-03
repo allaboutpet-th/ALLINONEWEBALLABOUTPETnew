@@ -1,0 +1,90 @@
+import { useMemo, useState } from 'react';
+import * as Icons from 'lucide-react';
+import { Receipt, Fingerprint, History, BarChart3, type LucideIcon } from 'lucide-react';
+import { useAuth } from '@/lib/auth';
+
+export interface MenuItem {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  tint: string;
+  cat: CategoryKey;
+}
+
+export type CategoryKey = 'daily' | 'selling' | 'goods' | 'growth' | 'admin' | 'other';
+
+export const CATEGORIES: { key: CategoryKey; label: string }[] = [
+  { key: 'daily', label: 'งานประจำวัน' },
+  { key: 'selling', label: 'ขาย ออเดอร์ ลูกค้า' },
+  { key: 'goods', label: 'สินค้า จัดซื้อ' },
+  { key: 'growth', label: 'การตลาด ประเมินร้าน' },
+  { key: 'admin', label: 'บริหาร ตั้งค่า' },
+  { key: 'other', label: 'อื่นๆ' },
+];
+
+const CAT_OF: Record<string, CategoryKey> = {
+  my_day: 'daily', attendance: 'daily', calculator: 'daily',
+  sales: 'selling', online: 'selling', order_center: 'selling', customer_service: 'selling',
+  stock: 'goods', purchasing: 'goods',
+  marketing: 'growth', store_evaluation: 'growth',
+  dashboard: 'admin', salary: 'admin', user_management: 'admin', branch_management: 'admin', data_tables: 'admin', system_settings: 'admin',
+};
+
+// One tint per category keeps each section visually grouped.
+const CAT_TINT: Record<CategoryKey, string> = {
+  daily: '#12A150', selling: '#FF6A13', goods: '#2F7CF6', growth: '#8B5CF6', admin: '#0F766E', other: '#64748B',
+};
+
+/** Every page this role can open: mobile pages first, then modules. */
+export function useMenu(): MenuItem[] {
+  const { modules, access } = useAuth();
+  return useMemo(() => {
+    const mods = modules
+      .filter((m) => access[m.key] && access[m.key] !== 'none')
+      .map((m) => {
+        const cat = CAT_OF[m.key] ?? 'other';
+        return {
+          key: m.key === 'sales' ? 'sales_module' : m.key,
+          label: m.name,
+          icon: (Icons as unknown as Record<string, LucideIcon>)[m.icon] ?? Icons.Circle,
+          tint: CAT_TINT[cat],
+          cat,
+        };
+      });
+    return [
+      { key: 'sales', label: 'บันทึกยอดขาย', icon: Receipt, tint: CAT_TINT.daily, cat: 'daily' as const },
+      { key: 'checkin', label: 'เช็คอิน', icon: Fingerprint, tint: CAT_TINT.daily, cat: 'daily' as const },
+      { key: 'sales-history', label: 'ประวัติการบันทึก', icon: History, tint: CAT_TINT.daily, cat: 'daily' as const },
+      { key: 'sales-stats', label: 'สรุปยอดขาย', icon: BarChart3, tint: CAT_TINT.selling, cat: 'selling' as const },
+      ...mods,
+    ];
+  }, [modules, access]);
+}
+
+export const FAV_MAX = 7;
+const DEFAULT_FAVS = ['sales', 'checkin', 'dashboard', 'sales-history', 'attendance', 'stock', 'my_day'];
+
+/** Home-screen favourites, remembered per account on this device. */
+export function useFavourites(menu: MenuItem[]): [MenuItem[], (key: string) => void] {
+  const { user } = useAuth();
+  const storeKey = `aap:favs:${user?.id}`;
+  const [keys, setKeys] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(storeKey);
+      return raw ? (JSON.parse(raw) as string[]) : DEFAULT_FAVS;
+    } catch {
+      return DEFAULT_FAVS;
+    }
+  });
+  const toggle = (key: string) => {
+    setKeys((all) => {
+      const prev = all.filter((k) => menu.some((m) => m.key === k));
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : prev.length >= FAV_MAX ? prev : [...prev, key];
+      try { localStorage.setItem(storeKey, JSON.stringify(next)); } catch { /* private mode: this session only */ }
+      return next;
+    });
+  };
+  // Keep saved order; drop items this role can no longer open.
+  const favs = keys.map((k) => menu.find((m) => m.key === k)).filter((m): m is MenuItem => !!m);
+  return [favs, toggle];
+}

@@ -11,6 +11,7 @@ import { CheckInPage } from '@/modules/mobile/CheckInPage';
 import { ScanPage } from '@/modules/mobile/ScanPage';
 import { SalesRecordPage, SalesHistoryPage, SalesStatsPage } from '@/modules/mobile/SalesRecordPage';
 import { MePage } from '@/modules/mobile/MePage';
+import { ServicesPage } from '@/modules/mobile/ServicesPage';
 import { Dashboard } from '@/modules/dashboard/Dashboard';
 import { MyDay } from '@/modules/myday/MyDay';
 import { Attendance } from '@/modules/attendance/Attendance';
@@ -35,6 +36,7 @@ const SUB_TITLES: Record<string, string> = {
   'sales-history': 'ประวัติการบันทึก',
   'sales-stats': 'ยอดขายทั้งหมด',
   my_profile: 'โปรไฟล์ของฉัน',
+  services: 'บริการทั้งหมด',
 };
 
 function AppContent() {
@@ -69,6 +71,7 @@ function AppContent() {
     'sales-history': <SalesHistoryPage />,
     'sales-stats': <SalesStatsPage />,
     my_profile: <MyProfile />,
+    services: <ServicesPage />,
     dashboard: <Dashboard onNavigateModule={(k) => go(k)} />,
     my_day: <MyDay />,
     attendance: <Attendance />,

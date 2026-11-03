@@ -3,7 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { TabRail } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { getDateRange, getPreviousRange } from '@/lib/timezone';
-import { TABS, type TabKey } from './dashboardTypes';
+import { TABS, GROUPS, type TabKey, type GroupKey } from './dashboardTypes';
+import { SubSwitch } from './exec';
+import { Settings as SettingsIcon } from 'lucide-react';
 import { OverviewTab } from './tabs/OverviewTab';
 import { SalesTab } from './tabs/SalesTab';
 import { StockTab } from './tabs/StockTab';
@@ -28,8 +30,9 @@ const DATE_PRESETS: { key: DatePreset; label: string }[] = [
 ];
 
 export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: string) => void }) {
-  const { access, hasRole, activeBranch, userBranchIds, user } = useAuth();
+  const { access, hasRole, activeBranch, userBranchIds, user, profile } = useAuth();
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [lastView, setLastView] = useState<Partial<Record<GroupKey, TabKey>>>({});
   const [datePreset, setDatePreset] = useState<DatePreset>('7d');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
@@ -46,37 +49,35 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
   const canSeeStock = access.stock !== 'none';
   const canSeeWorkforce = isTopAdmin || isEmployee;
 
-  const visibleTabs = TABS.filter((t) => {
-    if (t.key === 'overview') return isTopAdmin;
-    if (t.key === 'sales') return isTopAdmin;
-    if (t.key === 'finance') return canSeeFinance;
-    if (t.key === 'store_eval') return canSeeStoreEval;
-    if (t.key === 'customers') return canSeeCustomers;
-    if (t.key === 'marketing') return canSeeMarketing;
-    if (t.key === 'stock') return canSeeStock;
-    if (t.key === 'workforce') return canSeeWorkforce;
-    if (t.key === 'settings') return canSeeSettings;
-    return true;
-  });
+  const can: Record<TabKey, boolean> = {
+    overview: isTopAdmin, sales: isTopAdmin, finance: canSeeFinance, store_eval: canSeeStoreEval,
+    customers: canSeeCustomers, marketing: canSeeMarketing, stock: canSeeStock, workforce: canSeeWorkforce, settings: canSeeSettings,
+  };
+  const label = (k: TabKey) => TABS.find((t) => t.key === k)!.label;
+  // 9 screens grouped into 5 main tabs; settings lives behind the gear in the hero.
+  const groups = GROUPS
+    .map((g) => ({ ...g, views: g.views.filter((k) => can[k]).map((k) => ({ key: k, label: label(k) })) }))
+    .filter((g) => g.views.length > 0);
+  const allowed = (k: string): k is TabKey => k in can && can[k as TabKey];
 
   useEffect(() => {
-    const hash = window.location.hash.replace('#', '') as TabKey;
-    if (hash && visibleTabs.some((t) => t.key === hash)) {
-      setActiveTab(hash);
-    } else if (!visibleTabs.some((t) => t.key === activeTab)) {
-      const firstTab = visibleTabs[0];
-      if (firstTab) {
-        setActiveTab(firstTab.key);
-        setHash(firstTab.key);
-      }
+    const hash = window.location.hash.replace('#', '');
+    if (allowed(hash)) setActiveTab(hash);
+    else if (!can[activeTab]) {
+      const first = groups[0]?.views[0]?.key ?? (canSeeSettings ? 'settings' : null);
+      if (first) setActiveTab(first);
     }
-  }, [visibleTabs, activeTab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- permissions are derived from auth state
+  }, [isTopAdmin, canSeeStock, canSeeWorkforce, canSeeCustomers, canSeeSettings]);
 
   if (access.dashboard === 'none') return <NoAccess moduleName="แดชบอร์ด" />;
 
   const handleTabChange = (key: TabKey) => {
+    if (!can[key]) return;
     setActiveTab(key);
     setHash(key);
+    const g = groups.find((x) => x.views.some((v) => v.key === key));
+    if (g) setLastView((m) => ({ ...m, [g.key]: key }));
   };
 
   const dateRange = getDateRange(datePreset, customFrom, customTo);
@@ -87,39 +88,50 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
   const tabProps = { dateRange, prevRange, branchId, userBranchIds: branchIds };
   const workforceProps = { dateRange, branchId, userBranchIds: branchIds, isTopAdmin, userId: user?.id ?? null };
 
-  const current = visibleTabs.find((t) => t.key === activeTab);
+  const group = groups.find((g) => g.views.some((v) => v.key === activeTab));
   const fmtD = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00+07:00`).toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short' });
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', hour12: false }).format(new Date()));
+  const greet = hour < 12 ? 'อรุณสวัสดิ์' : hour < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น';
+  const first = (profile?.full_name ?? '').trim().split(/\s+/)[0];
 
   return (
     <div className="dashboard-view space-y-4 sm:space-y-5">
-      {/* Hero */}
+      {/* Executive hero */}
       <motion.section
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-[28px] p-5 text-white shadow-[0_16px_40px_rgb(var(--brand-rgb)/.28)] sm:p-7"
-        style={{ background: 'var(--brand-grad)' }}
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden rounded-[28px] p-5 text-white shadow-[0_20px_50px_rgba(17,24,39,.22)] sm:p-7"
+        style={{ background: 'radial-gradient(120% 140% at 100% 0%, var(--brand) 0%, transparent 55%), linear-gradient(160deg, #1A1F2B, #262C3A)' }}
       >
-        <span className="pointer-events-none absolute -left-16 -bottom-24 h-64 w-64 rounded-full bg-white/[.07]" />
+        <span className="pointer-events-none absolute -left-20 -bottom-28 h-72 w-72 rounded-full bg-white/[.05]" />
         <Cube />
-        <div className="relative max-w-[70%]">
-          <p className="text-sm text-white/80">แดชบอร์ด · {activeBranch?.name ?? 'ทุกสาขา'}</p>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.h2 key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}
-              className="mt-0.5 text-[28px] font-bold leading-tight sm:text-4xl">
-              {current?.label ?? 'ภาพรวม'}
-            </motion.h2>
-          </AnimatePresence>
-          <p className="num mt-1 text-sm text-white/85">{fmtD(dateRange.from)} – {fmtD(dateRange.to)}</p>
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-[70%] sm:max-w-none">
+            <p className="text-sm text-white/70">{greet}{first ? ` คุณ${first}` : ''} · {activeBranch?.name ?? 'ทุกสาขา'}</p>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.h2 key={activeTab} initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }}
+                className="mt-1 text-[30px] font-extrabold leading-[1.05] tracking-tight sm:text-[44px]">
+                {activeTab === 'overview' ? 'สรุปผู้บริหาร' : label(activeTab)}
+              </motion.h2>
+            </AnimatePresence>
+            <p className="num mt-2 text-sm text-white/75">{fmtD(dateRange.from)} – {fmtD(dateRange.to)}</p>
+          </div>
+          {canSeeSettings && (
+            <button onClick={() => handleTabChange('settings')} aria-label="ตั้งค่าแดชบอร์ด"
+              className={`relative z-10 grid h-11 w-11 place-items-center rounded-full transition hover:rotate-45 ${activeTab === 'settings' ? 'bg-white text-[var(--ink)]' : 'bg-white/15 hover:bg-white/25'}`}>
+              <SettingsIcon size={20} />
+            </button>
+          )}
         </div>
 
         {/* Date presets */}
-        <div className="relative mt-5 -mx-1 flex gap-1 overflow-x-auto rounded-full bg-white/15 p-1 no-scrollbar sm:mx-0 sm:inline-flex">
+        <div className="relative mt-6 -mx-1 flex gap-1 overflow-x-auto rounded-full bg-white/10 p-1 no-scrollbar sm:mx-0 sm:inline-flex">
           {DATE_PRESETS.map((p) => {
             const on = datePreset === p.key;
             return (
               <button key={p.key} onClick={() => setDatePreset(p.key)} aria-pressed={on}
-                className={`relative min-h-[40px] shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${on ? 'text-[var(--brand-600)]' : 'text-white/90 hover:text-white'}`}>
+                className={`relative min-h-[40px] shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${on ? 'text-[#1F2430]' : 'text-white/80 hover:text-white'}`}>
                 {on && <motion.span layoutId="dash-range" className="absolute inset-0 rounded-full bg-[#fff] shadow" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
                 <span className="relative">{p.label}</span>
               </button>
@@ -139,12 +151,18 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
         </AnimatePresence>
       </motion.section>
 
-      <TabRail id="dash" label="หมวดแดชบอร์ด" tabs={visibleTabs} active={activeTab} onChange={handleTabChange} />
+      {groups.length > 1 && (
+        <TabRail id="dash" label="หมวดแดชบอร์ด"
+          tabs={groups.map((g) => ({ key: g.key, label: g.label, icon: g.icon }))}
+          active={group?.key ?? ('' as GroupKey)}
+          onChange={(k) => { const g = groups.find((x) => x.key === k)!; handleTabChange(lastView[g.key] ?? g.views[0].key); }} />
+      )}
+      {group && <SubSwitch id={`dash-${group.key}`} label={group.label} views={group.views} active={activeTab} onChange={handleTabChange} />}
 
       <AnimatePresence mode="wait" initial={false}>
       <motion.div key={activeTab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }} className="space-y-4 sm:space-y-5">
       {/* Tab content — each tab fetches its own data independently */}
-      {activeTab === 'overview' && isTopAdmin && <OverviewTab dateRange={dateRange} branchId={branchId} userBranchIds={branchIds} onNavigate={handleTabChange} />}
+      {activeTab === 'overview' && isTopAdmin && <OverviewTab dateRange={dateRange} prevRange={prevRange} branchId={branchId} userBranchIds={branchIds} onNavigate={handleTabChange} />}
       {activeTab === 'sales' && isTopAdmin && <SalesTab {...tabProps} />}
       {activeTab === 'stock' && canSeeStock && <StockTab dateRange={dateRange} branchId={branchId} userBranchIds={branchIds} />}
       {activeTab === 'workforce' && canSeeWorkforce && <WorkforceTab {...workforceProps} />}
@@ -163,7 +181,7 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
 function Cube() {
   const faces = ['rotateY(0deg)', 'rotateY(90deg)', 'rotateY(180deg)', 'rotateY(-90deg)', 'rotateX(90deg)', 'rotateX(-90deg)'];
   return (
-    <div aria-hidden className="pointer-events-none absolute right-5 top-5 h-20 w-20 sm:right-10 sm:top-8 sm:h-28 sm:w-28" style={{ perspective: 600 }}>
+    <div aria-hidden className="pointer-events-none absolute right-[4.5rem] top-5 h-11 w-11 sm:right-24 sm:top-8 sm:h-28 sm:w-28" style={{ perspective: 600 }}>
       <div className="dash-cube relative h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
         {faces.map((f, i) => (
           <span key={i} className="absolute inset-0 rounded-2xl border border-white/40 bg-white/10 backdrop-blur-[1px]"

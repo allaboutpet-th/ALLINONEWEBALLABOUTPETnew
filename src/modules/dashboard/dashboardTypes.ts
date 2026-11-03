@@ -16,6 +16,16 @@ export const TABS: TabDef[] = [
   { key: 'settings', label: 'ตั้งค่า', icon: SettingsIcon },
 ];
 
+export type GroupKey = 'overview' | 'money' | 'goods' | 'market' | 'team';
+
+export const GROUPS: { key: GroupKey; label: string; icon: typeof TrendingUp; views: TabKey[] }[] = [
+  { key: 'overview', label: 'ภาพรวม', icon: TrendingUp, views: ['overview'] },
+  { key: 'money', label: 'ยอดขาย & เงิน', icon: BarChart3, views: ['sales', 'finance'] },
+  { key: 'goods', label: 'สินค้า', icon: Package, views: ['stock'] },
+  { key: 'market', label: 'ลูกค้า & ตลาด', icon: UserCircle, views: ['customers', 'marketing', 'store_eval'] },
+  { key: 'team', label: 'ทีมงาน', icon: Users, views: ['workforce'] },
+];
+
 // Channel colours follow the shared chart palette (brand orange first).
 export const PLATFORM_COLORS: Record<string, string> = {
   storefront: 'var(--brand)',
