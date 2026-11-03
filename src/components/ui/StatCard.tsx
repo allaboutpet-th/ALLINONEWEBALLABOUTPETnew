@@ -31,9 +31,9 @@ export function StatCard({ label, value, hint, icon, variant = 'light', animate 
       {isDark && <span className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/10" />}
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className={`truncate text-xs font-medium sm:text-sm ${isDark ? 'text-white/85' : 'text-[var(--ink-2)]'}`}>{label}</p>
+          <p className={`line-clamp-2 text-xs font-medium sm:text-sm ${isDark ? 'text-white/85' : 'text-[var(--ink-2)]'}`}>{label}</p>
           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <p aria-label={`${label}: ${String(value)}`} className="num truncate text-[22px] font-bold leading-none tracking-tight sm:text-[28px]">
+            <p aria-label={`${label}: ${String(value)}`} className="num text-[clamp(18px,5.2vw,28px)] font-bold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-[28px]">
               {value}
             </p>
             {trend !== undefined && (

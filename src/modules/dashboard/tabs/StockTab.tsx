@@ -403,7 +403,7 @@ export function StockTab({ dateRange, branchId, userBranchIds }: {
               <ChartEmptyState icon={<AreaIcon className="h-6 w-6" />} message="จะแสดงเมื่อมีสินค้าในสต็อก" />
             ) : (
               <div className="mt-4">
-                <AreaChart data={data.dailyStockValue.map((d) => ({ label: d.date.slice(5), value: d.value }))} color="#F59E0B"
+                <AreaChart data={data.dailyStockValue.map((d) => ({ label: d.date.slice(5), value: d.value }))} color="#E5A50A"
                   valueFormatter={(v) => fmtBaht(v)} />
               </div>
             )}
@@ -452,7 +452,7 @@ export function StockTab({ dateRange, branchId, userBranchIds }: {
           <CardBody>
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               สัดส่วนการเบิกออกแยกช่องทาง
-              <HelpIcon text="จำนวนรายการเบิกออกแยกตามช่องทาง (withdraw_type) ช่องทางที่ไม่มียอดจะไม่แสดง" />
+              <HelpIcon text="จำนวนรายการเบิกออกแยกตามช่องทาง ช่องทางที่ไม่มียอดจะไม่แสดง" />
             </h3>
             {data.movementByChannel.length === 0 ? (
               <ChartEmptyState icon={<PieIcon className="h-6 w-6" />} message="จะแสดงเมื่อมีการเบิกออกในช่วงเวลาที่เลือก" />
@@ -473,7 +473,7 @@ export function StockTab({ dateRange, branchId, userBranchIds }: {
           <CardBody>
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               มูลค่าการเบิกออกแยกช่องทาง
-              <HelpIcon text="มูลค่ารวมแยกตามช่องทาง (withdraw_type) ช่องทางที่ไม่มียอดจะไม่แสดง" />
+              <HelpIcon text="มูลค่ารวมแยกตามช่องทาง ช่องทางที่ไม่มียอดจะไม่แสดง" />
             </h3>
             {data.movementByChannel.length === 0 ? (
               <ChartEmptyState icon={<BarChart3 className="h-6 w-6" />} message="จะแสดงเมื่อมีการเบิกออก" />
@@ -564,7 +564,7 @@ export function StockTab({ dateRange, branchId, userBranchIds }: {
                 label: f.name.length > 15 ? f.name.slice(0, 13) + '..' : f.name,
                 values: [
                   { value: f.pastQty, color: '#94A3B8', name: 'เฉลี่ยเดือนที่แล้ว' },
-                  { value: f.predictedQty, color: '#3FA66B', name: 'คาดการณ์เดือนหน้า' },
+                  { value: f.predictedQty, color: '#12A150', name: 'คาดการณ์เดือนหน้า' },
                 ],
               }))} height={220} valueFormatter={(v) => `${v} ชิ้น`} />
             </div>
@@ -632,7 +632,7 @@ export function StockTab({ dateRange, branchId, userBranchIds }: {
             <HelpIcon text={isAllBranches ? "15 รายการล่าสุดจากทุกสาขารวมกัน" : "15 รายการล่าสุดจากสาขาที่เลือก"} />
           </h3>
           {data.recentMovements.length === 0 ? (
-            <EmptyState icon={<Package className="h-8 w-8" />} title="ยังไม่มีการเคลื่อนไหวสต็อก" description="ข้อมูลจาก stock_movements จะแสดงที่นี่" />
+            <EmptyState icon={<Package className="h-8 w-8" />} title="ยังไม่มีการเคลื่อนไหวสต็อก" description="ข้อมูลจากการเคลื่อนไหวสต็อก จะแสดงที่นี่" />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

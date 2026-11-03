@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { CalendarDays, ChevronDown } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { TabRail } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { getDateRange, getPreviousRange } from '@/lib/timezone';
 import { TABS, type TabKey } from './dashboardTypes';
@@ -86,83 +87,62 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
   const tabProps = { dateRange, prevRange, branchId, userBranchIds: branchIds };
   const workforceProps = { dateRange, branchId, userBranchIds: branchIds, isTopAdmin, userId: user?.id ?? null };
 
+  const current = visibleTabs.find((t) => t.key === activeTab);
+  const fmtD = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00+07:00`).toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short' });
+
   return (
-    <div className="dashboard-view space-y-6">
-      {/* Page header */}
-      <div className="flex flex-col gap-4 border-b border-surface-200 pb-5 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="label-mono mb-2 text-primary-600">Business intelligence / 01</p>
-          <h2 className="font-display text-[30px] font-bold leading-tight tracking-tight text-primary-900">
-            ภาพรวมธุรกิจ
-          </h2>
-          <p className="mt-1 text-sm text-surface-500">สรุปข้อมูลและสถิติของธุรกิจในช่วงเวลาที่เลือก</p>
+    <div className="dashboard-view space-y-4 sm:space-y-5">
+      {/* Hero */}
+      <motion.section
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden rounded-[28px] p-5 text-white shadow-[0_16px_40px_rgba(242,78,10,.28)] sm:p-7"
+        style={{ background: 'var(--brand-grad)' }}
+      >
+        <span className="pointer-events-none absolute -left-16 -bottom-24 h-64 w-64 rounded-full bg-white/[.07]" />
+        <Cube />
+        <div className="relative max-w-[70%]">
+          <p className="text-sm text-white/80">แดชบอร์ด · {activeBranch?.name ?? 'ทุกสาขา'}</p>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.h2 key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}
+              className="mt-0.5 text-[28px] font-bold leading-tight sm:text-4xl">
+              {current?.label ?? 'ภาพรวม'}
+            </motion.h2>
+          </AnimatePresence>
+          <p className="num mt-1 text-sm text-white/85">{fmtD(dateRange.from)} – {fmtD(dateRange.to)}</p>
         </div>
-        <div className="flex items-center gap-2 text-xs text-surface-500">
-          <CalendarDays className="h-4 w-4" />
-          <span>ช่วงข้อมูล</span>
-          <span className="rounded-lg border border-surface-200 bg-white px-3 py-1.5 font-medium text-primary-900">{DATE_PRESETS.find((p) => p.key === datePreset)?.label}<ChevronDown className="ml-2 inline h-3 w-3" /></span>
+
+        {/* Date presets */}
+        <div className="relative mt-5 -mx-1 flex gap-1 overflow-x-auto rounded-full bg-white/15 p-1 no-scrollbar sm:mx-0 sm:inline-flex">
+          {DATE_PRESETS.map((p) => {
+            const on = datePreset === p.key;
+            return (
+              <button key={p.key} onClick={() => setDatePreset(p.key)} aria-pressed={on}
+                className={`relative min-h-[40px] shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${on ? 'text-[var(--brand-600)]' : 'text-white/90 hover:text-white'}`}>
+                {on && <motion.span layoutId="dash-range" className="absolute inset-0 rounded-full bg-[#fff] shadow" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
+                <span className="relative">{p.label}</span>
+              </button>
+            );
+          })}
         </div>
-      </div>
+        <AnimatePresence initial={false}>
+          {datePreset === 'custom' && (
+            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="relative overflow-hidden">
+              <div className="mt-3 flex items-center gap-2">
+                <input type="date" aria-label="จากวันที่" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="m-input num !min-h-[44px] max-w-[11rem] !border-0" />
+                <span className="text-white/80">–</span>
+                <input type="date" aria-label="ถึงวันที่" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="m-input num !min-h-[44px] max-w-[11rem] !border-0" />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.section>
 
-      {/* Date range selector */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-1 overflow-x-auto">
-          {DATE_PRESETS.map((p) => (
-            <button
-              key={p.key}
-              onClick={() => setDatePreset(p.key)}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                datePreset === p.key ? 'bg-surface-100 text-primary-900' : 'text-surface-500 hover:bg-surface-100/60'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        {datePreset === 'custom' && (
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={customFrom}
-              onChange={(e) => setCustomFrom(e.target.value)}
-              className="input-field text-sm"
-            />
-            <span className="text-surface-400">—</span>
-            <input
-              type="date"
-              value={customTo}
-              onChange={(e) => setCustomTo(e.target.value)}
-              className="input-field text-sm"
-            />
-          </div>
-        )}
-        {activeBranch && (
-          <span className="rounded-lg bg-surface-100 px-3 py-1 text-sm font-medium text-surface-700">
-            {activeBranch.name}
-          </span>
-        )}
-      </div>
+      <TabRail id="dash" label="หมวดแดชบอร์ด" tabs={visibleTabs} active={activeTab} onChange={handleTabChange} />
 
-      {/* Tab bar */}
-      <div className="flex items-center gap-2 overflow-x-auto border-b border-surface-200 pb-0">
-        {visibleTabs.map((tab) => {
-          const isActive = activeTab === tab.key;
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.key}
-              onClick={() => handleTabChange(tab.key)}
-              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-3 text-sm transition ${
-                isActive ? 'border-primary-900 font-semibold text-primary-900' : 'border-transparent text-surface-500 hover:text-primary-900'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
+      <AnimatePresence mode="wait" initial={false}>
+      <motion.div key={activeTab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }} className="space-y-4 sm:space-y-5">
       {/* Tab content — each tab fetches its own data independently */}
       {activeTab === 'overview' && isTopAdmin && <OverviewTab dateRange={dateRange} branchId={branchId} userBranchIds={branchIds} onNavigate={handleTabChange} />}
       {activeTab === 'sales' && isTopAdmin && <SalesTab {...tabProps} />}
@@ -173,6 +153,23 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
       {activeTab === 'finance' && canSeeFinance && <FinanceTab {...tabProps} />}
       {activeTab === 'store_eval' && canSeeStoreEval && <StoreEvalTab dateRange={dateRange} branchId={branchId} userBranchIds={branchIds} />}
       {activeTab === 'settings' && canSeeSettings && <SettingsTab onNavigate={handleTabChange} onNavigateModule={onNavigateModule} />}
+      </motion.div>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** Small CSS-3D cube that slowly turns in the hero (pure CSS, paused for reduced motion). */
+function Cube() {
+  const faces = ['rotateY(0deg)', 'rotateY(90deg)', 'rotateY(180deg)', 'rotateY(-90deg)', 'rotateX(90deg)', 'rotateX(-90deg)'];
+  return (
+    <div aria-hidden className="pointer-events-none absolute right-5 top-5 h-20 w-20 sm:right-10 sm:top-8 sm:h-28 sm:w-28" style={{ perspective: 600 }}>
+      <div className="dash-cube relative h-full w-full" style={{ transformStyle: 'preserve-3d' }}>
+        {faces.map((f, i) => (
+          <span key={i} className="absolute inset-0 rounded-2xl border border-white/40 bg-white/10 backdrop-blur-[1px]"
+            style={{ transform: `${f} translateZ(var(--cube-half))` }} />
+        ))}
+      </div>
     </div>
   );
 }

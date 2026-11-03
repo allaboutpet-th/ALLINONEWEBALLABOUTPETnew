@@ -1,4 +1,4 @@
-import { TrendingUp, TrendingDown, Package, Users, UserCircle, Megaphone, Wallet, Settings as SettingsIcon, ClipboardCheck } from 'lucide-react';
+import { TrendingUp, BarChart3, Package, Users, UserCircle, Megaphone, Wallet, Settings as SettingsIcon, ClipboardCheck } from 'lucide-react';
 
 export type TabKey = 'overview' | 'sales' | 'stock' | 'workforce' | 'customers' | 'marketing' | 'finance' | 'store_eval' | 'settings';
 
@@ -6,7 +6,7 @@ export interface TabDef { key: TabKey; label: string; icon: typeof TrendingUp }
 
 export const TABS: TabDef[] = [
   { key: 'overview', label: 'ภาพรวม', icon: TrendingUp },
-  { key: 'sales', label: 'ยอดขาย', icon: TrendingUp },
+  { key: 'sales', label: 'ยอดขาย', icon: BarChart3 },
   { key: 'stock', label: 'สต็อก', icon: Package },
   { key: 'workforce', label: 'พนักงาน', icon: Users },
   { key: 'customers', label: 'ลูกค้า', icon: UserCircle },
@@ -16,13 +16,13 @@ export const TABS: TabDef[] = [
   { key: 'settings', label: 'ตั้งค่า', icon: SettingsIcon },
 ];
 
-// Pink-yellow pastel palette for platform colors
+// Channel colours follow the shared chart palette (brand orange first).
 export const PLATFORM_COLORS: Record<string, string> = {
-  storefront: '#EC4899',
-  online_line: '#3FA66B',
-  online_tiktok: '#44403C',
-  online_shopee: '#F59E0B',
-  online_lazada: '#FB7185',
+  storefront: '#FF6A13',
+  online_line: '#12A150',
+  online_tiktok: '#0FA3B1',
+  online_shopee: '#E5A50A',
+  online_lazada: '#2F7CF6',
 };
 
 export const PLATFORM_LABELS: Record<string, string> = {
@@ -33,8 +33,8 @@ export const PLATFORM_LABELS: Record<string, string> = {
   online_lazada: 'Lazada',
 };
 
-// Multi-series chart colors (pink-yellow pastel spectrum)
-export const BRANCH_CHART_COLORS = ['#EC4899', '#F59E0B', '#F472B6', '#FBBF24', '#FB7185', '#FCD34D', '#E11D48', '#D97706'];
+// One colour per branch, fixed order (same as CHART_PALETTE).
+export const BRANCH_CHART_COLORS = ['#FF6A13', '#2F7CF6', '#12A150', '#8B5CF6', '#E5A50A', '#E8488B', '#0FA3B1', '#84CC16'];
 
 export const fmtBaht = (n: number) => `฿${n.toLocaleString('th-TH', { maximumFractionDigits: 0 })}`;
 export const fmtBaht2 = (n: number) => `฿${n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

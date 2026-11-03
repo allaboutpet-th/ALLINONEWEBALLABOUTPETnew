@@ -326,7 +326,7 @@ export function MyProfile() {
             </motion.div>
             <input ref={fileInputRef} type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={handleFileSelect} className="hidden" />
             <button onClick={() => fileInputRef.current?.click()} disabled={uploading} aria-label="เปลี่ยนรูปหรือวิดีโอโปรไฟล์"
-              className="absolute -bottom-1 -right-1 grid h-11 w-11 place-items-center rounded-full bg-white text-[var(--brand)] shadow-lg transition active:scale-90 disabled:opacity-60">
+              className="absolute -bottom-1 -right-1 grid h-11 w-11 place-items-center rounded-full bg-[#fff] text-[var(--brand)] shadow-lg transition active:scale-90 disabled:opacity-60">
               <Camera className="h-5 w-5" />
             </button>
           </div>

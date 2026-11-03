@@ -333,7 +333,7 @@
   }
 
   .myday-page .border-b button:hover {
-    background: rgba(197, 115, 142, 0.06);
+    background: rgba(255, 106, 19, 0.06);
   }
 
   .myday-page .section-heading {
@@ -376,72 +376,29 @@
     @apply font-mono text-[11px] uppercase tracking-wider text-surface-500 sm:text-xs;
   }
 
-  .dashboard-stat-grid > div {
-    border-color: rgba(82, 42, 56, 0.1);
-    border-radius: 12px;
-    background: rgba(250, 249, 246, 0.52);
-    box-shadow: none;
+  /* Dashboard stat groups: tokens only, so light and dark both read. Brand (dark-variant) cards keep their gradient. */
+  .dashboard-stat-grid,
+  .dashboard-stat-panel {
+    border-radius: 24px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgba(17,24,39,.04), 0 2px 8px rgba(17,24,39,.05);
     padding: 0.75rem;
   }
-
-  .dashboard-stat-grid {
-    border: 1px solid rgba(82, 42, 56, 0.1);
-    border-radius: 16px;
-    background: #ffffff;
-    padding: 1rem;
+  @media (min-width: 640px) {
+    .dashboard-stat-grid, .dashboard-stat-panel { padding: 1rem; }
   }
-
+  .dashboard-stat-grid > div:not([style*="brand-grad"]),
+  .dashboard-stat-panel .dashboard-stat-items > div:not([style*="brand-grad"]) {
+    background: var(--bg);
+    box-shadow: none;
+  }
   .dashboard-stat-grid > div .font-display {
     font-size: 1.25rem;
   }
 
-  .dashboard-stat-panel {
-    border: 1px solid rgba(82, 42, 56, 0.1);
-    border-radius: 16px;
-    background: #ffffff;
-    padding: 1rem;
-  }
-
-  .dashboard-stat-panel .dashboard-stat-items > div {
-    border-color: rgba(82, 42, 56, 0.1);
-    border-radius: 12px;
-    background: rgba(250, 249, 246, 0.52);
-    box-shadow: none;
-    padding: 0.75rem;
-  }
-
-  .dashboard-stat-panel .dashboard-stat-items > div > .absolute {
-    display: none;
-  }
-
-  .dashboard-stat-panel .dashboard-stat-items > div.bg-primary-900 {
-    background: #522a38;
-  }
-
-  .dashboard-stat-grid > div.bg-primary-900 {
-    background: #522a38;
-  }
-
-  .dashboard-stat-grid > div > .absolute {
-    display: none;
-  }
-
-  @media (min-width: 640px) {
-    .dashboard-stat-grid > div {
-      border-radius: 16px;
-      background: #ffffff;
-      box-shadow: 0 1px 2px rgba(30, 58, 138, 0.03);
-      padding: 0.75rem;
-    }
-
-    .dashboard-stat-grid > div.bg-primary-900 {
-      background: #522a38;
-    }
-  }
-
   /* Attendance workspace: one visual language shared by every tab. */
   .attendance-page {
-    background-image: linear-gradient(180deg, rgba(197, 115, 142, 0.045), transparent 260px);
+    background-image: linear-gradient(180deg, rgba(255, 106, 19, 0.045), transparent 260px);
   }
 
   .attendance-page [class~="rounded-card"] {
@@ -456,7 +413,7 @@
 
   .attendance-page [class~="rounded-card"]:has(> .p-4):hover,
   .attendance-page [class~="rounded-card"]:has(> .p-5):hover {
-    border-color: rgba(197, 115, 142, 0.22);
+    border-color: rgba(255, 106, 19, 0.22);
     box-shadow: 0 8px 28px rgba(82, 42, 56, 0.06);
   }
 
@@ -475,7 +432,7 @@
 
   @media (max-width: 640px) {
     .attendance-page {
-      background-image: linear-gradient(180deg, rgba(197, 115, 142, 0.035), transparent 180px);
+      background-image: linear-gradient(180deg, rgba(255, 106, 19, 0.035), transparent 180px);
     }
 
     .attendance-page [class~="rounded-card"] {
@@ -1061,3 +1018,9 @@ html.dark .bg-blue-50, html.dark .bg-sky-50, html.dark .bg-info-50 { background-
 html.dark .bg-success-50 { background-color: rgba(18,161,80,.14) !important; }
 html.dark .bg-error-50 { background-color: rgba(229,56,59,.14) !important; }
 html.dark .text-gray-700, html.dark .text-slate-700, html.dark .text-slate-600 { color: var(--ink-2) !important; }
+
+/* Dashboard hero cube */
+.dash-cube { --cube-half: 40px; animation: dash-cube-spin 18s linear infinite; }
+@media (min-width: 640px) { .dash-cube { --cube-half: 56px; } }
+@keyframes dash-cube-spin { from { transform: rotateX(-24deg) rotateY(0deg); } to { transform: rotateX(-24deg) rotateY(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dash-cube { animation: none; transform: rotateX(-24deg) rotateY(35deg); } }

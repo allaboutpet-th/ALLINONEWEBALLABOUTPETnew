@@ -288,7 +288,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
 
   // Daily trend: ยอดขายรวม + ยอดขาย LINE OA (extensible for future channels)
   const trendSeries = [
-    { label: 'ยอดขายรวม', color: '#C5738E', points: data.dailyTotals.map((d) => ({ label: d.date, value: d.amount })) },
+    { label: 'ยอดขายรวม', color: '#FF6A13', points: data.dailyTotals.map((d) => ({ label: d.date, value: d.amount })) },
     { label: 'ยอดขาย LINE OA', color: '#06C755', points: data.dailyLineOa.map((d) => ({ label: d.date, value: d.amount })) },
   ];
 
@@ -302,8 +302,8 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
   const vsBarData = [{
     label: 'ยอดขาย',
     values: [
-      { value: data.lineOaAmount, color: '#3FA66B', name: 'LINE OA' },
-      { value: data.storefrontAmount, color: '#EC4899', name: 'หน้าร้าน' },
+      { value: data.lineOaAmount, color: '#12A150', name: 'LINE OA' },
+      { value: data.storefrontAmount, color: '#FF6A13', name: 'หน้าร้าน' },
     ],
   }];
 
@@ -345,7 +345,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
         <CardBody>
           <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
             แนวโน้มยอดขายรายวัน
-            <HelpIcon text="กราฟเส้นแสดงยอดขายรวมและยอดขายจาก LINE OA กดที่ legend เพื่อเปิด/ปิดเส้นได้ ข้อมูลจาก sales_records" />
+            <HelpIcon text="กราฟเส้นแสดงยอดขายรวมและยอดขายจาก LINE OA กดที่ legend เพื่อเปิด/ปิดเส้นได้ ข้อมูลจากบันทึกยอดขาย" />
           </h3>
           {data.dailyTotals.every((d) => d.amount === 0) ? (
             <ChartEmptyState icon={<TrendingUp className="h-6 w-6" />} message="จะแสดงเมื่อมีบันทึกยอดขายในช่วงเวลานี้" />
@@ -398,7 +398,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
           <CardBody>
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               เปรียบเทียบยอดขายสาขา (รายวัน)
-              <HelpIcon text="กราฟเส้นเปรียบเทียบยอดขายรายวันของแต่ละสาขา จาก sales_records" />
+              <HelpIcon text="กราฟเส้นเปรียบเทียบยอดขายรายวันของแต่ละสาขา จากบันทึกยอดขาย" />
             </h3>
             {data.byBranchDaily.length === 0 ? (
               <ChartEmptyState icon={<TrendingUp className="h-6 w-6" />} message="จะแสดงเมื่อมียอดขายจากหลายสาขา" />
@@ -421,10 +421,10 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
             <h3 className="font-display text-lg text-primary-900 mb-4 flex items-center gap-1.5">
               <Users className="h-5 w-5 text-success-600" />
               ลูกค้าที่ซื้อจาก LINE OA (ล่าสุด)
-              <HelpIcon text="รายชื่อลูกค้าที่สั่งซื้อผ่าน LINE OA จาก online_orders + online_customers" />
+              <HelpIcon text="รายชื่อลูกค้าที่สั่งซื้อผ่าน LINE OA จากคำสั่งซื้อออนไลน์ + online_customers" />
             </h3>
             {data.lineOaCustomers.length === 0 ? (
-              <EmptyState icon={<Users className="h-8 w-8" />} title="ยังไม่มีลูกค้า LINE OA" description="ข้อมูลจาก online_orders จะแสดงที่นี่" />
+              <EmptyState icon={<Users className="h-8 w-8" />} title="ยังไม่มีลูกค้า LINE OA" description="ข้อมูลจากคำสั่งซื้อออนไลน์ จะแสดงที่นี่" />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -457,7 +457,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               <Trophy className="h-5 w-5 text-success-500" />
               สินค้า Top 10 จาก LINE OA
-              <HelpIcon text="สินค้าที่ขายผ่าน LINE OA เรียงตามมูลค่า จาก online_order_items" />
+              <HelpIcon text="สินค้าที่ขายผ่าน LINE OA เรียงตามมูลค่า จากรายการสินค้าออนไลน์" />
             </h3>
             {data.lineOaTopProducts.length === 0 ? (
               <ChartEmptyState icon={<Trophy className="h-6 w-6" />} message="จะแสดงเมื่อมีคำสั่งซื้อผ่าน LINE OA" />
@@ -497,7 +497,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               <Tag className="h-5 w-5 text-success-500" />
               ยอดขายแยกหมวดหมู่ — LINE OA
-              <HelpIcon text="ข้อมูลจาก online_order_items เท่านั้น ไม่ปนกับสต็อก/เบิกออก" />
+              <HelpIcon text="ข้อมูลจากรายการสินค้าออนไลน์ เท่านั้น ไม่ปนกับสต็อก/เบิกออก" />
             </h3>
             {data.lineOaByCategory.length === 0 ? (
               <ChartEmptyState icon={<Tag className="h-6 w-6" />} message="จะแสดงเมื่อมีคำสั่งซื้อผ่าน LINE OA" />
@@ -517,7 +517,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
             <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
               <Clock className="h-5 w-5 text-success-500" />
               ช่วงเวลาที่ขายดี — LINE OA
-              <HelpIcon text="ยอดขายแยกตามชั่วโมง จาก stock_movements withdraw_type = online_line" />
+              <HelpIcon text="ยอดขายแยกตามชั่วโมง จากการเคลื่อนไหวสต็อก ประเภทขาย LINE OA" />
             </h3>
             {data.byHourLineOa.length === 0 ? (
               <ChartEmptyState icon={<Clock className="h-6 w-6" />} message="จะแสดงเมื่อมีการยิงออกช่องทาง LINE OA" />
@@ -538,7 +538,7 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
         <CardBody>
           <h3 className="font-display text-lg text-primary-900 flex items-center gap-1.5">
             ยอดขาย LINE OA vs หน้าร้าน
-            <HelpIcon text="เปรียบเทียบยอดขายรวมจากบันทึกยอดขาย (sales_records) แยก LINE OA กับหน้าร้าน" />
+            <HelpIcon text="เปรียบเทียบยอดขายรวมจากบันทึกยอดขาย (บันทึกยอดขาย) แยก LINE OA กับหน้าร้าน" />
           </h3>
           {data.lineOaAmount === 0 && data.storefrontAmount === 0 ? (
             <ChartEmptyState icon={<BarChart3 className="h-6 w-6" />} message="จะแสดงเมื่อมีบันทึกยอดขายในช่วงเวลาที่เลือก" />
@@ -556,10 +556,10 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
           <CardBody>
             <h3 className="font-display text-lg text-primary-900 mb-4 flex items-center gap-1.5">
               บันทึกยอดขายล่าสุด
-              <HelpIcon text="10 รายการล่าสุดจาก sales_records" />
+              <HelpIcon text="10 รายการล่าสุดจากบันทึกยอดขาย" />
             </h3>
             {data.recentRecords.length === 0 ? (
-              <EmptyState icon={<ShoppingBag className="h-8 w-8" />} title="ยังไม่มีบันทึกยอดขาย" description="ข้อมูลจาก sales_records จะแสดงที่นี่" />
+              <EmptyState icon={<ShoppingBag className="h-8 w-8" />} title="ยังไม่มีบันทึกยอดขาย" description="ข้อมูลจากบันทึกยอดขาย จะแสดงที่นี่" />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -592,10 +592,10 @@ export function SalesTab({ dateRange, prevRange, branchId, userBranchIds }: {
             <h3 className="font-display text-lg text-primary-900 mb-4 flex items-center gap-1.5">
               <MessageCircle className="h-5 w-5 text-success-600" />
               การยิงออกช่องทาง LINE OA ล่าสุด
-              <HelpIcon text="10 รายการล่าสุดจาก stock_movements withdraw_type = online_line" />
+              <HelpIcon text="10 รายการล่าสุดจากการเคลื่อนไหวสต็อก ประเภทขาย LINE OA" />
             </h3>
             {data.recentLineOaMovements.length === 0 ? (
-              <EmptyState icon={<MessageCircle className="h-8 w-8" />} title="ยังไม่มีการยิงออก LINE OA" description="ข้อมูลจาก stock_movements จะแสดงที่นี่" />
+              <EmptyState icon={<MessageCircle className="h-8 w-8" />} title="ยังไม่มีการยิงออก LINE OA" description="ข้อมูลจากการเคลื่อนไหวสต็อก จะแสดงที่นี่" />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
