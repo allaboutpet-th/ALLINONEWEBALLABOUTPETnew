@@ -133,3 +133,66 @@ export async function loadSheetMonth(ymd: string): Promise<SheetDay[]> {
   if (!res.ok) throw new Error('ดาวน์โหลดไฟล์ไม่สำเร็จ (ไฟล์ต้องแชร์แบบ "ทุกคนที่มีลิงก์ดูได้")');
   return parseMonth(parseCsv(await res.text()));
 }
+
+// ---------- Record tabs (cases, warehouse damage, can packing) ----------
+
+/** Downloads any tab of the sheet by its name, as rows of trimmed cells. */
+export async function loadSheetTab(tab: string): Promise<string[][]> {
+  const gid = await findGid(tab);
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${ORDER_SHEET_ID}/export?format=csv&gid=${gid}`);
+  if (!res.ok) throw new Error('ดาวน์โหลดไฟล์ไม่สำเร็จ (ไฟล์ต้องแชร์แบบ "ทุกคนที่มีลิงก์ดูได้")');
+  return parseCsv(await res.text()).map((r) => r.map((c) => c.trim()));
+}
+
+/** d/m/y where y is CE (2026), BE (2569) or short BE (69) → YYYY-MM-DD, or null. */
+export function sheetDate(s: string): string | null {
+  const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (!m) return null;
+  let y = Number(m[3]);
+  if (y < 100) y += 2500;
+  if (y > 2400) y -= 543;
+  const iso = `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return new Date(`${iso}T00:00:00Z`).getUTCDate() === Number(m[1]) ? iso : null;
+}
+
+const money = (s: string) => { const n = parseFloat(s.replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : 0; };
+
+/** Rows of "บันทึกเคสประจำเดือน" after its header row (วันที่ | แฟลตฟอร์ม | ...). */
+export function parseCaseRows(rows: string[][]) {
+  return rows.flatMap((r) => {
+    const case_date = sheetDate(r[0] ?? '');
+    if (!case_date || !(r[4] || r[6])) return [];
+    return [{
+      case_date, platform: r[1] ?? '', store_name: r[2] ?? '', carrier: r[3] ?? '', order_number: r[4] ?? '',
+      request_type: (r[5] ?? '').replace(/\s+/g, ' ').trim(), product_name: r[6] ?? '', quantity: Math.round(money(r[7] ?? '')),
+      case_detail: r[8] ?? '', damage_amount: money(r[9] ?? ''), action_taken: r[10] ?? '', product_condition: r[11] ?? '',
+      claim_evidence: r[12] ?? '', claim_info_status: r[13] ?? '',
+      // The sheet splits claim status (O) and case status (P); the app keeps one status field.
+      claim_status: [r[14], r[15]].filter(Boolean).join(', '), return_address: r[16] ?? '',
+    }];
+  });
+}
+
+/** Rows of "บันทึกบัญชีค่าเสียหายคลัง": date | case code | product | problem | amount | status. */
+export function parseDamageRows(rows: string[][]) {
+  return rows.flatMap((r) => {
+    const damage_date = sheetDate(r[0] ?? '');
+    if (!damage_date || !(r[1] || r[2])) return [];
+    return [{ damage_date, case_code: r[1] ?? '', product_detail: r[2] ?? '', problem_description: r[3] ?? '', damage_amount: money(r[4] ?? ''), payment_status: r[5] ?? '' }];
+  });
+}
+
+/** Rows of "ติดตามผลการแพ็คกระป๋อง": date | order | product | qty | store | status. */
+export function parsePackingRows(rows: string[][]) {
+  return rows.flatMap((r) => {
+    const order_date = sheetDate(r[0] ?? '');
+    if (!order_date || !r[1]) return [];
+    return [{ order_date, order_number: r[1], product_detail: r[2] ?? '', quantity: Math.round(money(r[3] ?? '')) || 1, store_name: r[4] ?? '', status: r[5] ?? '' }];
+  });
+}
+
+export const RECORD_TABS = {
+  cases: 'บันทึกเคสประจำเดือน',
+  damage: 'บันทึกบัญชีค่าเสียหายคลัง',
+  packing: 'ติดตามผลการแพ็คกระป๋อง',
+} as const;
