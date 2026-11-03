@@ -12,7 +12,7 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
 
 const variantClasses: Record<CardVariant, string> = {
   light: 'm-card text-[var(--ink)]',
-  dark: 'text-white shadow-[0_10px_24px_rgba(242,78,10,.25)] [background:var(--brand-grad)]',
+  dark: 'text-white shadow-[0_10px_24px_rgb(var(--brand-rgb)/.25)] [background:var(--brand-grad)]',
   soft: 'bg-[var(--bg)] text-[var(--ink)]',
 };
 

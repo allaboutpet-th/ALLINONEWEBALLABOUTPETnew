@@ -477,7 +477,7 @@ function TiltHero({ children }: { children: React.ReactNode }) {
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         style={{ rotateX, rotateY, transformStyle: 'preserve-3d', background: 'var(--brand-grad)' }}
-        className="relative overflow-hidden rounded-[28px] shadow-[0_16px_40px_rgba(242,78,10,.28)]"
+        className="relative overflow-hidden rounded-[28px] shadow-[0_16px_40px_rgb(var(--brand-rgb)/.28)]"
       >
         <span className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10" />
         <span className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-white/[.07]" />

@@ -189,7 +189,7 @@ export function LeaveOT() {
                 aria-pressed={active}
                 className={`relative flex min-h-[64px] flex-col items-center justify-center rounded-2xl text-sm font-semibold transition-colors ${active ? 'text-white' : 'bg-[var(--bg)] text-[var(--ink-2)] hover:text-[var(--ink)]'}`}
               >
-                {active && <motion.span layoutId={`wo-${d.key}`} className="absolute inset-0 rounded-2xl shadow-[0_8px_18px_rgba(242,78,10,.28)]" style={{ background: 'var(--brand-grad)' }} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} />}
+                {active && <motion.span layoutId={`wo-${d.key}`} className="absolute inset-0 rounded-2xl shadow-[0_8px_18px_rgb(var(--brand-rgb)/.28)]" style={{ background: 'var(--brand-grad)' }} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} />}
                 <span className="relative text-base sm:hidden">{d.label.slice(0, 2)}</span>
                 <span className="relative hidden sm:inline">{d.label}</span>
                 <span className="relative mt-0.5 text-[11px] font-medium opacity-80">{active ? 'หยุด' : 'ทำงาน'}</span>

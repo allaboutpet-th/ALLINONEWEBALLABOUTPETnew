@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ChevronRight, BadgeCheck, UserRound, History, Receipt, Wallet, Settings, LogOut, Moon, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, BadgeCheck, UserRound, History, Receipt, Wallet, Settings, LogOut, Moon, SlidersHorizontal, Palette, Check } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { useAuth } from '@/lib/auth';
-import { useTheme } from '@/lib/theme';
+import { useTheme, THEME_PRESETS } from '@/lib/theme';
 import { useNav } from '@/components/mobile/Layout';
 import { MenuGroup, MenuRow, Sheet } from '@/components/mobile/ui';
 import { setHash } from '@/lib/hash';
@@ -10,7 +11,9 @@ const maskPhone = (p: string | null) => (p && p.length >= 6 ? `${p.slice(0, 2)}*
 
 export function MePage() {
   const { profile, roles, branches, access, signOut } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, preferences, setPreference } = useTheme();
+  const [colorOpen, setColorOpen] = useState(false);
+  const preset = THEME_PRESETS.find((p) => p.name === preferences.themePreset) ?? THEME_PRESETS[0];
   const { go } = useNav();
   const [confirm, setConfirm] = useState(false);
   if (!profile) return null;
@@ -39,7 +42,7 @@ export function MePage() {
             </button>
           </div>
           <p className="num mt-0.5 text-[15px] text-[var(--ink-2)]">{maskPhone(profile.phone)}</p>
-          <span className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-xl bg-[#EAF2FF] px-3 py-1.5 text-sm font-semibold text-[var(--link)]">
+          <span className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-xl bg-blue-500/10 px-3 py-1.5 text-sm font-semibold text-[var(--link)]">
             <BadgeCheck size={16} className="shrink-0" />
             <span className="truncate">
               {roles.map((r) => r.name).join(', ') || profile.position || 'พนักงาน'}
@@ -63,6 +66,7 @@ export function MePage() {
         <MenuGroup title="การตั้งค่า">
           <MenuRow icon={Settings} label="ตั้งค่าบัญชีและรหัสผ่าน" onClick={() => go('my_profile')} />
           <MenuRow icon={Moon} label="โหมดมืด" hint={theme === 'dark' ? 'เปิด' : 'ปิด'} onClick={toggleTheme} />
+          <MenuRow icon={Palette} label="สีธีม" hint={preset.label} onClick={() => setColorOpen(true)} />
           {access.system_settings !== 'none' && <MenuRow icon={SlidersHorizontal} label="ตั้งค่าระบบ" onClick={() => go('system_settings')} />}
         </MenuGroup>
 
@@ -70,6 +74,38 @@ export function MePage() {
           <MenuRow icon={LogOut} label="ออกจากระบบ" onClick={() => setConfirm(true)} />
         </MenuGroup>
       </div>
+
+      <Sheet open={colorOpen} onClose={() => setColorOpen(false)} title="เลือกสีธีม">
+        <p className="-mt-2 mb-4 text-sm text-[var(--ink-2)]">ปุ่ม แถบ และกราฟหลักของทั้งเว็บจะเปลี่ยนตามสีที่เลือก</p>
+        {(['main', 'extra'] as const).map((g) => (
+          <div key={g} className="mb-4">
+            <p className="mb-2 text-sm font-semibold text-[var(--ink-3)]">{g === 'main' ? 'สีหลัก' : 'สีอื่นๆ'}</p>
+            <div className={`grid gap-2 ${g === 'main' ? 'grid-cols-3' : 'grid-cols-5'}`}>
+              {THEME_PRESETS.filter((p) => p.group === g).map((p) => {
+                const on = p.name === preset.name;
+                return (
+                  <motion.button
+                    key={p.name}
+                    whileTap={{ scale: 0.92 }}
+                    onClick={() => setPreference('themePreset', p.name)}
+                    aria-pressed={on}
+                    aria-label={`สี${p.label}`}
+                    className={`flex flex-col items-center gap-1.5 rounded-2xl p-2 transition ${on ? 'bg-[var(--bg)]' : ''}`}
+                  >
+                    <span
+                      className={`grid place-items-center rounded-full text-white shadow-md ring-offset-2 ring-offset-[var(--surface)] transition ${g === 'main' ? 'h-14 w-14' : 'h-11 w-11'} ${on ? 'ring-2 ring-[var(--ink)]' : ''}`}
+                      style={{ background: `linear-gradient(160deg, ${p.color}cc, ${p.color})` }}
+                    >
+                      {on && <Check size={g === 'main' ? 24 : 18} />}
+                    </span>
+                    <span className="text-xs font-medium text-[var(--ink-2)]">{p.label}</span>
+                  </motion.button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </Sheet>
 
       <Sheet open={confirm} onClose={() => setConfirm(false)} title="ออกจากระบบ?">
         <p className="text-[var(--ink-2)]">คุณต้องเข้าสู่ระบบใหม่ด้วยอีเมลและรหัสผ่านในครั้งถัดไป</p>

@@ -450,7 +450,7 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
   return (
     <div className="space-y-5">
       {/* Hero: clock + big check-in button */}
-      <div className="relative overflow-hidden rounded-[32px] px-4 pb-8 pt-6 text-white shadow-[0_14px_36px_rgba(242,78,10,.28)]" style={{ background: 'var(--brand-grad)' }}>
+      <div className="relative overflow-hidden rounded-[32px] px-4 pb-8 pt-6 text-white shadow-[0_14px_36px_rgb(var(--brand-rgb)/.28)]" style={{ background: 'var(--brand-grad)' }}>
         <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -left-10 bottom-24 h-40 w-40 rounded-full bg-white/[.07]" />
 

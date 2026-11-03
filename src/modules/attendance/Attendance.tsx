@@ -76,7 +76,7 @@ export function Attendance() {
                       {isActive && (
                         <motion.span
                           layoutId="att-tab-pill"
-                          className="absolute inset-0 rounded-2xl shadow-[0_8px_18px_rgba(242,78,10,.28)]"
+                          className="absolute inset-0 rounded-2xl shadow-[0_8px_18px_rgb(var(--brand-rgb)/.28)]"
                           style={{ background: 'var(--brand-grad)' }}
                           transition={{ type: 'spring', stiffness: 480, damping: 38 }}
                         />

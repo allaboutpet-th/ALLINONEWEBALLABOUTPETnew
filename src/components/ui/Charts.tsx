@@ -5,7 +5,8 @@ import {
 import { useId, useState, type ReactNode } from 'react';
 
 /** Brand-first categorical order (validated: lightness band, chroma floor, normal-vision separation). */
-export const CHART_PALETTE = ['#FF6A13', '#2F7CF6', '#12A150', '#8B5CF6', '#E5A50A', '#E8488B', '#0FA3B1'];
+// Slot 0 follows the chosen theme colour; the rest are fixed.
+export const CHART_PALETTE = ['var(--brand)', '#2F7CF6', '#12A150', '#8B5CF6', '#E5A50A', '#E8488B', '#0FA3B1'];
 const BRAND = CHART_PALETTE[0];
 
 // Neutral greys that read on both the light and the dark surface.
@@ -296,7 +297,7 @@ export function BarChart({ data, height = 240, valueFormatter }: {
           <CartesianGrid stroke={GRID} vertical={false} />
           <XAxis dataKey="label" tick={axisTick} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={8} />
           <YAxis tick={axisTick} axisLine={false} tickLine={false} width={44} ticks={ticks} domain={[0, ticks[ticks.length - 1]]} tickFormatter={fmtShort} />
-          <Tooltip content={<Tip />} cursor={{ fill: 'rgba(255,106,19,.07)', radius: 8 } as never} wrapperStyle={{ zIndex: 50, outline: 'none' }} />
+          <Tooltip content={<Tip />} cursor={{ fill: 'rgb(var(--brand-rgb)/.07)', radius: 8 } as never} wrapperStyle={{ zIndex: 50, outline: 'none' }} />
           {visibleIdx.map((i) => (
             <Bar key={i} dataKey={`v${i}`} name={series[i].name} fill={`url(#b${gid}${i})`} radius={[8, 8, 2, 2]} maxBarSize={36}
               animationBegin={i * 120} animationDuration={DURATION} animationEasing={EASE}>

@@ -97,7 +97,7 @@ export function Dashboard({ onNavigateModule }: { onNavigateModule?: (key: strin
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-[28px] p-5 text-white shadow-[0_16px_40px_rgba(242,78,10,.28)] sm:p-7"
+        className="relative overflow-hidden rounded-[28px] p-5 text-white shadow-[0_16px_40px_rgb(var(--brand-rgb)/.28)] sm:p-7"
         style={{ background: 'var(--brand-grad)' }}
       >
         <span className="pointer-events-none absolute -left-16 -bottom-24 h-64 w-64 rounded-full bg-white/[.07]" />

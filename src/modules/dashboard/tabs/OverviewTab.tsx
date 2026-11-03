@@ -47,7 +47,7 @@ const WITHDRAW_LABELS: Record<string, string> = {
 };
 
 const WITHDRAW_COLORS: Record<string, string> = {
-  storefront: '#FF6A13',
+  storefront: 'var(--brand)',
   line_branch: '#2F7CF6',
   online_line: '#12A150',
   online_tiktok: '#0FA3B1',
@@ -356,7 +356,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
                   {data.topProducts.map((p, i) => {
                     const totalAmount = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
                     const share = (p.amount / totalAmount) * 100;
-                    const colors = ['#FF6A13', '#E5A50A', '#12A150', '#0FA3B1', '#8B5CF6'];
+                    const colors = ['var(--brand)', '#E5A50A', '#12A150', '#0FA3B1', '#8B5CF6'];
                     return (
                       <div key={i} style={{ width: `${share}%`, backgroundColor: colors[i] ?? '#94A3B8' }} />
                     );
@@ -367,7 +367,7 @@ export function OverviewTab({ dateRange, branchId, userBranchIds, onNavigate }: 
                   {data.topProducts.map((p, i) => {
                     const totalAmount = data.topProducts.reduce((s, x) => s + x.amount, 0) || 1;
                     const share = (p.amount / totalAmount) * 100;
-                    const colors = ['#FF6A13', '#E5A50A', '#12A150', '#0FA3B1', '#8B5CF6'];
+                    const colors = ['var(--brand)', '#E5A50A', '#12A150', '#0FA3B1', '#8B5CF6'];
                     return (
                       <div key={i} className="flex items-center gap-3 rounded-lg px-2 py-1.5 transition hover:bg-surface-50 dark:hover:bg-surface-800">
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: colors[i] ?? '#94A3B8' }} />

@@ -55,7 +55,7 @@ export function SystemSettings({ onNavigate }: Props) {
       <motion.section
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-[24px] p-5 text-white shadow-[0_12px_30px_rgba(242,78,10,.25)] sm:p-6"
+        className="relative overflow-hidden rounded-[24px] p-5 text-white shadow-[0_12px_30px_rgb(var(--brand-rgb)/.25)] sm:p-6"
         style={{ background: 'var(--brand-grad)' }}
       >
         <span className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/10" />

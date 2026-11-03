@@ -25,7 +25,7 @@ export function StatCard({ label, value, hint, icon, variant = 'light', animate 
       animate={{ opacity: 1, y: 0 }}
       whileHover={{ y: -2 }}
       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-      className={`group relative overflow-hidden rounded-[18px] p-3.5 sm:p-5 ${isDark ? 'text-white shadow-[0_10px_24px_rgba(242,78,10,.25)]' : 'm-card text-[var(--ink)]'} ${className}`}
+      className={`group relative overflow-hidden rounded-[18px] p-3.5 sm:p-5 ${isDark ? 'text-white shadow-[0_10px_24px_rgb(var(--brand-rgb)/.25)]' : 'm-card text-[var(--ink)]'} ${className}`}
       style={isDark ? { background: 'var(--brand-grad)' } : undefined}
     >
       {isDark && <span className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/10" />}
@@ -33,7 +33,7 @@ export function StatCard({ label, value, hint, icon, variant = 'light', animate 
         <div className="min-w-0 flex-1">
           <p className={`line-clamp-2 text-xs font-medium sm:text-sm ${isDark ? 'text-white/85' : 'text-[var(--ink-2)]'}`}>{label}</p>
           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <p aria-label={`${label}: ${String(value)}`} className="num text-[clamp(18px,5.2vw,28px)] font-bold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-[28px]">
+            <p aria-label={`${label}: ${String(value)}`} className="num whitespace-nowrap text-[clamp(15px,4.6vw,28px)] font-bold leading-tight tracking-tight sm:text-[26px] lg:text-[28px]">
               {value}
             </p>
             {trend !== undefined && (

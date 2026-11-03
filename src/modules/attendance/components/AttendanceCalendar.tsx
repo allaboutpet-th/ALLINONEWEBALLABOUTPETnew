@@ -392,7 +392,7 @@ export function AttendanceCalendar() {
                       isActive ? 'text-white' : hol ? 'bg-red-500/[.06] hover:bg-red-500/10' : 'hover:bg-[var(--bg)]'
                     }`}
                   >
-                    {isActive && <motion.span layoutId="cal-active" className="absolute inset-0 rounded-xl shadow-[0_8px_18px_rgba(242,78,10,.28)] sm:rounded-2xl" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
+                    {isActive && <motion.span layoutId="cal-active" className="absolute inset-0 rounded-xl shadow-[0_8px_18px_rgb(var(--brand-rgb)/.28)] sm:rounded-2xl" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
                     <span className={`num relative grid h-7 w-7 place-items-center rounded-full text-sm font-bold ${isToday && !isActive ? 'bg-[var(--brand-50)] text-[var(--brand)] ring-2 ring-[var(--brand)]' : ''} ${!isActive && hol ? 'text-[var(--danger)]' : ''}`}>
                       {Number(d.slice(8))}
                     </span>

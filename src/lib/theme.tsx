@@ -10,16 +10,23 @@ type SidebarCollapseMode = 'icon' | 'offcanvas';
 
 export interface ThemePreset {
   name: string;
+  label: string;
+  /** 'main' = the shop's headline colours; 'extra' = additional choices. */
+  group: 'main' | 'extra';
   color: string;
   colorDark: string;
 }
 
+// Old stored names (Soft Pop, Ocean Blue…) still resolve, so saved preferences keep working.
 export const THEME_PRESETS: ThemePreset[] = [
-  { name: 'Soft Pop', color: '#F97316', colorDark: '#FB923C' },
-  { name: 'Ocean Blue', color: '#3B82F6', colorDark: '#60A5FA' },
-  { name: 'Forest Green', color: '#10B981', colorDark: '#34D399' },
-  { name: 'Midnight', color: '#6C5CE7', colorDark: '#7C6DF7' },
-  { name: 'Rose', color: '#EC4899', colorDark: '#F472B6' },
+  { name: 'Soft Pop', label: 'ส้ม', group: 'main', color: '#FF6A13', colorDark: '#FF7A2E' },
+  { name: 'Rose', label: 'ชมพู', group: 'main', color: '#E8488B', colorDark: '#F06AA2' },
+  { name: 'Honey', label: 'เหลืองทอง', group: 'main', color: '#E0920B', colorDark: '#F2A81D' },
+  { name: 'Ocean Blue', label: 'ฟ้า', group: 'extra', color: '#2F7CF6', colorDark: '#4A8EF8' },
+  { name: 'Forest Green', label: 'เขียว', group: 'extra', color: '#12A150', colorDark: '#22B862' },
+  { name: 'Midnight', label: 'ม่วง', group: 'extra', color: '#7C5CFC', colorDark: '#8F75FD' },
+  { name: 'Cherry', label: 'แดง', group: 'extra', color: '#E5383B', colorDark: '#EE5255' },
+  { name: 'Teal', label: 'เขียวน้ำทะเล', group: 'extra', color: '#0FA3B1', colorDark: '#20B8C6' },
 ];
 
 export const AVAILABLE_FONTS = ['Noto Sans Thai', 'Inter', 'IBM Plex Sans Thai', 'Sarabun'];
@@ -114,6 +121,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.style.setProperty('--app-accent', color);
     root.style.setProperty('--app-accent-hover', shadeColor(color, -15));
     root.style.setProperty('--app-accent-light', shadeColor(color, 40));
+    applyBrand(root, color, theme === 'dark');
   }, [theme, preferences.themePreset]);
 
   // Listen for system theme changes when in system mode
@@ -185,3 +193,36 @@ export function useTheme() {
 }
 
 export type { ThemeMode, ResolvedTheme, Preferences, PageLayout, NavbarBehavior, SidebarStyle, SidebarCollapseMode };
+
+/* ---- brand colour tokens ---- */
+const hexRgb = (hex: string) => {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const mix = (a: number[], b: number[], t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const rgbStr = (c: number[]) => c.join(' ');
+const hexStr = (c: number[]) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** Writes --brand*, the gradient and the tailwind primary-50…700 channels for one base colour. */
+export function applyBrand(root: HTMLElement, base: string, dark: boolean) {
+  const c = hexRgb(base);
+  const W = [255, 255, 255];
+  const K = [0, 0, 0];
+  const page = [18, 17, 16];
+  const steps: Record<string, number[]> = {
+    '50': dark ? mix(page, c, 0.22) : mix(W, c, 0.08),
+    '100': dark ? mix(page, c, 0.32) : mix(W, c, 0.16),
+    '200': mix(W, c, 0.32),
+    '300': mix(W, c, 0.55),
+    '400': mix(W, c, 0.78),
+    '500': c,
+    '600': mix(c, K, 0.1),
+    '700': mix(c, K, 0.28),
+  };
+  for (const [k, v] of Object.entries(steps)) root.style.setProperty(`--p-${k}`, rgbStr(v));
+  root.style.setProperty('--brand', base);
+  root.style.setProperty('--brand-rgb', rgbStr(c));
+  root.style.setProperty('--brand-600', hexStr(steps['600']));
+  root.style.setProperty('--brand-50', hexStr(steps['50']));
+  root.style.setProperty('--brand-grad', `linear-gradient(160deg, ${hexStr(mix(c, W, 0.14))} 0%, ${base} 45%, ${hexStr(mix(c, K, 0.08))} 100%)`);
+}

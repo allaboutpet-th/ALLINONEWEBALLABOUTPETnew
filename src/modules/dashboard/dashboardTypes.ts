@@ -18,7 +18,7 @@ export const TABS: TabDef[] = [
 
 // Channel colours follow the shared chart palette (brand orange first).
 export const PLATFORM_COLORS: Record<string, string> = {
-  storefront: '#FF6A13',
+  storefront: 'var(--brand)',
   online_line: '#12A150',
   online_tiktok: '#0FA3B1',
   online_shopee: '#E5A50A',
@@ -34,7 +34,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
 };
 
 // One colour per branch, fixed order (same as CHART_PALETTE).
-export const BRANCH_CHART_COLORS = ['#FF6A13', '#2F7CF6', '#12A150', '#8B5CF6', '#E5A50A', '#E8488B', '#0FA3B1', '#84CC16'];
+export const BRANCH_CHART_COLORS = ['var(--brand)', '#2F7CF6', '#12A150', '#8B5CF6', '#E5A50A', '#E8488B', '#0FA3B1', '#84CC16'];
 
 export const fmtBaht = (n: number) => `฿${n.toLocaleString('th-TH', { maximumFractionDigits: 0 })}`;
 export const fmtBaht2 = (n: number) => `฿${n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
