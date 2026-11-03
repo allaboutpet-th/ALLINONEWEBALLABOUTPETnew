@@ -333,7 +333,8 @@ export function DonutChart({ data, size = 200, centerLabel, centerValue, valueFo
   const shownLabel = active ? `${active.label} · ${((active.value / visibleTotal) * 100).toFixed(1)}%` : centerLabel ?? 'รวมทั้งหมด';
 
   return (
-    <div className="flex flex-col items-center gap-5 sm:flex-row sm:gap-8">
+    // Wraps on the card's own width (not the screen), so the legend drops below the ring in narrow cards.
+    <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-4">
       <div className="relative shrink-0" style={{ width: size, height: size }}>
         <ResponsiveContainer width={size} height={size}>
           <RPieChart>
@@ -365,7 +366,7 @@ export function DonutChart({ data, size = 200, centerLabel, centerValue, valueFo
           <p className="mt-1 line-clamp-2 text-[11px] text-[var(--ink-3)]">{shownLabel}</p>
         </div>
       </div>
-      <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:min-w-[16rem] sm:flex-1">
+      <div className="flex min-w-[14rem] max-w-full flex-1 flex-col gap-1">
         {data.map((slice, i) => {
           const off = hidden.has(i);
           const vi = visible.findIndex((v) => v.i === i);
