@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { Button, Modal } from '@/components/ui';
 import type { AttendanceRecord, Profile, Shift, Branch, Holiday } from '@/lib/types';
 import { bangkokToday, toBangkokDate, formatBangkokTime } from '@/lib/timezone';
+import { BranchSelect, isBuddy } from './kit';
 
 const WEEKDAYS = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
 const MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -58,7 +59,7 @@ export function AttendanceCalendar() {
   const [manualOut, setManualOut] = useState('');
   const [saving, setSaving] = useState(false);
   const [filterShiftId, setFilterShiftId] = useState<string | null>(null);
-  const [filterBranchId, setFilterBranchId] = useState<string | null>(null);
+  const [filterBranchId, setFilterBranchId] = useState<string | null>(activeBranch?.id ?? null);
   const [usualShiftMap] = useState<Record<string, string>>({});
   const [pickedDay, setPickedDay] = useState<string | null>(null);
 
@@ -78,9 +79,9 @@ export function AttendanceCalendar() {
     let profQuery = supabase.from('profiles').select('id, full_name').eq('status', 'active');
     let shiftQuery = supabase.from('shifts').select('*').eq('is_active', true);
 
-    if (activeBranch) {
-      attQuery = attQuery.eq('branch_id', activeBranch.id);
-      shiftQuery = shiftQuery.eq('branch_id', activeBranch.id);
+    if (filterBranchId) {
+      attQuery = attQuery.eq('branch_id', filterBranchId);
+      shiftQuery = shiftQuery.eq('branch_id', filterBranchId);
     }
 
     if (!isPrivileged && profile) {
@@ -113,7 +114,7 @@ export function AttendanceCalendar() {
     }
 
     setLoading(false);
-  }, [year, month, activeBranch, isPrivileged, profile]);
+  }, [year, month, filterBranchId, isPrivileged, profile]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -145,13 +146,16 @@ export function AttendanceCalendar() {
     return cells;
   }, [year, month]);
 
+  const buddyIds = useMemo(() => new Set((allBranches.length > 0 ? allBranches : branches).filter(isBuddy).map((b) => b.id)), [allBranches, branches]);
+
   const filteredRecords = useMemo(() => {
     return records.filter((r) => {
       if (filterShiftId && r.shift_id !== filterShiftId) return false;
       if (filterBranchId && r.branch_id !== filterBranchId) return false;
+      if (!filterBranchId && r.branch_id && buddyIds.has(r.branch_id)) return false;
       return true;
     });
-  }, [records, filterShiftId, filterBranchId]);
+  }, [records, filterShiftId, filterBranchId, buddyIds]);
 
   const recordsByDate = useMemo(() => {
     const map = new Map<string, AttendanceRecord[]>();
@@ -167,11 +171,11 @@ export function AttendanceCalendar() {
   const holidaysByDate = useMemo(() => {
     const map = new Map<string, Holiday>();
     for (const h of holidays) {
-      if (activeBranch && h.branch_id && h.branch_id !== activeBranch.id) continue;
+      if (filterBranchId && h.branch_id && h.branch_id !== filterBranchId) continue;
       map.set(h.date, h);
     }
     return map;
-  }, [holidays, activeBranch]);
+  }, [holidays, filterBranchId]);
 
   const todayStr = bangkokToday();
 
@@ -326,7 +330,7 @@ export function AttendanceCalendar() {
           <span className="pointer-events-none absolute -right-10 -top-14 h-40 w-40 rounded-full bg-white/10" />
           <button onClick={prevMonth} aria-label="เดือนก่อนหน้า" className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/15 transition hover:bg-white/25 active:scale-95"><ChevronLeft size={22} /></button>
           <div className="relative min-w-0 flex-1 text-center">
-            <p className="text-xs text-white/80">ปฏิทินกะ · {activeBranch?.name ?? 'ทุกสาขา'}</p>
+            <p className="text-xs text-white/80">ปฏิทินกะ · {(allBranches.length > 0 ? allBranches : branches).find((b) => b.id === filterBranchId)?.name ?? 'ทุกสาขา'}</p>
             <AnimatePresence mode="wait" initial={false}>
               <motion.p key={`${year}-${month}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }} className="truncate text-xl font-bold sm:text-2xl">
                 {MONTHS[month]} {year + 543}
@@ -339,12 +343,7 @@ export function AttendanceCalendar() {
           <button onClick={() => { setPickedDay(null); setCurrentDate(new Date()); }} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] transition hover:text-[var(--ink)]">
             <CalendarDays size={16} /> วันนี้
           </button>
-          {!activeBranch && allBranches.length > 1 && (
-            <select aria-label="กรองสาขา" value={filterBranchId ?? ''} onChange={(e) => setFilterBranchId(e.target.value || null)} className="min-h-[40px] rounded-full bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] outline-none">
-              <option value="">ทุกสาขา</option>
-              {allBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          )}
+          <BranchSelect branches={allBranches.length > 0 ? allBranches : branches} value={filterBranchId ?? ''} onChange={(id) => setFilterBranchId(id || null)} />
           {shifts.length > 1 && (
             <select aria-label="กรองกะ" value={filterShiftId ?? ''} onChange={(e) => setFilterShiftId(e.target.value || null)} className="min-h-[40px] rounded-full bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] outline-none">
               <option value="">ทุกกะ</option>

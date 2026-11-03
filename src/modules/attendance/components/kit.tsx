@@ -119,3 +119,23 @@ export function Item({ i = 0, children }: { i?: number; children: ReactNode }) {
     </motion.li>
   );
 }
+
+/** Buddy is a partner store, not one of our branches: never listed or counted in attendance. */
+export const isBuddy = (b: { name: string }) => /บัดดี้|buddy/i.test(b.name);
+
+/** Pill-shaped branch picker with an "all branches" option ('' = all). */
+export function BranchSelect({ branches, value, onChange }: { branches: { id: string; name: string }[]; value: string; onChange: (id: string) => void }) {
+  const list = branches.filter((b) => !isBuddy(b));
+  if (list.length < 2) return null;
+  return (
+    <select
+      aria-label="เลือกสาขา"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="min-h-[40px] max-w-full rounded-full bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] outline-none"
+    >
+      <option value="">ทุกสาขา</option>
+      {list.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+    </select>
+  );
+}

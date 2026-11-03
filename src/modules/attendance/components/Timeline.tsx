@@ -4,6 +4,7 @@ import { Clock, Radio } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import type { AttendanceRecord, Profile, Shift } from '@/lib/types';
+import { BranchSelect, isBuddy } from './kit';
 import { bangkokToday, formatBangkokTime, formatDuration } from '@/lib/timezone';
 
 type Row = AttendanceRecord & { profile?: Profile };
@@ -26,7 +27,8 @@ const initial = (name?: string | null) => {
 };
 
 export function Timeline() {
-  const { activeBranch } = useAuth();
+  const { activeBranch, branches } = useAuth();
+  const [branchId, setBranchId] = useState(activeBranch?.id ?? '');
   const [records, setRecords] = useState<Row[]>([]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,15 +46,16 @@ export function Timeline() {
       .select('*, profile:profiles(id, full_name)')
       .gte('check_in_at', `${bangkokToday()}T00:00:00+07:00`)
       .order('check_in_at', { ascending: true });
-    if (activeBranch?.id) attendanceQuery = attendanceQuery.eq('branch_id', activeBranch.id);
+    if (branchId) attendanceQuery = attendanceQuery.eq('branch_id', branchId);
     const [att, sh] = await Promise.all([
       attendanceQuery,
       supabase.from('shifts').select('*').eq('is_active', true),
     ]);
-    if (att.data) setRecords(att.data as Row[]);
+    const buddy = new Set(branches.filter(isBuddy).map((b) => b.id));
+    if (att.data) setRecords((att.data as Row[]).filter((r) => !r.branch_id || !buddy.has(r.branch_id)));
     if (sh.data) setShifts(sh.data as Shift[]);
     setLoading(false);
-  }, [activeBranch?.id]);
+  }, [branchId, branches]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -91,7 +94,7 @@ export function Timeline() {
           <span className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/10" />
           <div className="relative flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-sm text-white/80">ไทม์ไลน์วันนี้ · {activeBranch?.name ?? 'ทุกสาขา'}</p>
+              <p className="text-sm text-white/80">ไทม์ไลน์วันนี้ · {branches.find((b) => b.id === branchId)?.name ?? 'ทุกสาขา'}</p>
               <p className="num mt-1 text-3xl font-bold">{formatBangkokTime(now.toISOString())}</p>
             </div>
             <span className={`inline-flex min-h-[32px] items-center gap-2 rounded-full px-3 text-xs font-semibold ${realtimeConnected ? 'bg-[#fff] text-[var(--success)]' : 'bg-white/20 text-white'}`}>
@@ -112,6 +115,7 @@ export function Timeline() {
         </section>
 
         <section className="m-card p-3 sm:p-5">
+          <div className="mb-3 empty:hidden"><BranchSelect branches={branches} value={branchId} onChange={setBranchId} /></div>
           {loading ? (
             <div className="space-y-3" aria-busy="true" aria-label="กำลังโหลด">{[0, 1, 2, 3].map((i) => <div key={i} className="h-12 animate-pulse rounded-2xl bg-[var(--bg)]" />)}</div>
           ) : records.length === 0 ? (

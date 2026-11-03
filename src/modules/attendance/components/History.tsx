@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { Button, Modal } from '@/components/ui';
 import type { AttendanceRecord, Profile, Shift } from '@/lib/types';
+import { BranchSelect, isBuddy } from './kit';
 import { formatBangkokTime, formatDuration, toBangkokDatetimeLocal, fromBangkokDatetimeLocal } from '@/lib/timezone';
 
 type Row = AttendanceRecord & { profile?: Profile };
@@ -41,7 +42,8 @@ const BAR_LEN = 18 * 60;
 const pct = (min: number) => Math.min(100, Math.max(0, ((min - BAR_START) / BAR_LEN) * 100));
 
 export function History() {
-  const { user, access, hasRole, activeBranch } = useAuth();
+  const { user, access, hasRole, activeBranch, branches } = useAuth();
+  const [branchId, setBranchId] = useState(activeBranch?.id ?? '');
   const [records, setRecords] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Row | null>(null);
@@ -111,15 +113,14 @@ export function History() {
       .or(`and(check_in_at.gte.${from},check_in_at.lt.${to}),and(check_in_at.is.null,created_at.gte.${from},created_at.lt.${to})`)
       .order('check_in_at', { ascending: false, nullsFirst: false })
       .limit(2000);
-    if (!canManageAll) {
-      query = query.eq('user_id', user.id);
-    } else if (activeBranch) {
-      query = query.eq('branch_id', activeBranch.id);
-    }
+    if (!canManageAll) query = query.eq('user_id', user.id);
+    if (branchId) query = query.eq('branch_id', branchId);
     const { data } = await query;
-    setRecords((data ?? []) as Row[]);
+    // "All branches" still leaves out Buddy.
+    const buddy = new Set(branches.filter(isBuddy).map((b) => b.id));
+    setRecords(((data ?? []) as Row[]).filter((r) => !r.branch_id || !buddy.has(r.branch_id)));
     setLoading(false);
-  }, [user, canManageAll, activeBranch, month]);
+  }, [user, canManageAll, branchId, branches, month]);
 
   useEffect(() => { loadRecords(); }, [loadRecords]);
 
@@ -241,6 +242,7 @@ export function History() {
           </div>
 
           <div className="space-y-3 p-3 sm:p-4">
+            <BranchSelect branches={branches} value={branchId} onChange={setBranchId} />
             {canManageAll && (
               <label className="relative block">
                 <span className="sr-only">ค้นหาพนักงาน</span>
