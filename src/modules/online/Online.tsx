@@ -33,16 +33,16 @@ export function Online() {
     <div className="space-y-6">
       {/* Breadcrumb + heading */}
       <div>
-        <p style={{ fontSize: '12px', color: '#BCB8C0', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600 }}>
+        <p style={{ fontSize: '12px', color: 'var(--ink-3)', letterSpacing: '0.04em', textTransform: 'uppercase', fontWeight: 600 }}>
           LINE OA
         </p>
-        <h1 style={{ fontSize: '28px', fontWeight: 700, color: '#37173C', marginTop: '2px', lineHeight: 1.2 }}>
+        <h1 style={{ fontSize: '28px', fontWeight: 700, color: 'var(--ink)', marginTop: '2px', lineHeight: 1.2 }}>
           LINE OA
         </h1>
       </div>
 
       {/* Tab bar */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b pb-px" style={{ borderColor: '#ECE7DF' }}>
+      <div className="flex items-center gap-1 overflow-x-auto border-b pb-px" style={{ borderColor: 'var(--line)' }}>
         {TABS.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -53,7 +53,7 @@ export function Online() {
               className="flex items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium transition"
               style={{
                 borderBottom: isActive ? '2px solid #06C755' : '2px solid transparent',
-                color: isActive ? '#06C755' : '#8D8994',
+                color: isActive ? '#06C755' : 'var(--ink-2)',
               }}
             >
               <Icon className="h-4 w-4" />

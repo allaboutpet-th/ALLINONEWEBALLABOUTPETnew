@@ -86,7 +86,7 @@ export function Stock() {
           {selectedProductId && (
             <div className="fixed inset-0 z-50 overflow-y-auto bg-black/30 backdrop-blur-sm">
               <div className="min-h-screen px-2 py-4 sm:px-4 sm:py-8">
-                <div className="mx-auto max-w-6xl rounded-card bg-white shadow-xl">
+                <div className="mx-auto max-w-6xl overflow-hidden rounded-[28px] bg-white shadow-xl animate-fade-in-up">
                   <div className="sticky top-0 z-10 flex items-center justify-between border-b border-surface-100 bg-white px-6 py-3">
                     <button
                       onClick={closeDetail}

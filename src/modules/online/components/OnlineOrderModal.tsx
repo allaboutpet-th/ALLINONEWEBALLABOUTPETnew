@@ -45,13 +45,13 @@ interface CartItem {
 
 const EMBER = '#06C755';
 const EMBER_WASH = '#E7F7EE';
-const INK = '#16181A';
-const INK_SOFT = '#85837C';
-const INK_FAINT = '#B5B2A8';
-const LINE_COLOR = '#E5E2DA';
+const INK = 'var(--ink)';
+const INK_SOFT = 'var(--ink-2)';
+const INK_FAINT = 'var(--ink-3)';
+const LINE_COLOR = 'var(--line)';
 const GREEN = '#05A847';
-const PAPER = '#F5F4F0';
-const PANEL = '#FFFFFF';
+const PAPER = 'var(--bg)';
+const PANEL = 'var(--surface)';
 
 const fmtBaht = (v: number) => `฿${Number(v).toLocaleString('th-TH', { maximumFractionDigits: 0 })}`;
 
@@ -450,13 +450,13 @@ export function QuickOrderModal({ onClose, onSaved }: QuickOrderModalProps) {
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4"
-        style={{ background: 'rgba(0,0,0,0.35)' }}
+        className="fixed inset-0 z-[100] flex items-center justify-center p-0 backdrop-blur-[3px] sm:p-4"
+        style={{ background: 'rgba(0,0,0,0.4)' }}
         onClick={onClose}
       >
         {/* Modal panel */}
         <div
-          className="relative w-full max-w-5xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden sm:rounded-[14px]"
+          className="relative w-full max-w-5xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden animate-fade-in-up sm:rounded-[28px] sm:shadow-[0_24px_60px_rgba(0,0,0,.22)]"
           style={{ background: PAPER, border: `1px solid ${LINE_COLOR}` }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -486,7 +486,7 @@ export function QuickOrderModal({ onClose, onSaved }: QuickOrderModalProps) {
 
           {/* Error banner */}
           {error && (
-            <div className="mx-6 mt-4 rounded-[10px] px-4 py-3 text-sm" style={{ background: EMBER_WASH, color: EMBER, border: `1px solid ${EMBER}33` }}>
+            <div className="mx-6 mt-4 rounded-[10px] px-4 py-3 text-sm" style={{ background: EMBER_WASH, color: EMBER, border: `1px solid color-mix(in srgb, ${EMBER} 20%, transparent)` }}>
               {error}
             </div>
           )}
@@ -635,7 +635,7 @@ export function QuickOrderModal({ onClose, onSaved }: QuickOrderModalProps) {
                         style={{
                           width: '6px', height: '6px', background: EMBER,
                           left: '-3px', top: '-2.5px',
-                          boxShadow: `0 0 6px 2px ${EMBER}66`,
+                          boxShadow: `0 0 6px 2px color-mix(in srgb, ${EMBER} 40%, transparent)`,
                         }}
                       />
                     </div>
@@ -643,7 +643,7 @@ export function QuickOrderModal({ onClose, onSaved }: QuickOrderModalProps) {
                   {/* Mobile laser line (within column) */}
                   <div className="absolute left-0 right-0 top-0 flex items-center lg:hidden" style={{ height: '1px' }}>
                     <div className="relative" style={{ width: '100%', height: '1px', background: EMBER }}>
-                      <div className="absolute rounded-full" style={{ width: '6px', height: '6px', background: EMBER, left: '-3px', top: '-2.5px', boxShadow: `0 0 6px 2px ${EMBER}66` }} />
+                      <div className="absolute rounded-full" style={{ width: '6px', height: '6px', background: EMBER, left: '-3px', top: '-2.5px', boxShadow: `0 0 6px 2px color-mix(in srgb, ${EMBER} 40%, transparent)` }} />
                     </div>
                   </div>
 
@@ -704,7 +704,7 @@ export function QuickOrderModal({ onClose, onSaved }: QuickOrderModalProps) {
                               <span
                                 className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
                                 style={{
-                                  background: hasStock ? `${GREEN}1A` : `${EMBER}1A`,
+                                  background: hasStock ? `color-mix(in srgb, ${GREEN} 10%, transparent)` : `color-mix(in srgb, ${EMBER} 10%, transparent)`,
                                   color: hasStock ? GREEN : EMBER,
                                 }}
                               >
@@ -1169,7 +1169,7 @@ export function OnlineOrderModal({ editOrder, platformFilter, onClose, onSaved }
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-4" style={{ background: 'rgba(0,0,0,0.35)' }} onClick={onClose}>
-      <div className="relative w-full max-w-3xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden sm:rounded-[14px]" style={{ background: PAPER, border: `1px solid ${LINE_COLOR}` }} onClick={(e) => e.stopPropagation()}>
+      <div className="relative w-full max-w-3xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden animate-fade-in-up sm:rounded-[28px] sm:shadow-[0_24px_60px_rgba(0,0,0,.22)]" style={{ background: PAPER, border: `1px solid ${LINE_COLOR}` }} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-start justify-between px-6 pt-5 pb-4" style={{ background: PANEL, borderBottom: `1px solid ${LINE_COLOR}` }}>
           <div>
@@ -1186,7 +1186,7 @@ export function OnlineOrderModal({ editOrder, platformFilter, onClose, onSaved }
         </div>
 
         {error && (
-          <div className="mx-6 mt-4 rounded-[10px] px-4 py-3 text-sm" style={{ background: EMBER_WASH, color: EMBER, border: `1px solid ${EMBER}33` }}>
+          <div className="mx-6 mt-4 rounded-[10px] px-4 py-3 text-sm" style={{ background: EMBER_WASH, color: EMBER, border: `1px solid color-mix(in srgb, ${EMBER} 20%, transparent)` }}>
             {error}
           </div>
         )}
