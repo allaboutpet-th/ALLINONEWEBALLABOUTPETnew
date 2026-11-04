@@ -40,19 +40,24 @@ export async function loadPay(userId: string, p: PayProfile, ym: string, recordI
   const otIds = attendance.map((a) => a.ot_request_id).filter(Boolean) as string[];
   const [ot, adv, loan] = await Promise.all([
     otIds.length ? supabase.from('ot_requests').select('id, status').in('id', otIds) : Promise.resolve({ data: [] }),
-    supabase.from('advance_installments').select('id, amount, status, is_paid, salary_record_id, advance:advances(status)').eq('user_id', userId).lte('due_date', end),
-    supabase.from('loan_installments').select('id, amount, status, is_paid, salary_record_id, loan:loans(status)').eq('user_id', userId).lte('due_date', end),
+    supabase.from('advance_installments').select('id, amount, status, is_paid, salary_record_id, installment_number, due_date, parent:advances(status, reason, date, installment_count)').eq('user_id', userId).lte('due_date', end),
+    supabase.from('loan_installments').select('id, amount, status, is_paid, salary_record_id, installment_number, due_date, parent:loans(status, reason, installment_count)').eq('user_id', userId).lte('due_date', end),
   ]);
   const approved = new Set(((ot.data ?? []) as { id: string; status: string }[]).filter((o) => o.status === 'approved').map((o) => o.id));
-  type Inst = { id: string; amount: number; status: string; is_paid: boolean; salary_record_id: string | null };
-  const parentStatus = (i: unknown, k: 'advance' | 'loan') => {
-    const v = (i as Record<string, unknown>)[k] as { status?: string } | { status?: string }[] | null;
-    return (Array.isArray(v) ? v[0] : v)?.status ?? '';
-  };
+  type Parent = { status?: string; reason?: string | null; date?: string; installment_count?: number };
+  type Inst = { id: string; amount: number; status: string; is_paid: boolean; salary_record_id: string | null; installment_number: number; due_date: string; parent: Parent | Parent[] | null };
+  const parentOf = (i: Inst): Parent => (Array.isArray(i.parent) ? i.parent[0] : i.parent) ?? {};
   // Only approved requests are deducted, never twice: skip installments paid in cash or already taken by another month.
   const due = (i: Inst) => !i.is_paid && (i.status === 'pending' || (!!recordId && i.salary_record_id === recordId));
-  const advRows = ((adv.data ?? []) as unknown as Inst[]).filter((i) => due(i) && ['approved', 'paid'].includes(parentStatus(i, 'advance')));
-  const loanRows = ((loan.data ?? []) as unknown as Inst[]).filter((i) => due(i) && ['approved', 'active'].includes(parentStatus(i, 'loan')));
+  const pick = (rows: unknown, ok: string[]) => ((rows ?? []) as Inst[])
+    .filter((i) => due(i) && ok.includes(parentOf(i).status ?? ''))
+    .map((i) => {
+      const pr = parentOf(i);
+      const what = [pr.date && `วันที่เบิก ${pr.date.slice(8, 10)}/${pr.date.slice(5, 7)}`, pr.reason].filter(Boolean).join(' · ');
+      return { id: i.id, amount: i.amount, date: i.due_date, label: `${what} (งวด ${i.installment_number}/${pr.installment_count ?? '?'})` };
+    });
+  const advRows = pick(adv.data, ['approved', 'paid']);
+  const loanRows = pick(loan.data, ['approved', 'active']);
   return calcPay(
     p,
     attendance.map((a) => ({ date: toBangkokDate(new Date(a.check_in_at!)), att: a, otOk: !a.ot_request_id || approved.has(a.ot_request_id) })),

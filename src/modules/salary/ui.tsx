@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Clock, LogIn, LogOut, Timer } from 'lucide-react';
 import { formatBangkokTime, formatDuration } from '@/lib/timezone';
 import { TiltCard, CountUp } from '@/modules/dashboard/exec';
-import type { PayDay } from './payRules';
+import type { PayDay, PayResult } from './payRules';
 import { monthRange, shiftMonth } from './payData';
 
 export const baht = (n: number, d = 0) => `฿${(Number(n) || 0).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: 2 })}`;
@@ -213,4 +213,40 @@ export function payRows(x: { base: number; ot: number; late: number; early: numb
     { label: 'งวดเบิกล่วงหน้า', value: x.advance, minus: true },
     { label: 'งวดสินเชื่อ', value: x.loan, minus: true },
   ];
+}
+
+/** Every deduction of the month: which day, why, how much. */
+export function DeductionList({ pay }: { pay: PayResult }) {
+  const rows = [
+    ...pay.days.flatMap((d) => [
+      d.late > 0 && { key: `l${d.att.id}`, date: d.date, kind: 'มาสาย', tone: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+        why: `เข้างาน ${formatBangkokTime(d.att.check_in_at!)} สาย ${formatDuration(d.att.late_minutes)} (฿10 × ${Math.floor(d.att.late_minutes / 5)})`, amount: d.late },
+      d.early > 0 && { key: `e${d.att.id}`, date: d.date, kind: 'ออกก่อน', tone: 'bg-slate-500/10 text-[var(--ink-2)]',
+        why: `ออก ${d.att.check_out_at ? formatBangkokTime(d.att.check_out_at) : '—'} ก่อนเวลา ${formatDuration(d.att.early_leave_minutes)}`, amount: d.early },
+    ]),
+    ...pay.advanceItems.map((i) => ({ key: i.id, date: i.date ?? '', kind: 'เบิก', tone: 'bg-[var(--brand-50)] text-[var(--brand)]', why: i.label ?? 'งวดเบิกล่วงหน้า', amount: Number(i.amount) })),
+    ...pay.loanItems.map((i) => ({ key: i.id, date: i.date ?? '', kind: 'สินเชื่อ', tone: 'bg-blue-500/15 text-[var(--link)]', why: i.label ?? 'งวดสินเชื่อ', amount: Number(i.amount) })),
+  ].filter(Boolean) as { key: string; date: string; kind: string; tone: string; why: string; amount: number }[];
+  rows.sort((a, b) => a.date.localeCompare(b.date));
+
+  if (!rows.length) return <p className="py-4 text-center text-sm text-[var(--ink-3)]">เดือนนี้ไม่โดนหักเลย 🎉</p>;
+  return (
+    <ul className="space-y-2">
+      {rows.map((r, i) => (
+        <motion.li key={r.key} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i * 0.04, 0.4) }}
+          className="flex items-center gap-3 rounded-2xl bg-[var(--bg)] p-3 ring-1 ring-inset ring-[var(--line)]">
+          <span className="grid w-11 shrink-0 place-items-center rounded-xl bg-[var(--surface)] py-1 text-center ring-1 ring-inset ring-[var(--line)]">
+            <span className="num text-base font-extrabold leading-tight text-[var(--ink)]">{r.date ? Number(r.date.slice(8, 10)) : '—'}</span>
+            <span className="text-[10px] text-[var(--ink-3)]">{r.date ? new Date(`${r.date}T00:00:00`).toLocaleDateString('th-TH', { month: 'short' }) : ''}</span>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${r.tone}`}>{r.kind}</span>
+            <span className="mt-0.5 block text-sm text-[var(--ink-2)]">{r.why}</span>
+          </span>
+          <span className="num shrink-0 font-bold text-[var(--danger)]">−{baht(r.amount, 2)}</span>
+        </motion.li>
+      ))}
+      <li className="flex justify-between px-1 pt-1 text-sm font-bold text-[var(--ink)]"><span>รวมหัก {rows.length} รายการ</span><span className="num text-[var(--danger)]">−{baht(rows.reduce((s, r) => s + r.amount, 0), 2)}</span></li>
+    </ul>
+  );
 }

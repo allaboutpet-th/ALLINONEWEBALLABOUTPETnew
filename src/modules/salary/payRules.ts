@@ -40,7 +40,7 @@ export interface PayDay {
   early: number;       // monthly staff only: hours missing × hourly
 }
 
-export interface Installment { id: string; amount: number | string }
+export interface Installment { id: string; amount: number | string; date?: string; label?: string }
 
 export interface PayResult extends Rates {
   days: PayDay[];
@@ -55,6 +55,8 @@ export interface PayResult extends Rates {
   net: number;
   advanceIds: string[];
   loanIds: string[];
+  advanceItems: Installment[];
+  loanItems: Installment[];
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -90,7 +92,7 @@ export function calcPay(p: PayProfile, days: { date: string; att: AttendanceReco
     ...rates, days: list, workDays: new Set(list.map((d) => d.date)).size,
     base: r2(base), ot, otPending: sum('otPending'), late, early, advance, loan,
     net: r2(base + ot - late - early - advance - loan),
-    advanceIds: adv.map((i) => i.id), loanIds: loans.map((i) => i.id),
+    advanceIds: adv.map((i) => i.id), loanIds: loans.map((i) => i.id), advanceItems: adv, loanItems: loans,
   };
 }
 

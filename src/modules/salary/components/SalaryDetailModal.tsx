@@ -5,9 +5,9 @@ import type { SalaryRecord, Profile } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { formatBangkokDate } from '@/lib/timezone';
-import type { PayDay } from '../payRules';
+import type { PayResult } from '../payRules';
 import { loadPay, monthRange } from '../payData';
-import { Breakdown, PayCalendar, StatusPill, baht, payRows } from '../ui';
+import { Breakdown, DeductionList, PayCalendar, StatusPill, baht, payRows } from '../ui';
 
 interface Props {
   record: SalaryRecord & { profile?: Profile };
@@ -19,7 +19,7 @@ interface Props {
 /** One saved payslip: numbers as saved, plus the month calendar it came from. */
 export function SalaryDetailModal({ record: r, onClose, canEdit, onUpdated }: Props) {
   const { user } = useAuth();
-  const [days, setDays] = useState<PayDay[]>([]);
+  const [pay, setPay] = useState<PayResult | null>(null);
   const [busy, setBusy] = useState<'paid' | 'lock' | null>(null);
   const [error, setError] = useState('');
   const [zoom, setZoom] = useState(false);
@@ -30,7 +30,7 @@ export function SalaryDetailModal({ record: r, onClose, canEdit, onUpdated }: Pr
   useEffect(() => {
     // Rates from the record's snapshot, so the calendar matches the saved numbers.
     loadPay(r.user_id, { salary_pay_type: payType, base_salary_rate: r.base_rate_snapshot, salary_ot_type: r.salary_ot_type_snapshot, salary_ot_value: r.salary_ot_value_snapshot }, ym, r.id)
-      .then((res) => setDays(res.days));
+      .then(setPay);
   }, [r.id, r.user_id, ym, payType, r.base_rate_snapshot, r.salary_ot_type_snapshot, r.salary_ot_value_snapshot]);
 
   const update = async (kind: 'paid' | 'lock') => {
@@ -76,8 +76,14 @@ export function SalaryDetailModal({ record: r, onClose, canEdit, onUpdated }: Pr
 
           <div className="rounded-2xl p-3 ring-1 ring-inset ring-[var(--line)] sm:p-4">
             <p className="mb-2 font-bold text-[var(--ink)]">ปฏิทินการทำงาน</p>
-            <PayCalendar ym={ym} days={days} />
+            <PayCalendar ym={ym} days={pay?.days ?? []} />
           </div>
+          {pay && (
+            <div className="rounded-2xl p-3 ring-1 ring-inset ring-[var(--line)] sm:p-4">
+              <p className="mb-2 font-bold text-[var(--ink)]">รายการที่โดนหัก</p>
+              <DeductionList pay={pay} />
+            </div>
+          )}
         </div>
       </Modal>
       {zoom && qr && (

@@ -7,7 +7,7 @@ import type { SalaryRecord } from '@/lib/types';
 import { Panel } from '@/modules/dashboard/exec';
 import { estimate, type PayResult } from './payRules';
 import { loadPay, monthRange, thisMonth } from './payData';
-import { Breakdown, MonthStepper, NetHero, PayCalendar, Skeleton, StatusPill, baht, payRows } from './ui';
+import { Breakdown, DeductionList, MonthStepper, NetHero, PayCalendar, Skeleton, StatusPill, baht, payRows } from './ui';
 import { SalaryDetailModal } from './components/SalaryDetailModal';
 
 /** Staff view: only my own pay. Live estimate from my check-ins, my saved slips, a what-if calculator. */
@@ -69,6 +69,8 @@ export function MySalary() {
               <Breakdown rows={payRows(pay)} net={pay.net} />
             </Panel>
           </div>
+
+          <Panel eyebrow="วันไหน เพราะอะไร" title="รายการที่โดนหัก"><DeductionList pay={pay} /></Panel>
 
           <PayCalc key={`${start}-${pay.net}`} pay={pay} />
 
