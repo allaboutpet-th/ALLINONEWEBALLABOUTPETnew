@@ -1,24 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Search, Receipt, Fingerprint, Wallet, Store, ChevronRight, X } from 'lucide-react';
+import { Search, Receipt, Fingerprint, Wallet, ChevronRight, X } from 'lucide-react';
 import { useFavourites, useMenu } from '@/lib/menu';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { useNav } from '@/components/mobile/Layout';
-import { baht, isoDate, useSalesBranch, weekDays } from './lib';
+import { isoDate, weekDays } from './lib';
+import { SalaryCard } from './SalaryCard';
 import { setHash } from '@/lib/hash';
 
 const DAY = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
 
 export function HomePage() {
-  const { user, profile, access, branches } = useAuth();
+  const { user, profile } = useAuth();
   const { go } = useNav();
   const [q, setQ] = useState('');
-  const [branchId, setBranchId] = useSalesBranch();
-  // 'all' is a view-only choice here; the remembered sales branch stays a real branch.
-  const [allBranches, setAllBranches] = useState(false);
-  const viewIds = allBranches ? branches.map((b) => b.id) : branchId ? [branchId] : [];
-  const [sales, setSales] = useState({ today: 0, month: 0, bills: 0 });
   const [week, setWeek] = useState<{ date: string; late: boolean; in: string; out: string | null }[]>([]);
 
   const days = useMemo(() => weekDays(new Date()), []);
@@ -32,26 +28,6 @@ export function HomePage() {
 
   const menu = useMenu();
   const [favs] = useFavourites(menu);
-
-  useEffect(() => {
-    if (viewIds.length === 0) return;
-    supabase
-      .from('sales_records')
-      .select('date, total_amount, bill_count')
-      .in('branch_id', viewIds)
-      .gte('date', today.slice(0, 8) + '01')
-      .lte('date', today)
-      .then(({ data }) => {
-        const rows = (data ?? []) as { date: string; total_amount: number; bill_count: number }[];
-        const t = rows.filter((r) => r.date === today);
-        setSales({
-          month: rows.reduce((s, r) => s + Number(r.total_amount), 0),
-          today: t.reduce((s, r) => s + Number(r.total_amount), 0),
-          bills: t.reduce((s, r) => s + (Number(r.bill_count) || 0), 0),
-        });
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- viewIds is derived from these
-  }, [branchId, allBranches, branches, today]);
 
   useEffect(() => {
     if (!user) return;
@@ -75,7 +51,6 @@ export function HomePage() {
 
   const list = q.trim() ? menu.filter((s) => s.label.includes(q.trim())) : favs;
   const todayRec = week.filter((a) => a.date === today).pop();
-  const branch = branches.find((b) => b.id === branchId);
   const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
 
   return (
@@ -122,40 +97,9 @@ export function HomePage() {
         </div>
       </div>
 
-      {/* Branch dashboard card (replaces the wallet card) */}
+      {/* My salary so far this month, hidden until the owner taps the eye */}
       <div className="relative z-10 -mt-[72px] px-4">
-        <motion.div initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="m-card p-5 shadow-[0_6px_24px_rgba(17,24,39,.08)]">
-          <div className="flex items-center gap-2">
-            <Store size={20} className="text-[var(--brand)]" />
-            <span className="text-[15px] font-semibold text-[var(--ink)]">แดชบอร์ดสาขา</span>
-            <select
-              value={allBranches ? 'all' : branchId}
-              onChange={(e) => {
-                setAllBranches(e.target.value === 'all');
-                if (e.target.value !== 'all') setBranchId(e.target.value);
-              }}
-              aria-label="เลือกสาขา"
-              className="ml-auto max-w-[45%] truncate rounded-full border-0 bg-[var(--brand-50)] py-1.5 pl-3 pr-8 text-sm font-semibold text-[var(--brand-600)] outline-none focus:ring-0"
-            >
-              {branches.length > 1 && <option value="all">ทุกสาขา</option>}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
-          </div>
-          <div className="mt-3 flex items-end justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs text-[var(--ink-2)]">ยอดขายวันนี้ · {allBranches ? 'ทุกสาขา' : branch?.name || '-'}</p>
-              <p className="num truncate text-[26px] font-extrabold leading-tight text-[var(--ink)]">{baht(sales.today)}</p>
-              <p className="mt-0.5 text-xs text-[var(--ink-2)]">
-                เดือนนี้ <span className="num font-semibold text-[var(--ink)]">{baht(sales.month)}</span> · {sales.bills} บิลวันนี้
-              </p>
-            </div>
-            {access.dashboard !== 'none' && (
-              <button onClick={() => go('dashboard')} className="m-btn shrink-0 px-5 text-[15px]">ดูแดชบอร์ด</button>
-            )}
-          </div>
-        </motion.div>
+        <SalaryCard onOpen={() => go('salary')} />
       </div>
 
       <div className="lg:mt-2 lg:grid lg:grid-cols-[1.35fr_1fr] lg:items-start lg:gap-5">
