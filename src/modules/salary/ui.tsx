@@ -6,7 +6,7 @@ import { TiltCard, CountUp } from '@/modules/dashboard/exec';
 import type { PayDay, PayResult } from './payRules';
 import { monthRange, shiftMonth } from './payData';
 
-export const baht = (n: number, d = 0) => `฿${(Number(n) || 0).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: 2 })}`;
+export const baht = (n: number, d = 0) => `${n < 0 ? '−' : ''}฿${Math.abs(Number(n) || 0).toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: 2 })}`;
 const ease = [0.22, 1, 0.36, 1] as const;
 
 /** ‹ พฤศจิกายน 2569 › with the native month picker under the label. */
