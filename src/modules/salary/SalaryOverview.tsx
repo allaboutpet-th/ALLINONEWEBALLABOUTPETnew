@@ -1,257 +1,127 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Search, Wallet, Users, Plus, Lock, Eye, Calculator } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Search, Calculator, Users, CheckCircle, Lock, ChevronRight, Wallet } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { toBangkokDate } from '@/lib/timezone';
-import { Card, CardBody, Badge, StatCard, Button, EmptyState, ProgressBar } from '@/components/ui';
-import type { SalaryRecord, Profile, AttendanceRecord } from '@/lib/types';
+import { Button } from '@/components/ui';
+import type { SalaryRecord, Profile } from '@/lib/types';
 import { SalaryDetailModal } from './components/SalaryDetailModal';
 import { CalculateSalary } from './components/CalculateSalary';
+import { monthRange, thisMonth } from './payData';
+import { MonthStepper, NetHero, Skeleton, StatusPill, baht } from './ui';
 
-const LATE_DEDUCTION_PER_5MIN = 10;
+type Rec = SalaryRecord & { profile?: Profile };
+const PROFILE_COLS = 'id, full_name, email, phone, employment_type, position, status, qr_code_url, salary_pay_type, salary_ot_type, salary_ot_value, base_salary_rate';
 
+/** Payroll for the people who run it: whole team, calculate, pay, lock. */
 export function SalaryOverview() {
-  const { activeBranch, access, profile, hasRole } = useAuth();
-  const [records, setRecords] = useState<(SalaryRecord & { profile?: Profile })[]>([]);
+  const { activeBranch } = useAuth();
+  const [ym, setYm] = useState(thisMonth);
+  const [records, setRecords] = useState<Rec[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [viewMode, setViewMode] = useState<'card' | 'table'>('card');
-  const [selectedRecord, setSelectedRecord] = useState<(SalaryRecord & { profile?: Profile }) | null>(null);
-  const [showCalculate, setShowCalculate] = useState(false);
+  const [selected, setSelected] = useState<Rec | null>(null);
+  const [calc, setCalc] = useState(false);
+  const { start, end, label } = monthRange(ym);
 
-  // period selection
-  const [periodMonth, setPeriodMonth] = useState(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
-
-  const canEdit = access.salary === 'full';
-  const isPrivileged = canEdit || hasRole(['owner', 'super_admin']);
-
-  const loadData = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
-    const [y, m] = periodMonth.split('-').map(Number);
-    const periodStart = `${y}-${String(m).padStart(2, '0')}-01`;
-    const periodEnd = toBangkokDate(new Date(y, m, 0));
-
-    let srQuery = supabase.from('salary_records')
-      .select('*, profile:profiles!salary_records_user_id_fkey(id, full_name, email, phone, employment_type, position, status, qr_code_url, bank_account, salary_pay_type, salary_ot_type, salary_ot_value, base_salary_rate)')
-      .gte('period_start', periodStart)
-      .lte('period_end', periodEnd)
-      .order('created_at', { ascending: false });
-
-    let profQuery = supabase.from('profiles').select('id, full_name, email, phone, employment_type, position, status').eq('status', 'active');
-
-    if (!isPrivileged && profile) {
-      srQuery = srQuery.eq('user_id', profile.id);
-      profQuery = profQuery.eq('id', profile.id);
-    }
-
-    if (activeBranch && isPrivileged) {
-      srQuery = srQuery.eq('branch_id', activeBranch.id);
-    }
-
-    const [sr, prof] = await Promise.all([srQuery, profQuery]);
-
-    if (sr.error) {
-      console.error('SalaryOverview: query error:', sr.error);
-    }
-    if (prof.error) {
-      console.error('SalaryOverview: profiles query error:', prof.error);
-    }
-
-    if (sr.data) setRecords(sr.data as (SalaryRecord & { profile?: Profile })[]);
-    if (prof.data) setProfiles(prof.data as Profile[]);
+    let sr = supabase.from('salary_records').select(`*, profile:profiles!salary_records_user_id_fkey(${PROFILE_COLS})`)
+      .gte('period_start', start).lte('period_end', end).order('net_pay', { ascending: false });
+    if (activeBranch) sr = sr.eq('branch_id', activeBranch.id);
+    // Rate columns are needed: without them everyone falls back to the default rate.
+    const [a, b] = await Promise.all([sr, supabase.from('profiles').select(PROFILE_COLS).eq('status', 'active').order('full_name')]);
+    if (a.error) console.error('salary_records', a.error);
+    setRecords((a.data ?? []) as Rec[]);
+    setProfiles((b.data ?? []) as Profile[]);
     setLoading(false);
-  }, [periodMonth, activeBranch, isPrivileged, profile]);
+  }, [start, end, activeBranch]);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { load(); }, [load]);
 
-  const filtered = useMemo(() => {
-    if (!search) return records;
-    return records.filter((r) =>
-      r.profile?.full_name?.toLowerCase().includes(search.toLowerCase()) ?? false,
-    );
-  }, [records, search]);
-
-  const totalPay = useMemo(() => records.reduce((sum, r) => sum + Number(r.net_pay), 0), [records]);
-  const employeeCount = useMemo(() => new Set(records.map((r) => r.user_id)).size, [records]);
-
-  const monthLabel = useMemo(() => {
-    const [y, m] = periodMonth.split('-').map(Number);
-    const months = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
-    return `${months[m - 1]} ${y + 543}`;
-  }, [periodMonth]);
+  const shown = useMemo(() => records.filter((r) => (r.employee_name ?? r.profile?.full_name ?? '').toLowerCase().includes(search.toLowerCase())), [records, search]);
+  const sum = (k: keyof SalaryRecord) => records.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+  const deductions = sum('late_deduction') + sum('early_leave_deduction') + sum('advance_deduction') + sum('loan_deduction');
+  const paid = records.filter((r) => r.status === 'paid' || r.is_locked).length;
 
   return (
-    <div className="space-y-6">
-      {/* Period + summary */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <label className="label-mono">เลือกงวด</label>
-          <input
-            type="month"
-            value={periodMonth}
-            onChange={(e) => setPeriodMonth(e.target.value)}
-            className="input-field mt-1"
-          />
-        </div>
-        {canEdit && (
-          <Button onClick={() => setShowCalculate(true)} leftIcon={<Calculator className="h-4 w-4" />}>
-            คำนวณเงินเดือน
-          </Button>
-        )}
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <MonthStepper value={ym} onChange={setYm} />
+        <Button onClick={() => setCalc(true)} leftIcon={<Calculator size={16} />}>คำนวณเงินเดือน</Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard label="ยอดจ่ายรวม" value={`฿${totalPay.toLocaleString('th-TH', { minimumFractionDigits: 2 })}`} hint={monthLabel} icon={<Wallet className="h-5 w-5" />} animate />
-        <StatCard label="จำนวนพนักงาน" value={String(employeeCount)} hint="คน" icon={<Users className="h-5 w-5" />} animate />
-        <StatCard label="งวดที่ล็อคแล้ว" value={String(records.filter((r) => r.is_locked).length)} hint="งวด" icon={<Lock className="h-5 w-5" />} variant="dark" animate />
-      </div>
+      {loading ? <Skeleton rows={4} /> : (
+        <>
+          <NetHero eyebrow={`ยอดจ่ายสุทธิ · ${label}`} value={sum('net_pay')}
+            note={records.length ? `${records.length} คน · จ่ายแล้ว ${paid}/${records.length}` : 'ยังไม่ได้คำนวณงวดนี้'}
+            chips={[
+              { label: 'ค่าแรง/เงินเดือน', value: baht(sum('base_salary')) },
+              { label: 'OT', value: baht(sum('ot_pay')) },
+              { label: 'รวมหัก', value: baht(deductions) },
+              { label: 'ล็อกแล้ว', value: `${records.filter((r) => r.is_locked).length} คน` },
+            ]} />
 
-      {/* Search + view toggle */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="ค้นหาพนักงาน..."
-            className="input-field pl-9"
-          />
-        </div>
-        <div className="flex rounded-pill bg-surface-soft p-1">
-          {(['card', 'table'] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => setViewMode(v)}
-              className={`rounded-pill px-4 py-1.5 text-xs font-medium transition ${
-                viewMode === v ? 'bg-primary-900 text-primary-50 shadow-primary-btn' : 'text-surface-600 hover:text-primary-700'
-              }`}
-            >
-              {v === 'card' ? 'การ์ด' : 'ตาราง'}
-            </button>
-          ))}
-        </div>
-      </div>
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              { icon: <Users size={18} />, label: 'พนักงาน', value: `${records.length}/${profiles.length}` },
+              { icon: <CheckCircle size={18} />, label: 'จ่ายแล้ว', value: String(records.filter((r) => r.status === 'paid').length) },
+              { icon: <Lock size={18} />, label: 'ล็อก', value: String(records.filter((r) => r.is_locked).length) },
+            ].map((k, i) => (
+              <motion.div key={k.label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.06 }} className="m-card p-3 sm:p-4">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--brand-50)] text-[var(--brand)]">{k.icon}</span>
+                <p className="mt-2 text-xs text-[var(--ink-3)]">{k.label}</p>
+                <p className="num text-xl font-extrabold text-[var(--ink)]">{k.value}</p>
+              </motion.div>
+            ))}
+          </div>
 
-      {/* Content */}
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary-900 border-t-transparent" />
-        </div>
-      ) : filtered.length === 0 ? (
-        <Card><EmptyState icon={<Wallet className="h-8 w-8" />} title="ยังไม่มีข้อมูลเงินเดือน" description={`งวด ${monthLabel} ยังไม่มีการคำนวณ`} action={canEdit ? <Button onClick={() => setShowCalculate(true)} leftIcon={<Plus className="h-4 w-4" />}>เริ่มคำนวณ</Button> : undefined} /></Card>
-      ) : viewMode === 'card' ? (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map((r) => (
-            <Card key={r.id} animate hover>
-              <CardBody>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-primary-900">{r.employee_name ?? r.profile?.full_name ?? '—'}</p>
-                    <p className="mt-0.5 font-mono text-xs text-surface-500">
-                      {r.employment_type === 'daily' ? 'รายวัน' : 'ประจำ'} · {r.work_days} วัน
-                    </p>
-                  </div>
-                  {r.is_locked ? <Badge tone="neutral" dot>ล็อคแล้ว</Badge> : <Badge tone={r.status === 'paid' ? 'success' : 'warning'} dot>{r.status === 'paid' ? 'จ่ายแล้ว' : r.status === 'calculated' ? 'คำนวณแล้ว' : 'ร่าง'}</Badge>}
-                </div>
-
-                <div className="mt-4 space-y-1.5">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-surface-500">เงินฐาน</span>
-                    <span className="font-mono">฿{Number(r.base_salary).toLocaleString('th-TH')}</span>
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-surface-500">OT</span>
-                    <span className="font-mono text-success-600">+฿{Number(r.ot_pay).toLocaleString('th-TH')}</span>
-                  </div>
-                  {(Number(r.late_deduction) > 0 || Number(r.early_leave_deduction) > 0 || Number(r.advance_deduction) > 0 || Number(r.loan_deduction) > 0) && (
-                    <div className="flex justify-between text-xs">
-                      <span className="text-surface-500">หัก</span>
-                      <span className="font-mono text-error-600">
-                        -฿{(Number(r.late_deduction) + Number(r.early_leave_deduction) + Number(r.advance_deduction) + Number(r.loan_deduction)).toLocaleString('th-TH')}
-                      </span>
-                    </div>
-                  )}
-                  <div className="border-t border-surface-100 pt-1.5">
-                    <div className="flex justify-between">
-                      <span className="text-sm font-medium text-primary-900">สุทธิ</span>
-                      <span className="font-display text-lg text-primary-900">฿{Number(r.net_pay).toLocaleString('th-TH', { minimumFractionDigits: 2 })}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4 flex gap-2">
-                  <Button size="sm" variant="secondary" fullWidth onClick={() => setSelectedRecord(r)} leftIcon={<Eye className="h-3.5 w-3.5" />}>รายละเอียด</Button>
-                  {canEdit && !r.is_locked && (
-                    <Button size="sm" variant="tertiary" onClick={() => setSelectedRecord(r)}>แก้ไข</Button>
-                  )}
-                </div>
-              </CardBody>
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <Card animate>
-          <CardBody>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-surface-100 text-left">
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">พนักงาน</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">ประเภท</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">วันทำงาน</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">ฐาน</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">OT</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">หัก</th>
-                    <th className="pb-2 pr-3 font-mono text-xs text-surface-400">สุทธิ</th>
-                    <th className="pb-2 font-mono text-xs text-surface-400">สถานะ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((r) => (
-                    <tr key={r.id} className="cursor-pointer border-b border-surface-50 hover:bg-surface-soft" onClick={() => setSelectedRecord(r)}>
-                      <td className="py-2.5 pr-3 text-primary-900">{r.employee_name ?? r.profile?.full_name ?? '—'}</td>
-                      <td className="py-2.5 pr-3 text-surface-500">{r.employment_type === 'daily' ? 'รายวัน' : 'ประจำ'}</td>
-                      <td className="py-2.5 pr-3 font-mono text-xs">{r.work_days}</td>
-                      <td className="py-2.5 pr-3 font-mono text-xs">฿{Number(r.base_salary).toLocaleString('th-TH')}</td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-success-600">฿{Number(r.ot_pay).toLocaleString('th-TH')}</td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-error-600">-฿{(Number(r.late_deduction) + Number(r.early_leave_deduction) + Number(r.advance_deduction) + Number(r.loan_deduction)).toLocaleString('th-TH')}</td>
-                      <td className="py-2.5 pr-3 font-display text-base">฿{Number(r.net_pay).toLocaleString('th-TH')}</td>
-                      <td className="py-2.5">
-                        {r.is_locked ? <Badge tone="neutral" dot>ล็อค</Badge> : <Badge tone={r.status === 'paid' ? 'success' : 'warning'} dot>{r.status === 'paid' ? 'จ่ายแล้ว' : 'คำนวณ'}</Badge>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <div className="m-card p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[17px] font-bold text-[var(--ink)]">สลิปรายคน</h3>
+              <label className="relative w-full sm:w-64">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink-3)]" />
+                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ค้นหาพนักงาน" className="input-field pl-9" />
+              </label>
             </div>
-          </CardBody>
-        </Card>
+
+            {shown.length === 0 ? (
+              <div className="py-12 text-center">
+                <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[var(--brand-50)] text-[var(--brand)]"><Wallet size={26} /></div>
+                <p className="mt-3 font-bold text-[var(--ink)]">{records.length ? 'ไม่พบชื่อนี้' : `งวด${label} ยังไม่ได้คำนวณ`}</p>
+                {!records.length && <Button className="mt-3" onClick={() => setCalc(true)} leftIcon={<Calculator size={16} />}>เริ่มคำนวณ</Button>}
+              </div>
+            ) : (
+              <ul className="mt-3 divide-y divide-[var(--line)]">
+                {shown.map((r, i) => {
+                  const ded = Number(r.late_deduction) + Number(r.early_leave_deduction) + Number(r.advance_deduction) + Number(r.loan_deduction);
+                  const name = r.employee_name ?? r.profile?.full_name ?? '—';
+                  return (
+                    <motion.li key={r.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.03, 0.4) }}>
+                      <button onClick={() => setSelected(r)} className="group flex w-full items-center gap-3 rounded-xl px-1 py-3 text-left transition hover:bg-[var(--bg)] sm:px-2">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ background: 'var(--brand-grad)' }}>{name.slice(0, 1)}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold text-[var(--ink)]">{name}</span>
+                          <span className="text-xs text-[var(--ink-3)]">{(r.salary_pay_type_snapshot ?? r.employment_type) === 'daily' ? 'รายวัน' : 'รายเดือน'} · {r.work_days} วัน · OT {baht(Number(r.ot_pay))}{ded > 0 ? ` · หัก ${baht(ded)}` : ''}</span>
+                        </span>
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="num font-extrabold text-[var(--ink)]">{baht(Number(r.net_pay), 2)}</span>
+                          <StatusPill status={r.is_locked ? 'locked' : r.status} />
+                        </span>
+                        <ChevronRight size={18} className="shrink-0 text-[var(--ink-3)] transition group-hover:translate-x-0.5" />
+                      </button>
+                    </motion.li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </>
       )}
 
-      {/* Detail modal */}
-      {selectedRecord && (
-        <SalaryDetailModal
-          record={selectedRecord}
-          onClose={() => setSelectedRecord(null)}
-          canEdit={canEdit}
-          onUpdated={loadData}
-        />
-      )}
-
-      {/* Calculate modal */}
-      {showCalculate && (
-        <CalculateSalary
-          periodMonth={periodMonth}
-          profiles={profiles}
-          onClose={() => setShowCalculate(false)}
-          onCalculated={loadData}
-        />
-      )}
+      {selected && <SalaryDetailModal record={selected} onClose={() => setSelected(null)} canEdit onUpdated={load} />}
+      {calc && <CalculateSalary periodMonth={ym} profiles={profiles} onClose={() => setCalc(false)} onCalculated={load} />}
     </div>
   );
 }

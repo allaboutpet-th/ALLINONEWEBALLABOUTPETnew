@@ -1024,3 +1024,9 @@ html.dark .text-gray-700, html.dark .text-slate-700, html.dark .text-slate-600 {
 .text-primary-50 { color: #fff !important; }
 .border-primary-900 { border-color: var(--brand) !important; }
 .shadow-primary-btn { box-shadow: 0 6px 16px rgb(var(--brand-rgb)/.28) !important; }
+
+/* Salary: loading shimmer + pixel texture */
+@keyframes salShimmer { to { background-position: -200% 0; } }
+.sal-skel { border-radius: 14px; background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 40%, transparent) 50%, var(--line) 75%); background-size: 200% 100%; animation: salShimmer 1.3s linear infinite; }
+.sal-pixels { background-image: radial-gradient(rgb(255 255 255 / .22) 1.2px, transparent 1.3px); background-size: 10px 10px; }
+@media (prefers-reduced-motion: reduce) { .sal-skel { animation: none; } }
