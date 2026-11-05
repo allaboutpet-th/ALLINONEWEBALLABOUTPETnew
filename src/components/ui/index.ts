@@ -14,3 +14,4 @@ export { BottomSheetSelect } from './BottomSheetSelect';
 export { LoadingState } from './LoadingState';
 export { MultiSelect } from './MultiSelect';
 export { TabRail } from './TabRail';
+export { Avatar, initialOf } from './Avatar';

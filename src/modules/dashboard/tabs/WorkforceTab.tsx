@@ -122,7 +122,7 @@ export function WorkforceTab({ dateRange, branchId, userBranchIds, isTopAdmin, u
       }
 
       // Admin view — all staff
-      let profQ = supabase.from('profiles').select('id, full_name, default_branch_id, status, avatar_url');
+      let profQ = supabase.from('profiles').select('*'); // '*' so it still works before the track_attendance column exists
       if (branchId) profQ = profQ.eq('default_branch_id', branchId);
       else if (userBranchIds && userBranchIds.length > 0) profQ = profQ.in('default_branch_id', userBranchIds);
       const [{ data: profData }, { data: userRoleData }, { data: roleData }] = await Promise.all([
@@ -135,7 +135,7 @@ export function WorkforceTab({ dateRange, branchId, userBranchIds, isTopAdmin, u
       const superAdminIds = new Set((userRoleData ?? [])
         .filter((userRole: any) => superAdminRoleIds.has(userRole.role_id))
         .map((userRole: any) => userRole.user_id));
-      const activeProfiles = profiles.filter((p) => p.status === 'active' && !superAdminIds.has(p.id));
+      const activeProfiles = profiles.filter((p) => p.status === 'active' && p.track_attendance !== false && !superAdminIds.has(p.id));
       const totalStaff = activeProfiles.length;
       const profileMap = new Map(profiles.map((p) => [p.id, p.full_name]));
 

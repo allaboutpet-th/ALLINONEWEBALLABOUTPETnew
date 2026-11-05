@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Button, Badge } from '@/components/ui';
+import { Button, Avatar } from '@/components/ui';
+import { motion } from 'framer-motion';
+import { useSchedule } from '@/modules/schedule/useSchedule';
+import { thisMonth } from '@/modules/salary/payData';
 import { Modal } from '@/components/ui/Modal';
 import {
   Save, AlertCircle, Check, Wallet, Clock, Briefcase, Building2,
-  Phone, Calendar, User as UserIcon, Banknote,
+  Phone, Calendar, Banknote, CalendarRange,
 } from 'lucide-react';
 import type { Profile, Branch, SalaryPayType, SalaryOTType, Shift } from '@/lib/types';
 import { supabase as supabaseClient } from '@/lib/supabase';
@@ -34,6 +37,10 @@ export function EditUserModal({ user, branches, onClose, onSaved }: Props) {
   const [salaryOtValue, setSalaryOtValue] = useState(String(user.salary_ot_value ?? 1.5));
   const [baseSalaryRate, setBaseSalaryRate] = useState(String(user.base_salary_rate ?? 15000));
   const [usualShiftId, setUsualShiftId] = useState(user.usual_shift_id ?? '');
+  const [nickname, setNickname] = useState(user.nickname ?? '');
+  const [track, setTrack] = useState(user.track_attendance !== false);
+  const sheet = useSchedule(thisMonth());
+  const sheetNames = sheet.data?.branches.flatMap((b) => b.people.map((p) => ({ name: p.name, branch: b.name }))) ?? [];
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +78,8 @@ export function EditUserModal({ user, branches, onClose, onSaved }: Props) {
         updateData.base_salary_rate = parseFloat(baseSalaryRate) || 15000;
       }
       updateData.usual_shift_id = usualShiftId || null;
+      updateData.nickname = nickname.trim() || null;
+      updateData.track_attendance = track;
 
       const { error: updateError } = await supabase
         .from('profiles')
@@ -90,7 +99,6 @@ export function EditUserModal({ user, branches, onClose, onSaved }: Props) {
     }
   };
 
-  const initials = fullName.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
   return (
     <Modal
@@ -123,24 +131,43 @@ export function EditUserModal({ user, branches, onClose, onSaved }: Props) {
         )}
 
         {/* User header */}
-        <div className="flex items-center gap-4 rounded-card bg-surface-soft p-4">
-          {user.avatar_url ? (
-            <img src={user.avatar_url} alt="" className="h-16 w-16 rounded-full object-cover" />
-          ) : (
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-900 font-display text-xl text-white">
-              {initials || <UserIcon className="h-8 w-8" />}
-            </div>
-          )}
-          <div>
-            <p className="font-display text-lg text-primary-900">{user.email}</p>
-            <div className="mt-1 flex gap-2">
-              <Badge tone={user.status === 'active' ? 'success' : 'neutral'} dot>
-                {user.status === 'active' ? 'ใช้งาน' : user.status === 'pending' ? 'รออนุมัติ' : 'ปิดใช้งาน'}
-              </Badge>
-              {isSelf && <Badge tone="info">ตัวเอง</Badge>}
-              {isSuperAdmin && !isSelf && <Badge tone="primary">แก้ไขแทน</Badge>}
+        <div className="relative overflow-hidden rounded-3xl p-4 text-white" style={{ background: 'var(--brand-grad)' }}>
+          <div aria-hidden className="absolute inset-0 opacity-50" style={{ backgroundImage: 'radial-gradient(rgb(255 255 255/.22) 1.2px, transparent 1.3px)', backgroundSize: '10px 10px' }} />
+          <div className="relative flex items-center gap-4">
+            <Avatar src={user.avatar_url} name={fullName || user.full_name} size={64} className="ring-4 ring-white/40" />
+            <div className="min-w-0">
+              <p className="truncate text-lg font-extrabold">{fullName || user.full_name}</p>
+              <p className="truncate text-sm text-white/85">{user.email}</p>
+              <div className="mt-1 flex flex-wrap gap-1.5 text-xs font-bold">
+                <span className="rounded-full bg-white/20 px-2 py-0.5">{user.status === 'active' ? 'ใช้งาน' : user.status === 'pending' ? 'รออนุมัติ' : 'ปิดใช้งาน'}</span>
+                {isSelf && <span className="rounded-full bg-white/20 px-2 py-0.5">ตัวเอง</span>}
+                {nickname && <span className="rounded-full bg-white/20 px-2 py-0.5">ตาราง: {nickname}</span>}
+              </div>
             </div>
           </div>
+        </div>
+
+        {/* Schedule link + attendance */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block rounded-2xl p-3 ring-1 ring-inset ring-[var(--line)]">
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-2)]"><CalendarRange size={16} />ชื่อในตารางงาน (ชื่อเล่น)</span>
+            <select value={nickname} onChange={(e) => setNickname(e.target.value)} className="input-field mt-1.5">
+              <option value="">— ยังไม่ผูก —</option>
+              {nickname && !sheetNames.some((n) => n.name === nickname) && <option value={nickname}>{nickname}</option>}
+              {sheetNames.map((n) => <option key={n.name} value={n.name}>{n.name} · {n.branch}</option>)}
+            </select>
+            <span className="mt-1 block text-xs text-[var(--ink-3)]">ต้องตรงกับชื่อในชีตตารางงาน พนักงานผูกเองได้ครั้งเดียว ที่นี่แก้ได้เสมอ</span>
+          </label>
+          <button type="button" onClick={() => setTrack((v) => !v)} aria-pressed={track}
+            className={`flex items-center gap-3 rounded-2xl p-3 text-left ring-1 ring-inset transition ${track ? 'bg-green-500/10 ring-green-500/30' : 'ring-[var(--line)]'}`}>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-[var(--ink)]">นับเข้าระบบเช็คอิน</span>
+              <span className="block text-xs text-[var(--ink-3)]">{track ? 'นับมา/ขาด/สายตามปกติ' : 'ไม่นับ เช่น บัญชีร้านหรือบัญชีทดสอบ'}</span>
+            </span>
+            <span className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${track ? 'bg-[var(--success)]' : 'bg-[var(--line)]'}`}>
+              <motion.span layout className="absolute top-1 h-5 w-5 rounded-full bg-white shadow" style={{ left: track ? 24 : 4 }} transition={{ type: 'spring', stiffness: 500, damping: 30 }} />
+            </span>
+          </button>
         </div>
 
         {/* Basic info */}

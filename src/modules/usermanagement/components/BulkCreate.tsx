@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { UserPlus, Plus, Trash2, CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import { UserPlus, Plus, Trash2, CheckCircle, XCircle, Eye, EyeOff, Sparkles, Lock } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useSchedule } from '@/modules/schedule/useSchedule';
+import { thisMonth } from '@/modules/salary/payData';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Button, Badge } from '@/components/ui';
+import { Button, Avatar } from '@/components/ui';
 import type { Role } from '@/lib/types';
 
 interface Props {
@@ -17,6 +20,8 @@ interface BulkRow {
   phone: string;
   roles: string[];
   employment_type: 'daily' | 'monthly';
+  nickname: string;
+  track_attendance: boolean;
 }
 
 interface ResultRow {
@@ -26,7 +31,7 @@ interface ResultRow {
   error?: string;
 }
 
-const emptyRow: BulkRow = { full_name: '', email: '', password: '', phone: '', roles: ['employee'], employment_type: 'monthly' };
+const emptyRow: BulkRow = { full_name: '', email: '', password: '', phone: '', roles: ['employee'], employment_type: 'monthly', nickname: '', track_attendance: true };
 
 export function BulkCreate({ canEdit, roles }: Props) {
   const { activeBranch } = useAuth();
@@ -36,7 +41,10 @@ export function BulkCreate({ canEdit, roles }: Props) {
 
   const addRow = () => setRows([...rows, { ...emptyRow }]);
   const removeRow = (idx: number) => setRows(rows.filter((_, i) => i !== idx));
-  const updateRow = (idx: number, field: keyof BulkRow, value: string | string[]) => {
+  const [show, setShow] = useState<number | null>(null);
+  const sheet = useSchedule(thisMonth());
+  const sheetNames = sheet.data?.branches.flatMap((b) => b.people.map((p) => p.name)) ?? [];
+  const updateRow = (idx: number, field: keyof BulkRow, value: string | string[] | boolean) => {
     setRows(rows.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
   };
 
@@ -83,6 +91,13 @@ export function BulkCreate({ canEdit, roles }: Props) {
       }
 
       const data = await response.json() as { results: ResultRow[] };
+      // The create-user function does not know these fields; set them on the new profiles by email.
+      for (const r of validRows) {
+        if (!data.results?.some((x) => x.email === r.email && x.success)) continue;
+        if (r.nickname || !r.track_attendance) {
+          await supabase.from('profiles').update({ nickname: r.nickname || null, track_attendance: r.track_attendance }).eq('email', r.email);
+        }
+      }
       setResults(data.results ?? []);
 
       if ((data.results ?? []).every((r) => r.success)) {
@@ -101,122 +116,90 @@ export function BulkCreate({ canEdit, roles }: Props) {
   };
 
   if (!canEdit) {
-    return (
-      <Card>
-        <CardBody>
-          <p className="text-sm text-surface-500 text-center py-8">ไม่มีสิทธิ์สร้างผู้ใช้</p>
-        </CardBody>
-      </Card>
-    );
+    return <div className="m-card grid place-items-center gap-2 p-10 text-center"><Lock className="text-[var(--brand)]" /><p className="font-bold text-[var(--ink)]">ไม่มีสิทธิ์สร้างผู้ใช้</p></div>;
   }
 
   const successCount = results?.filter((r) => r.success).length ?? 0;
   const failCount = results ? results.length - successCount : 0;
+  const ready = rows.filter((r) => r.full_name && r.email && r.password).length;
 
   return (
     <div className="space-y-4">
-      <Card>
-        <CardBody>
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-display text-lg text-primary-900">สร้างผู้ใช้หลายคน</h3>
-            <Button size="sm" variant="secondary" onClick={addRow} leftIcon={<Plus className="h-4 w-4" />}>เพิ่มแถว</Button>
-          </div>
+      <div className="relative overflow-hidden rounded-[24px] p-5 text-white" style={{ background: 'var(--brand-grad)' }}>
+        <div aria-hidden className="absolute inset-0 opacity-50" style={{ backgroundImage: 'radial-gradient(rgb(255 255 255/.22) 1.2px, transparent 1.3px)', backgroundSize: '10px 10px' }} />
+        <motion.div aria-hidden className="absolute -right-6 -top-6 grid h-32 w-32 place-items-center rounded-[36px] bg-white/15" animate={{ rotate: [8, 20, 8] }} transition={{ duration: 8, repeat: Infinity }}><UserPlus size={48} /></motion.div>
+        <div className="relative">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-white/85"><Sparkles size={16} />สร้างบัญชีล่วงหน้า</p>
+          <p className="mt-1 text-2xl font-extrabold">เพิ่มทีมทีละหลายคน</p>
+          <p className="mt-1 text-sm text-white/85">กรอกชื่อ อีเมล รหัสผ่าน แล้วเลือกชื่อในตารางงานให้เลย พนักงานล็อกอินแล้วเห็นตารางของตัวเองทันที</p>
+        </div>
+      </div>
 
-          <div className="space-y-2">
-            {rows.map((row, idx) => (
-              <div key={idx} className="grid grid-cols-1 gap-2 rounded-card border border-surface-200 p-3 sm:grid-cols-5">
-                <input
-                  type="text"
-                  placeholder="ชื่อ-นามสกุล"
-                  value={row.full_name}
-                  onChange={(e) => updateRow(idx, 'full_name', e.target.value)}
-                  className="input-field text-sm"
-                />
-                <input
-                  type="email"
-                  placeholder="อีเมล"
-                  value={row.email}
-                  onChange={(e) => updateRow(idx, 'email', e.target.value)}
-                  className="input-field text-sm"
-                />
-                <input
-                  type="password"
-                  placeholder="รหัสผ่าน"
-                  value={row.password}
-                  onChange={(e) => updateRow(idx, 'password', e.target.value)}
-                  className="input-field text-sm"
-                />
-                <input
-                  type="text"
-                  placeholder="เบอร์โทร"
-                  value={row.phone}
-                  onChange={(e) => updateRow(idx, 'phone', e.target.value)}
-                  className="input-field text-sm"
-                />
-                <div className="flex items-center gap-2">
-                  <select value={row.employment_type} onChange={(e) => updateRow(idx, 'employment_type', e.target.value)} className="input-field text-sm flex-1">
-                    <option value="monthly">เดือน</option>
-                    <option value="daily">รายวัน</option>
-                  </select>
-                  {rows.length > 1 && (
-                    <button onClick={() => removeRow(idx)} className="text-surface-400 hover:text-error-500 shrink-0">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-                <div className="sm:col-span-5">
-                  <p className="label-mono mb-1">บทบาท</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {roles.map((r) => (
-                      <button
-                        key={r.id}
-                        onClick={() => {
-                          const has = row.roles.includes(r.key);
-                          updateRow(idx, 'roles', has ? row.roles.filter((k) => k !== r.key) : [...row.roles, r.key]);
-                        }}
-                        className={`rounded-pill px-2.5 py-1 text-xs font-medium transition ${row.roles.includes(r.key) ? 'bg-primary-900 text-primary-50' : 'bg-surface-100 text-surface-600 hover:bg-surface-200'}`}
-                      >
-                        {r.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+      <AnimatePresence initial={false}>
+        {rows.map((row, idx) => (
+          <motion.section key={idx} layout initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: -40 }} className="m-card p-4">
+            <div className="mb-3 flex items-center gap-3">
+              <Avatar name={row.nickname || row.full_name || String(idx + 1)} size={44} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold text-[var(--ink)]">{row.full_name || `คนที่ ${idx + 1}`}</p>
+                <p className="truncate text-xs text-[var(--ink-3)]">{row.email || 'ยังไม่ใส่อีเมล'}</p>
               </div>
-            ))}
-          </div>
+              {rows.length > 1 && <button onClick={() => removeRow(idx)} aria-label="ลบแถวนี้" className="grid h-10 w-10 place-items-center rounded-full text-[var(--ink-3)] hover:bg-red-500/10 hover:text-[var(--danger)]"><Trash2 size={18} /></button>}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <input placeholder="ชื่อ-นามสกุล *" value={row.full_name} onChange={(e) => updateRow(idx, 'full_name', e.target.value)} className="input-field" />
+              <input type="email" placeholder="อีเมล *" value={row.email} onChange={(e) => updateRow(idx, 'email', e.target.value)} className="input-field" />
+              <label className="relative">
+                <input type={show === idx ? 'text' : 'password'} placeholder="รหัสผ่าน *" value={row.password} onChange={(e) => updateRow(idx, 'password', e.target.value)} className="input-field pr-10" />
+                <button type="button" onClick={() => setShow(show === idx ? null : idx)} aria-label="แสดงรหัสผ่าน" className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--ink-3)]">{show === idx ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+              </label>
+              <input type="tel" placeholder="เบอร์โทร" value={row.phone} onChange={(e) => updateRow(idx, 'phone', e.target.value)} className="input-field" />
+              <select value={row.nickname} onChange={(e) => updateRow(idx, 'nickname', e.target.value)} className="input-field">
+                <option value="">ชื่อในตารางงาน (ชื่อเล่น)</option>
+                {sheetNames.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+              <div className="flex rounded-2xl bg-[var(--bg)] p-1 ring-1 ring-inset ring-[var(--line)]">
+                {(['monthly', 'daily'] as const).map((t) => (
+                  <button key={t} type="button" onClick={() => updateRow(idx, 'employment_type', t)} className={`flex-1 rounded-xl text-sm font-semibold transition ${row.employment_type === t ? 'bg-[var(--surface)] text-[var(--brand)] shadow' : 'text-[var(--ink-3)]'}`}>{t === 'monthly' ? 'ประจำ' : 'รายวัน'}</button>
+                ))}
+              </div>
+              <button type="button" onClick={() => updateRow(idx, 'track_attendance', !row.track_attendance)}
+                className={`rounded-2xl px-3 text-sm font-semibold ring-1 ring-inset transition sm:col-span-2 ${row.track_attendance ? 'bg-green-500/10 text-[var(--success)] ring-green-500/30' : 'text-[var(--ink-3)] ring-[var(--line)]'}`}>
+                {row.track_attendance ? '✓ นับเข้าระบบเช็คอิน' : 'ไม่นับเช็คอิน (บัญชีร้าน/ทดสอบ)'}
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {roles.map((r) => {
+                const on = row.roles.includes(r.key);
+                return (
+                  <button key={r.id} type="button" onClick={() => updateRow(idx, 'roles', on ? row.roles.filter((k) => k !== r.key) : [...row.roles, r.key])}
+                    className={`min-h-[34px] rounded-full px-3 text-xs font-bold transition ${on ? 'bg-[var(--brand)] text-white' : 'bg-[var(--bg)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]'}`}>{r.name}</button>
+                );
+              })}
+            </div>
+          </motion.section>
+        ))}
+      </AnimatePresence>
 
-          <div className="mt-4 flex justify-end">
-            <Button onClick={createAll} loading={creating} leftIcon={<UserPlus className="h-4 w-4" />}>
-              สร้างทั้งหมด ({rows.filter((r) => r.full_name && r.email && r.password).length} คน)
-            </Button>
-          </div>
-        </CardBody>
-      </Card>
+      <div className="flex flex-wrap justify-between gap-2">
+        <Button variant="secondary" onClick={addRow} leftIcon={<Plus size={16} />}>เพิ่มอีกคน</Button>
+        <Button onClick={createAll} loading={creating} disabled={!ready} leftIcon={<UserPlus size={16} />}>สร้าง {ready} บัญชี</Button>
+      </div>
 
       {results && (
-        <Card>
-          <CardBody>
-            <div className="mb-4 flex items-center gap-4">
-              <h3 className="font-display text-lg text-primary-900">ผลการสร้าง</h3>
-              <Badge tone="success">{successCount} สำเร็จ</Badge>
-              {failCount > 0 && <Badge tone="error">{failCount} ไม่สำเร็จ</Badge>}
-            </div>
-            <div className="space-y-2">
-              {results.map((r, i) => (
-                <div key={i} className={`flex items-center justify-between rounded-card p-3 ${r.success ? 'bg-success-50' : 'bg-error-50'}`}>
-                  <div className="flex items-center gap-2">
-                    {r.success ? <CheckCircle className="h-4 w-4 text-success-600" /> : <XCircle className="h-4 w-4 text-error-600" />}
-                    <div>
-                      <p className="text-sm font-medium text-primary-900">{r.full_name}</p>
-                      <p className="text-xs text-surface-400">{r.email}</p>
-                    </div>
-                  </div>
-                  {!r.success && <span className="text-xs text-error-600">{r.error}</span>}
-                </div>
-              ))}
-            </div>
-          </CardBody>
-        </Card>
+        <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="m-card p-4">
+          <p className="mb-3 font-bold text-[var(--ink)]">ผลการสร้าง · <span className="text-[var(--success)]">{successCount} สำเร็จ</span>{failCount > 0 && <span className="text-[var(--danger)]"> · {failCount} ไม่สำเร็จ</span>}</p>
+          <ul className="space-y-2">
+            {results.map((r, i) => (
+              <motion.li key={i} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }}
+                className={`flex items-center gap-3 rounded-2xl p-3 ${r.success ? 'bg-green-500/10' : 'bg-red-500/10'}`}>
+                {r.success ? <CheckCircle size={18} className="text-[var(--success)]" /> : <XCircle size={18} className="text-[var(--danger)]" />}
+                <span className="min-w-0 flex-1"><span className="block font-semibold text-[var(--ink)]">{r.full_name}</span><span className="text-xs text-[var(--ink-3)]">{r.email}</span></span>
+                {!r.success && <span className="text-xs text-[var(--danger)]">{r.error}</span>}
+              </motion.li>
+            ))}
+          </ul>
+        </motion.section>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { Avatar } from '@/components/ui';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ChevronLeft, ChevronRight, CalendarDays, XCircle, Star, Plus, PartyPopper, Users } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
@@ -26,10 +27,6 @@ const ymd = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(
 const bkkNoon = (dateStr: string) => new Date(`${dateStr}T12:00:00+07:00`);
 const fullThai = (dateStr: string) =>
   bkkNoon(dateStr).toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-const initial = (name?: string | null) => {
-  const n = (name || '?').trim().replace(/^(พี่|น้อง|นางสาว|นาย|นาง|คุณ)\s*/, '') || '?';
-  return (n.match(/^[เแโใไ]?.[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*/u)?.[0] ?? '?').toUpperCase();
-};
 const statusOf = (rec: AttendanceRecord) =>
   rec.is_late ? 'late' : rec.status === 'leave' || rec.status === 'absent' || rec.status === 'holiday' ? rec.status : 'present';
 const STATUS_LABEL: Record<string, string> = { present: 'มาตรงเวลา', late: 'สาย', leave: 'ลา', absent: 'ขาด', holiday: 'หยุด' };
@@ -76,7 +73,7 @@ export function AttendanceCalendar() {
     const monthEnd = `${monthEndStr}T23:59:59+07:00`;
 
     let attQuery = supabase.from('attendance').select('*').gte('check_in_at', monthStart).lte('check_in_at', monthEnd);
-    let profQuery = supabase.from('profiles').select('id, full_name').eq('status', 'active');
+    let profQuery = supabase.from('profiles').select('*').eq('status', 'active');
     let shiftQuery = supabase.from('shifts').select('*').eq('is_active', true);
 
     if (filterBranchId) {
@@ -99,7 +96,7 @@ export function AttendanceCalendar() {
     ]);
 
     if (att.data) setRecords(att.data as AttendanceRecord[]);
-    if (prof.data) setProfiles(prof.data as Profile[]);
+    if (prof.data) setProfiles((prof.data as Profile[]).filter((p) => p.track_attendance !== false));
     if (sh.data) setShifts(sh.data as Shift[]);
     if (br.data) setAllBranches(br.data as Branch[]);
     if (hol.data) setHolidays(hol.data as Holiday[]);
@@ -407,9 +404,7 @@ export function AttendanceCalendar() {
                         <span className="relative mt-auto hidden items-center gap-1.5 pt-1 sm:flex" aria-hidden>
                           <span className="flex -space-x-2">
                             {recs.slice(0, 2).map((r) => (
-                              <span key={r.id} className={`grid h-6 w-6 place-items-center rounded-full text-[10px] font-bold ring-2 ${isActive ? 'bg-white/25 text-white ring-transparent' : r.is_late ? 'bg-red-500/15 text-[var(--danger)] ring-[var(--surface)]' : 'bg-[var(--brand-50)] text-[var(--brand)] ring-[var(--surface)]'}`}>
-                                {initial(profileById.get(r.user_id)?.full_name)}
-                              </span>
+                              <Avatar key={r.id} src={profileById.get(r.user_id)?.avatar_url} name={profileById.get(r.user_id)?.full_name} size={24} ring />
                             ))}
                           </span>
                           <span className={`num text-xs font-semibold ${isActive ? 'text-white' : 'text-[var(--ink-2)]'}`}>{recs.length > 2 ? `+${recs.length - 2}` : ''}</span>
@@ -469,8 +464,8 @@ export function AttendanceCalendar() {
                           onClick={() => openDay(bkkNoon(activeDay), rec.user_id)}
                           className="flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left transition enabled:hover:bg-[var(--bg)]"
                         >
-                          <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--brand-50)] text-sm font-bold text-[var(--brand)]">
-                            {initial(emp?.full_name)}
+                          <span className="relative shrink-0">
+                            <Avatar src={emp?.avatar_url} name={emp?.full_name} size={40} />
                             {branchDot && <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-[var(--surface)]" style={{ background: branchDot }} />}
                           </span>
                           <span className="min-w-0 flex-1">

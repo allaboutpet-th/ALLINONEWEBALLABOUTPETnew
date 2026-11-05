@@ -83,6 +83,10 @@ export interface Profile {
   base_salary_rate: number;
   qr_code_url: string | null;
   usual_shift_id: string | null;
+  /** Name in the work-schedule sheet; links the person to their row. */
+  nickname?: string | null;
+  /** False for shop/test accounts: never counted as absent. */
+  track_attendance?: boolean;
   created_at: string;
   updated_at: string;
 }

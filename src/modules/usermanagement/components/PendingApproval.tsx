@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Clock, CheckCircle, XCircle } from 'lucide-react';
-import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Card, CardBody, Badge, Button, EmptyState, Modal } from '@/components/ui';
+import { Avatar, Button, Modal } from '@/components/ui';
+import { motion } from 'framer-motion';
 import type { Profile, Role } from '@/lib/types';
 import { formatBangkokDate } from '@/lib/timezone';
 
@@ -47,61 +47,47 @@ export function PendingApproval({ canEdit, roles }: Props) {
   };
 
   return (
-    <div className="space-y-4">
-      {loading ? (
-        <div className="flex justify-center py-16"><div className="h-6 w-6 animate-spin rounded-full border-2 border-primary-900 border-t-transparent" /></div>
-      ) : pending.length === 0 ? (
-        <Card><EmptyState icon={<Clock className="h-8 w-8" />} title="ไม่มีผู้ใช้รออนุมัติ" /></Card>
-      ) : (
-        <div className="space-y-2">
-          {pending.map((u) => (
-            <Card key={u.id} animate>
-              <CardBody>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    {u.avatar_url ? (
-                      <img src={u.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover" />
-                    ) : (
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-100 text-sm font-medium text-accent-800">
-                        {u.full_name.slice(0, 2).toUpperCase()}
-                      </div>
-                    )}
-                    <div>
-                      <p className="text-sm font-medium text-primary-900">{u.full_name}</p>
-                      <p className="text-xs text-surface-400">{u.email}{u.phone ? ` · ${u.phone}` : ''}</p>
-                      <p className="text-xs text-surface-400 mt-0.5">สมัครเมื่อ {formatBangkokDate(u.created_at)}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge tone="warning" dot>รออนุมัติ</Badge>
-                    {canEdit && (
-                      <>
-                        <Button size="sm" onClick={() => openApprove(u)} leftIcon={<CheckCircle className="h-4 w-4" />}>อนุมัติ</Button>
-                        <Button size="sm" variant="tertiary" onClick={() => reject(u)} leftIcon={<XCircle className="h-4 w-4" />}>ปฏิเสธ</Button>
-                      </>
-                    )}
+    <div className="space-y-3">
+      {loading ? <div className="grid gap-3 sm:grid-cols-2">{[0, 1].map((i) => <div key={i} className="sal-skel h-32" />)}</div>
+        : pending.length === 0 ? (
+          <div className="m-card grid place-items-center gap-2 p-10 text-center">
+            <motion.span animate={{ rotate: [0, 10, -10, 0] }} transition={{ duration: 2.5, repeat: Infinity }} className="grid h-14 w-14 place-items-center rounded-2xl bg-green-500/10 text-[var(--success)]"><CheckCircle size={26} /></motion.span>
+            <p className="font-bold text-[var(--ink)]">ไม่มีใครรออนุมัติ</p>
+            <p className="text-sm text-[var(--ink-3)]">คนที่สมัครเองจะขึ้นที่นี่</p>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {pending.map((u, i) => (
+              <motion.article key={u.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="m-card p-4">
+                <div className="flex items-center gap-3">
+                  <Avatar src={u.avatar_url} name={u.full_name} size={48} />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-[var(--ink)]">{u.full_name}</p>
+                    <p className="truncate text-xs text-[var(--ink-3)]">{u.email}{u.phone ? ` · ${u.phone}` : ''}</p>
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300"><Clock size={12} />สมัครเมื่อ {formatBangkokDate(u.created_at)}</p>
                   </div>
                 </div>
-              </CardBody>
-            </Card>
-          ))}
-        </div>
-      )}
+                {canEdit && (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <Button size="sm" variant="tertiary" onClick={() => reject(u)} leftIcon={<XCircle size={16} />}>ปฏิเสธ</Button>
+                    <Button size="sm" onClick={() => openApprove(u)} leftIcon={<CheckCircle size={16} />}>อนุมัติ</Button>
+                  </div>
+                )}
+              </motion.article>
+            ))}
+          </div>
+        )}
 
       {selectedUser && (
-        <Modal
-          open
-          onClose={() => setSelectedUser(null)}
-          title={`อนุมัติ — ${selectedUser.full_name}`}
-          footer={<><Button variant="tertiary" onClick={() => setSelectedUser(null)}>ยกเลิก</Button><Button onClick={() => approve(selectedUser)}>อนุมัติและกำหนดบทบาท</Button></>}
-        >
-          <div className="space-y-3">
-            <p className="text-sm text-surface-600">เลือกบทบาทสำหรับ {selectedUser.email}</p>
-            <select value={selectedRole} onChange={(e) => setSelectedRole(e.target.value)} className="input-field">
-              {roles.map((r) => (
-                <option key={r.id} value={r.key}>{r.name} ({r.key})</option>
-              ))}
-            </select>
+        <Modal open onClose={() => setSelectedUser(null)} tone="ok" icon={<CheckCircle size={18} />} title={`อนุมัติ ${selectedUser.full_name}`} subtitle="เลือกบทบาทแรก แก้เพิ่มได้ภายหลัง"
+          footer={<><Button variant="tertiary" onClick={() => setSelectedUser(null)}>ยกเลิก</Button><Button onClick={() => approve(selectedUser)}>อนุมัติ</Button></>}>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {roles.map((r) => (
+              <button key={r.id} type="button" onClick={() => setSelectedRole(r.key)}
+                className={`rounded-2xl p-3 text-left ring-1 ring-inset transition ${selectedRole === r.key ? 'bg-[var(--brand-50)] ring-2 ring-[var(--brand)]' : 'ring-[var(--line)] hover:bg-[var(--bg)]'}`}>
+                <span className="block font-bold text-[var(--ink)]">{r.name}</span><span className="text-xs text-[var(--ink-3)]">{r.key}</span>
+              </button>
+            ))}
           </div>
         </Modal>
       )}
