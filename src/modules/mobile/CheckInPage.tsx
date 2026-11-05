@@ -4,6 +4,7 @@ import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { useNav } from '@/components/mobile/Layout';
 import { CheckInOut } from '@/modules/attendance/components/CheckInOut';
+import { MyShiftCard } from '@/modules/schedule/MyShiftCard';
 import { setHash } from '@/lib/hash';
 
 export function CheckInPage() {
@@ -19,6 +20,7 @@ export function CheckInPage() {
   return (
     <div className="space-y-4 px-4 pt-4 safe-top">
       <h1 className="px-1 text-[26px] font-bold text-[var(--ink)]">เช็คอิน</h1>
+      <MyShiftCard onOpenSchedule={() => open('schedule')} />
       <CheckInOut onRecorded={() => navigator.vibrate?.(40)} />
       <div className="grid grid-cols-2 gap-3 [perspective:800px]">
         {[

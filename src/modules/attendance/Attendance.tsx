@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Clock, CalendarDays, History as HistoryIcon, Settings2 } from 'lucide-react';
+import { Clock, CalendarDays, CalendarRange, History as HistoryIcon, Settings2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { CheckInOut } from './components/CheckInOut';
@@ -12,14 +12,17 @@ import { AttendanceCalendar } from './components/AttendanceCalendar';
 import { ShiftManagement } from './components/ShiftManagement';
 import { HolidayManagement } from './components/HolidayManagement';
 import { setHash } from '@/lib/hash';
+import { WorkSchedule } from '@/modules/schedule/WorkSchedule';
+import { MyShiftCard } from '@/modules/schedule/MyShiftCard';
 
-type TabKey = 'checkin' | 'leave_ot' | 'history' | 'ot_approval' | 'timeline' | 'calendar' | 'shifts' | 'holidays';
-type GroupKey = 'checkin' | 'records' | 'requests' | 'setup';
+type TabKey = 'checkin' | 'schedule' | 'leave_ot' | 'history' | 'ot_approval' | 'timeline' | 'calendar' | 'shifts' | 'holidays';
+type GroupKey = 'checkin' | 'schedule' | 'records' | 'requests' | 'setup';
 type View = { key: TabKey; label: string; managerOnly?: boolean };
 
-// 8 screens folded into at most 4 main tabs; each tab holds its own small view switch.
+// 9 screens folded into at most 5 main tabs; each tab holds its own small view switch.
 const GROUPS: { key: GroupKey; label: string; icon: typeof Clock; managerOnly?: boolean; views: View[] }[] = [
   { key: 'checkin', label: 'เช็คอิน', icon: Clock, views: [{ key: 'checkin', label: 'เช็คอิน' }] },
+  { key: 'schedule', label: 'ตารางงาน', icon: CalendarRange, views: [{ key: 'schedule', label: 'ตารางงาน' }] },
   {
     key: 'records', label: 'ประวัติ', icon: HistoryIcon, views: [
       { key: 'timeline', label: 'วันนี้ทั้งทีม', managerOnly: true },
@@ -134,7 +137,8 @@ export function Attendance() {
             exit={{ opacity: 0, x: -16, scale: 0.985 }}
             transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
           >
-            {activeTab === 'checkin' && <CheckInOut onRecorded={() => {}} />}
+            {activeTab === 'checkin' && <div className="space-y-4"><MyShiftCard onOpenSchedule={() => go('schedule')} /><CheckInOut onRecorded={() => {}} /></div>}
+            {activeTab === 'schedule' && <WorkSchedule />}
             {activeTab === 'leave_ot' && <LeaveOT />}
             {activeTab === 'history' && <History />}
             {activeTab === 'calendar' && <AttendanceCalendar />}

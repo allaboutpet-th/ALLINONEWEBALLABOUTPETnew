@@ -37,7 +37,7 @@ export interface PayDay {
   ot: number;          // OT pay counted
   otPending: number;   // OT pay waiting for approval (not counted)
   late: number;
-  early: number;       // monthly staff only: hours missing × hourly
+  early: number;       // always 0: kept so saved records and screens keep their shape
 }
 
 export interface Installment { id: string; amount: number | string; date?: string; label?: string }
@@ -71,12 +71,11 @@ export function hoursOf(a: AttendanceRecord): number {
 /** One day's pay pieces. `otOk` = the OT request was approved (or the row has none). */
 export function payDay(rates: Rates, a: AttendanceRecord, date: string, otOk: boolean): PayDay {
   const hours = hoursOf(a);
-  // Daily staff are paid by the hour, so leaving early simply earns less; no separate fine.
   const base = rates.payType === 'daily' ? rates.baseRate * Math.min(1, hours / RULES.dayHours) : 0;
   const otHours = (Number(a.ot_minutes) || 0) / 60;
   const otPay = rates.otType === 'fixed' ? otHours * rates.otValue : otHours * rates.hourly * rates.otValue;
   const late = Math.floor((Number(a.late_minutes) || 0) / 5) * RULES.lateFinePer5Min;
-  const early = rates.payType === 'monthly' ? ((Number(a.early_leave_minutes) || 0) / 60) * rates.hourly : 0;
+  const early = 0; // shop rule: leaving early is never fined (daily staff simply earn fewer hours)
   return { date, att: a, hours, base, ot: otOk ? otPay : 0, otPending: otOk ? 0 : otPay, late, early };
 }
 
