@@ -16,7 +16,12 @@ export const EDIT_ROLES = ['owner', 'super_admin', 'admin'] as const;
 export interface ShiftCode { code: string; start?: string; end?: string; note?: string }
 export interface Person { name: string; row: number; days: string[] }   // row = 1-based sheet row
 export interface Branch { name: string; codes: ShiftCode[]; people: Person[] }
-export interface Schedule { tab: string; days: number; dayCols: number[]; branches: Branch[] } // dayCols = 1-based sheet columns
+export interface Leave { date: string; days: number; name: string; type: string; note: string }
+export interface Schedule {
+  tab: string; days: number; dayCols: number[]; branches: Branch[]; // dayCols = 1-based sheet columns
+  leaves: Leave[];                              // "บันทึกการลางานประจำเดือน" block on the right
+  leaveTotals: { name: string; total: number }[]; // "รวมวันลา" block
+}
 
 export const tabOf = (ym: string) => `${TH_MONTHS[Number(ym.slice(5, 7)) - 1]} ${Number(ym.slice(0, 4)) + 543}`;
 
@@ -62,7 +67,23 @@ export function parseSchedule(rows: string[][], tab: string): Schedule {
     if (B && days.some(Boolean)) cur.people.push({ name: B, row: i + 1, days });
   }
   close();
-  return { tab, days: dayCols.length, dayCols: dayCols.map((k) => k + 1), branches };
+  return { tab, days: dayCols.length, dayCols: dayCols.map((k) => k + 1), branches, ...parseLeaves(rows) };
+}
+
+/** Leave log and per-person totals, found by their header cells so moved columns still work. */
+export function parseLeaves(rows: string[][]): Pick<Schedule, 'leaves' | 'leaveTotals'> {
+  const c = (r: string[], k: number) => (r[k] ?? '').trim();
+  const h = rows.findIndex((r) => r.some((x) => x.trim() === 'จำนวนวันลา'));
+  if (h < 0) return { leaves: [], leaveTotals: [] };
+  const d = rows[h].findIndex((x) => x.trim() === 'จำนวนวันลา') - 1; // วันที่ | จำนวนวันลา | พนักงาน | ประเภทการลา | หมายเหตุ
+  const t = rows[h].findIndex((x) => x.trim() === 'รวม/วัน') - 1;      // พนักงาน | รวม/วัน
+  const leaves: Leave[] = [];
+  const leaveTotals: { name: string; total: number }[] = [];
+  for (const r of rows.slice(h + 1)) {
+    if (c(r, d) && c(r, d + 2)) leaves.push({ date: c(r, d), days: Number(c(r, d + 1)) || 0, name: c(r, d + 2), type: c(r, d + 3), note: c(r, d + 4) });
+    if (t >= 0 && c(r, t) && !/^\d+$/.test(c(r, t))) leaveTotals.push({ name: c(r, t), total: Number(c(r, t + 1)) || 0 });
+  }
+  return { leaves, leaveTotals };
 }
 
 export async function loadSchedule(ym: string): Promise<Schedule> {
@@ -73,9 +94,10 @@ export async function loadSchedule(ym: string): Promise<Schedule> {
   return parseSchedule(parseCsv(await res.text()), tab);
 }
 
+/** Script URL: saved in app_settings, or VITE_SCHEDULE_SCRIPT_URL set on Vercel when that table is not there. */
 export async function getScriptUrl(): Promise<string | null> {
   const { data } = await supabase.from('app_settings').select('value').eq('key', SCRIPT_URL_KEY).maybeSingle();
-  return (data?.value as string | null) || null;
+  return (data?.value as string | null) || import.meta.env.VITE_SCHEDULE_SCRIPT_URL || null;
 }
 
 /** Writes cells into the sheet through the Apps Script. Throws with a readable message. */

@@ -7,7 +7,8 @@ import { Button, Modal } from '@/components/ui';
 import { MonthStepper } from '@/modules/salary/ui';
 import { thisMonth } from '@/modules/salary/payData';
 import { bangkokToday } from '@/lib/timezone';
-import { EDIT_ROLES, SCHEDULE_SHEET_URL, SCRIPT_URL_KEY, codeColor, dayKind, getScriptUrl, writeCells, type Branch, type Person, type ShiftCode } from './scheduleSheet';
+import { EDIT_ROLES, SCHEDULE_SHEET_URL, SCRIPT_URL_KEY, codeColor, dayKind, getScriptUrl, sameName, writeCells, type Branch, type Person, type Schedule, type ShiftCode } from './scheduleSheet';
+import appSettingsSql from '../../../supabase/migrations/20261103090000_create_app_settings.sql?raw';
 import { useMe, useSchedule } from './useSchedule';
 import gsCode from './apps-script.gs?raw';
 
@@ -207,14 +208,16 @@ function SetupModal({ url, onClose, onSaved }: { url: string | null; onClose: ()
   const [copied, setCopied] = useState(false);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<'table' | 'perm' | null>(null);
   const saveUrl = async () => {
     if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(v.trim())) return setMsg('ลิงก์ต้องเป็น https://script.google.com/macros/s/…/exec');
     setBusy(true); setMsg('');
     const test = await fetch(v.trim()).then((r) => r.json()).catch(() => null);
     if (!test?.ok) { setBusy(false); return setMsg('เรียกสคริปต์ไม่ได้ ตรวจว่า Deploy แบบ Anyone แล้ว'); }
-    const { error } = await supabase.from('app_settings').upsert({ key: SCRIPT_URL_KEY, value: v.trim(), updated_at: new Date().toISOString() });
+    const { data: row, error } = await supabase.from('app_settings').upsert({ key: SCRIPT_URL_KEY, value: v.trim(), updated_at: new Date().toISOString() }).select('key');
     setBusy(false);
-    if (error) return setMsg('บันทึกไม่สำเร็จ (ต้องมีสิทธิ์ตั้งค่าระบบ และมีตาราง app_settings)');
+    if (error?.code === '42P01' || error?.code === 'PGRST205') return setProblem('table');
+    if (error || !row?.length) return setProblem('perm');
     onSaved(v.trim());
   };
   return (
@@ -234,6 +237,80 @@ function SetupModal({ url, onClose, onSaved }: { url: string | null; onClose: ()
       </div>
       <input value={v} onChange={(e) => setV(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" className="input-field mt-3" />
       {msg && <p className="mt-2 text-sm text-[var(--danger)]">{msg}</p>}
+      {problem === 'table' && (
+        <div className="mt-3 rounded-2xl bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+          <b>ฐานข้อมูลยังไม่มีตาราง app_settings</b> เปิด Supabase › SQL Editor วางโค้ดนี้แล้วกด Run จากนั้นกด "ทดสอบและบันทึก" อีกครั้ง
+          <button onClick={() => navigator.clipboard.writeText(appSettingsSql)} className="mt-2 flex items-center gap-1 rounded-full bg-[var(--brand)] px-3 py-1 text-xs font-semibold text-white"><Copy size={12} />คัดลอก SQL</button>
+        </div>
+      )}
+      {problem === 'perm' && (
+        <p className="mt-3 rounded-2xl bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+          <b>บัญชีนี้ยังไม่มีสิทธิ์ "ตั้งค่าระบบ" แบบเต็ม</b> ให้ Owner เข้า จัดการผู้ใช้ › สิทธิ์ ตั้งโมดูล "ตั้งค่าระบบ" เป็นเต็มให้ตำแหน่งนี้ หรือให้ Owner เป็นคนกดบันทึกลิงก์นี้เอง หรือใส่ลิงก์ใน Vercel › Environment Variables ชื่อ <code>VITE_SCHEDULE_SCRIPT_URL</code> แล้ว Redeploy
+        </p>
+      )}
     </Modal>
+  );
+}
+
+const LEAVE_TONE: [RegExp, string][] = [[/สลับ|โอที/, '#12A150'], [/ป่วย/, '#D97706'], [/กิจ/, '#E11D74'], [/พักร้อน|พักผ่อน/, '#2F7CF6']];
+const leaveColor = (t: string) => LEAVE_TONE.find(([re]) => re.test(t))?.[1] ?? '#64748B';
+
+/** Leave log from the sheet. Pass `only` to show one person's entries (staff see only their own). */
+export function LeaveList({ data, only }: { data: Schedule; only?: string }) {
+  const rows = data.leaves.filter((l) => !only || sameName(l.name, only));
+  const total = rows.reduce((s, l) => s + l.days, 0);
+  return (
+    <div>
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h3 className="text-[17px] font-bold text-[var(--ink)]">{only ? 'การลาของฉัน' : 'บันทึกการลาประจำเดือน'}</h3>
+        <span className="num text-sm text-[var(--ink-3)]">รวม <b className="text-lg text-[var(--brand)]">{total}</b> วัน</span>
+      </div>
+      {rows.length === 0 ? <p className="py-4 text-center text-sm text-[var(--ink-3)]">{only ? 'เดือนนี้ยังไม่มีวันลา 👍' : 'ยังไม่มีบันทึกการลา'}</p> : (
+        <ul className="space-y-2">
+          {rows.map((l, i) => {
+            const col = leaveColor(l.type);
+            return (
+              <motion.li key={i} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i * 0.04, 0.4), ease }}
+                className="flex items-center gap-3 rounded-2xl bg-[var(--bg)] p-3 ring-1 ring-inset ring-[var(--line)]">
+                <span className="num grid h-12 w-12 shrink-0 place-items-center rounded-xl text-lg font-extrabold" style={{ background: `${col}1a`, color: col }}>{l.days}<span className="-mt-2 text-[10px] font-semibold">วัน</span></span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    {!only && <b className="text-[var(--ink)]">{l.name}</b>}
+                    <span className="rounded-full px-2 py-0.5 text-xs font-bold" style={{ background: `${col}1a`, color: col }}>{l.type || 'ลา'}</span>
+                    <span className="num text-sm text-[var(--ink-2)]">{l.date}</span>
+                  </span>
+                  {l.note && <span className="mt-0.5 block text-sm text-[var(--ink-3)]">{l.note}</span>}
+                </span>
+              </motion.li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** History tab: leave log of the month from the sheet. Editors see everyone, staff only themselves. */
+export function MyLeaves() {
+  const { hasRole } = useAuth();
+  const canEdit = hasRole([...EDIT_ROLES]);
+  const [ym, setYm] = useState(thisMonth);
+  const { data, error, loading } = useSchedule(ym);
+  const { me, pick, all } = useMe(data);
+  return (
+    <div className="space-y-4">
+      <MonthStepper value={ym} onChange={setYm} />
+      {loading && !data ? <div className="sal-skel h-48" />
+        : error || !data ? <div className="m-card p-8 text-center text-sm text-[var(--ink-3)]">{error || 'ไม่มีข้อมูล'}</div>
+        : !canEdit && !me ? (
+          <div className="m-card p-6 text-center">
+            <p className="font-bold text-[var(--ink)]">เลือกชื่อของคุณในตารางก่อน</p>
+            <select onChange={(e) => pick(e.target.value || null)} defaultValue="" className="input-field mx-auto mt-3 max-w-xs">
+              <option value="">เลือกชื่อ…</option>
+              {all.map((p) => <option key={p.row} value={p.name}>{p.name}</option>)}
+            </select>
+          </div>
+        ) : <section className="m-card p-4"><LeaveList data={data} only={canEdit ? undefined : me!.person.name} /></section>}
+    </div>
   );
 }
