@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import { Button, Badge, Modal, Callout } from '@/components/ui';
 import type { Shift, AttendanceRecord, OTRequest } from '@/lib/types';
 import { TimeFix } from './TimeFix';
+import { EDIT_ROLES } from '@/modules/schedule/scheduleSheet';
 
 const LATE_THRESHOLD_MINUTES = 5;
 const OT_THRESHOLD_MINUTES = 60;
@@ -17,7 +18,9 @@ interface CheckInProps {
 }
 
 export function CheckInOut({ onRecorded }: CheckInProps) {
-  const { user, activeBranch, branches, profile } = useAuth();
+  const { user, activeBranch, branches, profile, hasRole } = useAuth();
+  // Only top roles may add or fix times (same set that edits the work schedule).
+  const canFixTime = hasRole([...EDIT_ROLES]);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [todayRecord, setTodayRecord] = useState<AttendanceRecord | null>(null);
   const [pendingOT, setPendingOT] = useState<OTRequest | null>(null);
@@ -502,9 +505,9 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
             </select>
           </label>
           {noShiftError && <p className="text-sm text-[var(--danger)] min-[420px]:col-span-2">กรุณาเลือกสาขาและกะก่อนเช็คอิน</p>}
-          <button onClick={openManualEntry} className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[var(--bg)] px-4 text-sm font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] transition hover:ring-[var(--brand)] min-[420px]:col-span-2">
+          {canFixTime && <button onClick={openManualEntry} className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[var(--bg)] px-4 text-sm font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] transition hover:ring-[var(--brand)] min-[420px]:col-span-2">
             <PenLine size={16} className="text-[var(--brand)]" />เพิ่ม / แก้ไขเวลาย้อนหลัง
-          </button>
+          </button>}
         </div>
       ) : todayRecord && (() => {
         const sh = shifts.find((s) => s.id === todayRecord.shift_id);
@@ -575,9 +578,9 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
                 {isCheckedOut && !todayRecord.is_late && !todayRecord.is_early_leave && <Badge tone="success" dot>ตรงเวลา</Badge>}
               </div>
             )}
-            <button onClick={openManualEntry} className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--bg)] text-sm font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] transition hover:ring-[var(--brand)]">
+            {canFixTime && <button onClick={openManualEntry} className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--bg)] text-sm font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] transition hover:ring-[var(--brand)]">
               <PenLine size={16} className="text-[var(--brand)]" />แก้ไขเวลา / เพิ่มย้อนหลัง
-            </button>
+            </button>}
           </motion.section>
         );
       })()}
@@ -620,7 +623,7 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
         </Modal>
       )}
 
-      {manualEntryOpen && user && (
+      {manualEntryOpen && user && canFixTime && (
         <TimeFix userId={user.id} shifts={shifts} branches={branches} defaultBranch={selectedBranchId ?? todayRecord?.branch_id ?? activeBranch?.id ?? null}
           defaultShift={todayRecord?.shift_id ?? selectedShiftId ?? currentShift?.id ?? null}
           calc={{ late: computeLateMinutes, early: computeEarlyLeaveMinutes, ot: computeOTMinutes, hours: computeWorkHours }}
