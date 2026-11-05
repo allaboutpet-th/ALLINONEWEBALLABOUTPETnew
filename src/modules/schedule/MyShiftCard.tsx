@@ -8,6 +8,7 @@ import { loadAttendance, thisMonth, shiftMonth } from '@/modules/salary/payData'
 import { CountUp } from '@/modules/dashboard/exec';
 import { dayKind, codeColor, type Branch } from './scheduleSheet';
 import { useMe, useSchedule } from './useSchedule';
+import { LeaveList } from './WorkSchedule';
 
 const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -107,6 +108,7 @@ export function MyShiftCard({ onOpenSchedule }: { onOpenSchedule?: () => void })
         <Stat i={2} icon={<Timer size={18} />} label="สายรวม" value={lateMin} suffix={` นาที · ${late.length} ครั้ง`} warn={lateMin > 0} />
         <Stat i={3} icon={<Coffee size={18} />} label="วันหยุดที่เหลือ" value={restLeft} suffix={` วัน · OT ${otH.toFixed(1)} ชม.`} />
       </div>
+      {me && cur.data && <div className="m-card p-4"><LeaveList data={cur.data} only={me.person.name} /></div>}
     </div>
   );
 }
