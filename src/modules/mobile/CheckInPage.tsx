@@ -20,11 +20,12 @@ export function CheckInPage() {
   return (
     <div className="space-y-4 px-4 pt-4 safe-top">
       <h1 className="px-1 text-[26px] font-bold text-[var(--ink)]">เช็คอิน</h1>
-      <MyShiftCard onOpenSchedule={() => open('schedule')} />
-      <CheckInOut onRecorded={() => navigator.vibrate?.(40)} />
+      <MyShiftCard onOpenSchedule={() => open('schedule')}>
+        <CheckInOut onRecorded={() => navigator.vibrate?.(40)} />
+      </MyShiftCard>
       <div className="grid grid-cols-2 gap-3 [perspective:800px]">
         {[
-          { tab: 'history', label: 'ประวัติเช็คอิน', sub: 'ดูย้อนหลังรายเดือน', icon: History },
+          { tab: 'history', label: 'ประวัติเช็คอิน', sub: 'ย้อนหลัง และการลาของฉัน', icon: History },
           { tab: 'leave_ot', label: 'ลา / OT', sub: 'ยื่นคำขอและดูสถานะ', icon: CalendarDays },
         ].map((r, i) => (
           <motion.button

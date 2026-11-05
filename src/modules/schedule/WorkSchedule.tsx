@@ -158,12 +158,6 @@ export function WorkSchedule() {
           </motion.section>
         ))}
 
-      {data && !error && (me || canEdit) && (
-        <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2, ease }} className="m-card p-4">
-          <LeaveList data={data} only={canEdit ? undefined : me?.person.name} />
-        </motion.section>
-      )}
-
       {edit && data && (
         <Modal open onClose={() => setEdit(null)} size="sm" icon={<Pencil size={18} />} title={`${edit.p.name} · วันที่ ${edit.day}`}
           subtitle={`${new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1, edit.day).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' })} · ตอนนี้ ${edit.p.days[edit.day - 1] || 'ว่าง'}`}>
@@ -292,6 +286,31 @@ export function LeaveList({ data, only }: { data: Schedule; only?: string }) {
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** History tab: leave log of the month from the sheet. Editors see everyone, staff only themselves. */
+export function MyLeaves() {
+  const { hasRole } = useAuth();
+  const canEdit = hasRole([...EDIT_ROLES]);
+  const [ym, setYm] = useState(thisMonth);
+  const { data, error, loading } = useSchedule(ym);
+  const { me, pick, all } = useMe(data);
+  return (
+    <div className="space-y-4">
+      <MonthStepper value={ym} onChange={setYm} />
+      {loading && !data ? <div className="sal-skel h-48" />
+        : error || !data ? <div className="m-card p-8 text-center text-sm text-[var(--ink-3)]">{error || 'ไม่มีข้อมูล'}</div>
+        : !canEdit && !me ? (
+          <div className="m-card p-6 text-center">
+            <p className="font-bold text-[var(--ink)]">เลือกชื่อของคุณในตารางก่อน</p>
+            <select onChange={(e) => pick(e.target.value || null)} defaultValue="" className="input-field mx-auto mt-3 max-w-xs">
+              <option value="">เลือกชื่อ…</option>
+              {all.map((p) => <option key={p.row} value={p.name}>{p.name}</option>)}
+            </select>
+          </div>
+        ) : <section className="m-card p-4"><LeaveList data={data} only={canEdit ? undefined : me!.person.name} /></section>}
     </div>
   );
 }

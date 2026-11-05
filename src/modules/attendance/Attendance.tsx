@@ -12,10 +12,10 @@ import { AttendanceCalendar } from './components/AttendanceCalendar';
 import { ShiftManagement } from './components/ShiftManagement';
 import { HolidayManagement } from './components/HolidayManagement';
 import { setHash } from '@/lib/hash';
-import { WorkSchedule } from '@/modules/schedule/WorkSchedule';
+import { WorkSchedule, MyLeaves } from '@/modules/schedule/WorkSchedule';
 import { MyShiftCard } from '@/modules/schedule/MyShiftCard';
 
-type TabKey = 'checkin' | 'schedule' | 'leave_ot' | 'history' | 'ot_approval' | 'timeline' | 'calendar' | 'shifts' | 'holidays';
+type TabKey = 'checkin' | 'schedule' | 'leaves' | 'leave_ot' | 'history' | 'ot_approval' | 'timeline' | 'calendar' | 'shifts' | 'holidays';
 type GroupKey = 'checkin' | 'schedule' | 'records' | 'requests' | 'setup';
 type View = { key: TabKey; label: string; managerOnly?: boolean };
 
@@ -28,6 +28,7 @@ const GROUPS: { key: GroupKey; label: string; icon: typeof Clock; managerOnly?: 
       { key: 'timeline', label: 'วันนี้ทั้งทีม', managerOnly: true },
       { key: 'history', label: 'รายการ' },
       { key: 'calendar', label: 'ปฏิทิน' },
+      { key: 'leaves', label: 'การลา' },
     ],
   },
   {
@@ -137,8 +138,9 @@ export function Attendance() {
             exit={{ opacity: 0, x: -16, scale: 0.985 }}
             transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
           >
-            {activeTab === 'checkin' && <div className="space-y-4"><MyShiftCard onOpenSchedule={() => go('schedule')} /><CheckInOut onRecorded={() => {}} /></div>}
+            {activeTab === 'checkin' && <MyShiftCard onOpenSchedule={() => go('schedule')}><CheckInOut onRecorded={() => {}} /></MyShiftCard>}
             {activeTab === 'schedule' && <WorkSchedule />}
+            {activeTab === 'leaves' && <MyLeaves />}
             {activeTab === 'leave_ot' && <LeaveOT />}
             {activeTab === 'history' && <History />}
             {activeTab === 'calendar' && <AttendanceCalendar />}
