@@ -23,8 +23,8 @@ export interface SheetDay {
 /** Monthly tabs are named like "พ.ย 2569". */
 export const monthTab = (ymd: string) => `${TH_MONTH[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(0, 4)) + 543}`;
 
-async function findGid(tab: string): Promise<string> {
-  const html = await (await fetch(`https://docs.google.com/spreadsheets/d/${ORDER_SHEET_ID}/htmlview`)).text();
+export async function findGid(tab: string, sheetId = ORDER_SHEET_ID): Promise<string> {
+  const html = await (await fetch(`https://docs.google.com/spreadsheets/d/${sheetId}/htmlview`)).text();
   const re = /name: "([^"]+)", pageUrl: "[^"]*", gid: "(\d+)"/g;
   for (const m of html.matchAll(re)) if (norm(m[1]) === norm(tab)) return m[2];
   throw new Error(`ไม่พบแท็บ "${tab}" ในไฟล์ Google Sheet`);

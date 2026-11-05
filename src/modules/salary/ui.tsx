@@ -182,7 +182,7 @@ export function PayCalendar({ ym, days, pick }: {
               </div>
               <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold">
                 {sel.att.late_minutes > 0 && <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-amber-700 dark:text-amber-300">สาย {formatDuration(sel.att.late_minutes)} · หัก {baht(sel.late)}</span>}
-                {sel.att.early_leave_minutes > 0 && <span className="rounded-full bg-slate-500/10 px-2.5 py-1 text-[var(--ink-2)]">ออกก่อน {formatDuration(sel.att.early_leave_minutes)}{sel.early > 0 ? ` · หัก ${baht(sel.early, 2)}` : ' · ได้ตามชั่วโมง'}</span>}
+                {sel.att.early_leave_minutes > 0 && <span className="rounded-full bg-slate-500/10 px-2.5 py-1 text-[var(--ink-2)]">ออกก่อน {formatDuration(sel.att.early_leave_minutes)} · ไม่หักเงิน</span>}
                 {sel.ot > 0 && <span className="rounded-full bg-[var(--brand-50)] px-2.5 py-1 text-[var(--brand)]">OT {formatDuration(sel.att.ot_minutes)} · +{baht(sel.ot, 2)}</span>}
                 {sel.otPending > 0 && <span className="rounded-full bg-violet-500/12 px-2.5 py-1 text-violet-700 dark:text-violet-300">OT รออนุมัติ +{baht(sel.otPending, 2)} (ยังไม่นับ)</span>}
               </div>
