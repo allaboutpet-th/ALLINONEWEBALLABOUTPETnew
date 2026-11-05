@@ -31,6 +31,7 @@ import { CalculatorModule } from '@/modules/calculator/Calculator';
 import { SystemSettings } from '@/modules/systemsettings/SystemSettings';
 import { MyProfile } from '@/modules/profile/MyProfile';
 import type { ModuleKey } from '@/lib/types';
+import { EXTERNAL_LINKS } from '@/lib/menu';
 
 const SUB_TITLES: Record<string, string> = {
   'sales-history': 'ประวัติการบันทึก',
@@ -55,6 +56,7 @@ function AppContent() {
   if (profile && profile.status === 'pending') return <PendingApprovalScreen />;
 
   const go = (p: string) => {
+    if (EXTERNAL_LINKS[p]) { window.open(EXTERNAL_LINKS[p], '_blank', 'noopener'); return; }
     if (p === page) return;
     history.pushState({ page: p }, '');
     setPage(p);

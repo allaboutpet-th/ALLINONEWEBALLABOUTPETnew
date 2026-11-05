@@ -31,10 +31,11 @@ export function SalaryOverview() {
       .gte('period_start', start).lte('period_end', end).order('net_pay', { ascending: false });
     if (activeBranch) sr = sr.eq('branch_id', activeBranch.id);
     // Rate columns are needed: without them everyone falls back to the default rate.
-    const [a, b] = await Promise.all([sr, supabase.from('profiles').select(PROFILE_COLS).eq('status', 'active').order('full_name')]);
+    const [a, b] = await Promise.all([sr, supabase.from('profiles').select('*').eq('status', 'active').order('full_name')]);
     if (a.error) console.error('salary_records', a.error);
     setRecords((a.data ?? []) as Rec[]);
-    setProfiles((b.data ?? []) as Profile[]);
+    // Accounts switched off for check-in (shop/test accounts) are not paid either.
+    setProfiles(((b.data ?? []) as Profile[]).filter((p) => p.track_attendance !== false));
     setLoading(false);
   }, [start, end, activeBranch]);
 

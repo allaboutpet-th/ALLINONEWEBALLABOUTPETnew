@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import * as Icons from 'lucide-react';
-import { Receipt, Fingerprint, History, BarChart3, type LucideIcon } from 'lucide-react';
+import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 
 export interface MenuItem {
@@ -35,6 +35,13 @@ const CAT_TINT: Record<CategoryKey, string> = {
   daily: '#12A150', selling: '#FF6A13', goods: '#2F7CF6', growth: '#8B5CF6', admin: '#0F766E', other: '#64748B',
 };
 
+/** Outside websites in "อื่นๆ" (from the shop's link register sheet). Opened in a new tab by App's go(). */
+export const EXTERNAL_LINKS: Record<string, string> = {
+  'ext-shop': 'https://allaboutpet.co.th/',
+  'ext-shop-admin': 'https://allaboutpet.co.th/admin/',
+  'ext-coupons': 'https://claude.ai/artifact/EozMNTYzEhj4yp5uaHBhbT',
+};
+
 /** Every page this role can open: mobile pages first, then modules. */
 export function useMenu(): MenuItem[] {
   const { modules, access } = useAuth();
@@ -57,6 +64,9 @@ export function useMenu(): MenuItem[] {
       { key: 'sales-history', label: 'ประวัติการบันทึก', icon: History, tint: CAT_TINT.daily, cat: 'daily' as const },
       { key: 'sales-stats', label: 'สรุปยอดขาย', icon: BarChart3, tint: CAT_TINT.selling, cat: 'selling' as const },
       ...mods,
+      { key: 'ext-shop', label: 'เว็บไซต์ร้าน', icon: Globe, tint: CAT_TINT.other, cat: 'other' as const },
+      { key: 'ext-shop-admin', label: 'หลังบ้านเว็บไซต์ร้าน', icon: ShieldCheck, tint: CAT_TINT.other, cat: 'other' as const },
+      { key: 'ext-coupons', label: 'เว็บคุมคูปอง', icon: TicketPercent, tint: CAT_TINT.other, cat: 'other' as const },
     ];
   }, [modules, access]);
 }
