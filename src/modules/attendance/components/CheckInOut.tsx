@@ -6,6 +6,7 @@ import { toBangkokDate, formatDuration } from '@/lib/timezone';
 import { motion } from 'framer-motion';
 import { Button, Badge, Modal, Callout } from '@/components/ui';
 import type { Shift, AttendanceRecord, OTRequest } from '@/lib/types';
+import { TimeFix } from './TimeFix';
 
 const LATE_THRESHOLD_MINUTES = 5;
 const OT_THRESHOLD_MINUTES = 60;
@@ -233,29 +234,8 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
   const [earlyCheckOutConfirm, setEarlyCheckOutConfirm] = useState<{ earlyMinutes: number; shiftEndTime: string } | null>(null);
   const [gpsNoticeOpen, setGpsNoticeOpen] = useState(false);
   const [manualEntryOpen, setManualEntryOpen] = useState(false);
-  const [manualEntryDate, setManualEntryDate] = useState(() => toBangkokDate(new Date()));
-  const [manualEntryTime, setManualEntryTime] = useState(() => getBangkokTimeString(new Date()));
-  const [manualEntryConfirmed, setManualEntryConfirmed] = useState(false);
+  const openManualEntry = useCallback(() => setManualEntryOpen(true), []);
 
-  const openManualEntry = useCallback(() => {
-    const now = new Date();
-    setManualEntryDate(toBangkokDate(now));
-    setManualEntryTime(getBangkokTimeString(now));
-    setManualEntryConfirmed(false);
-    setManualEntryOpen(true);
-  }, []);
-
-  function getBangkokTimeString(date: Date) {
-    const formatted = new Intl.DateTimeFormat('th-TH', {
-      timeZone: 'Asia/Bangkok',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(date);
-
-    const [hour, minute] = formatted.split(':');
-    return `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
-  }
 
   useEffect(() => {
     const hasSeenGpsNotice = localStorage.getItem('attendance-gps-notice-seen');
@@ -347,39 +327,6 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
     }
 
     await doCheckOut();
-  };
-
-  const handleManualCheckIn = async () => {
-    if (!user || !manualEntryConfirmed) return;
-
-    const effectiveDate = manualEntryDate || toBangkokDate(new Date());
-    const effectiveTime = manualEntryTime || new Date().toTimeString().slice(0, 5);
-    const shiftToUse = selectedShiftId ?? currentShift?.id ?? null;
-    const manualDateTime = new Date(`${effectiveDate}T${effectiveTime}:00+07:00`);
-    const lateMin = computeLateMinutes(manualDateTime, shifts.find((s) => s.id === shiftToUse) ?? null);
-
-    const { error } = await supabase
-      .from('attendance')
-      .insert({
-        user_id: user.id,
-        shift_id: shiftToUse,
-        branch_id: selectedBranchId ?? activeBranch?.id ?? null,
-        check_in_at: manualDateTime.toISOString(),
-        gps_lat_in: null,
-        gps_lng_in: null,
-        is_late: lateMin > 0,
-        late_minutes: lateMin,
-        status: 'present',
-      });
-
-    if (!error) {
-      setManualEntryOpen(false);
-      setManualEntryConfirmed(false);
-      setManualEntryDate(toBangkokDate(new Date()));
-      setManualEntryTime(new Date().toTimeString().slice(0, 5));
-      onRecorded();
-      loadToday();
-    }
   };
 
   const doCheckOut = async () => {
@@ -555,8 +502,8 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
             </select>
           </label>
           {noShiftError && <p className="text-sm text-[var(--danger)] min-[420px]:col-span-2">กรุณาเลือกสาขาและกะก่อนเช็คอิน</p>}
-          <button onClick={openManualEntry} className="min-h-[40px] text-left text-sm font-semibold text-[var(--link)] min-[420px]:col-span-2">
-            + เพิ่มเวลาเช็คอินเอง (กรณีระบบมีปัญหา)
+          <button onClick={openManualEntry} className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[var(--bg)] px-4 text-sm font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] transition hover:ring-[var(--brand)] min-[420px]:col-span-2">
+            <PenLine size={16} className="text-[var(--brand)]" />เพิ่ม / แก้ไขเวลาย้อนหลัง
           </button>
         </div>
       ) : todayRecord && (() => {
@@ -628,6 +575,9 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
                 {isCheckedOut && !todayRecord.is_late && !todayRecord.is_early_leave && <Badge tone="success" dot>ตรงเวลา</Badge>}
               </div>
             )}
+            <button onClick={openManualEntry} className="mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--bg)] text-sm font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] transition hover:ring-[var(--brand)]">
+              <PenLine size={16} className="text-[var(--brand)]" />แก้ไขเวลา / เพิ่มย้อนหลัง
+            </button>
           </motion.section>
         );
       })()}
@@ -670,71 +620,11 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
         </Modal>
       )}
 
-      {manualEntryOpen && (
-        <Modal
-          open
-          onClose={() => {
-            setManualEntryOpen(false);
-            setManualEntryConfirmed(false);
-          }}
-          title="บันทึกเวลาเข้างานเอง"
-          subtitle="ใช้เมื่อไม่ได้อนุญาตตำแหน่ง หรือระบบหาตำแหน่งไม่เจอ"
-          icon={<PenLine size={24} />}
-          tone="warn"
-          footer={
-            <>
-              <Button variant="tertiary" onClick={() => { setManualEntryOpen(false); setManualEntryConfirmed(false); }}>ยกเลิก</Button>
-              <Button onClick={handleManualCheckIn} loading={actionLoading} disabled={!manualEntryConfirmed || !selectedBranchId}>บันทึกเวลา</Button>
-            </>
-          }
-        >
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">วันที่</span>
-                <input type="date" lang="th-TH" value={manualEntryDate} onChange={(e) => setManualEntryDate(e.target.value)} className="m-input num" />
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">เวลาเข้างาน</span>
-                <input type="time" lang="th-TH" value={manualEntryTime} onChange={(e) => setManualEntryTime(e.target.value)} className="m-input num" />
-              </label>
-            </div>
-            <p className="-mt-2 text-xs text-[var(--ink-3)]">ตั้งเป็นเวลาตอนนี้ไว้ให้ แก้ได้ถ้าเข้างานก่อนหน้านี้</p>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">สาขา</span>
-                <select value={selectedBranchId ?? ''} onChange={(e) => setSelectedBranchId(e.target.value || null)} className="m-input">
-                  <option value="">เลือกสาขา</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>{b.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[var(--ink-2)]">กะ</span>
-                <select value={selectedShiftId ?? ''} onChange={(e) => setSelectedShiftId(e.target.value || null)} className="m-input disabled:opacity-50" disabled={!selectedBranchId}>
-                  <option value="">{selectedBranchId ? 'เลือกกะ' : 'เลือกสาขาก่อน'}</option>
-                  {filteredShifts.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name} ({s.start_time.slice(0, 5)}-{s.end_time.slice(0, 5)})</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <label className={`flex cursor-pointer items-start gap-3 rounded-2xl p-4 transition-colors ${manualEntryConfirmed ? 'bg-[var(--brand-50)] ring-2 ring-[var(--brand)]' : 'bg-[var(--bg)]'}`}>
-              <input
-                type="checkbox"
-                checked={manualEntryConfirmed}
-                onChange={(e) => setManualEntryConfirmed(e.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[var(--brand)]"
-              />
-              <span className="text-sm leading-relaxed text-[var(--ink)]">
-                ยืนยันว่าไม่ได้ใช้ตำแหน่ง GPS และเวลาที่กรอกเป็นเวลาเข้างานจริง
-              </span>
-            </label>
-          </div>
-        </Modal>
+      {manualEntryOpen && user && (
+        <TimeFix userId={user.id} shifts={shifts} branches={branches} defaultBranch={selectedBranchId ?? todayRecord?.branch_id ?? activeBranch?.id ?? null}
+          defaultShift={todayRecord?.shift_id ?? selectedShiftId ?? currentShift?.id ?? null}
+          calc={{ late: computeLateMinutes, early: computeEarlyLeaveMinutes, ot: computeOTMinutes, hours: computeWorkHours }}
+          onClose={() => setManualEntryOpen(false)} onSaved={() => { onRecorded(); loadToday(); }} />
       )}
 
       {/* Shift Confirmation Modal */}
