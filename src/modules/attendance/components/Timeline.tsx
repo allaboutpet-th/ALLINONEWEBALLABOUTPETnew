@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Avatar } from '@/components/ui';
 import { motion, MotionConfig } from 'framer-motion';
 import { Clock, Radio } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
@@ -21,10 +22,6 @@ const bkkMinutes = (d: Date) => {
 };
 const pos = (min: number) => Math.min(100, Math.max(0, ((min - START_HOUR * 60) / TOTAL) * 100));
 const clock = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
-const initial = (name?: string | null) => {
-  const n = (name || '?').trim().replace(/^(พี่|น้อง|นางสาว|นาย|นาง|คุณ)\s*/, '') || '?';
-  return (n.match(/^[เแโใไ]?.[ัิ-ฺ็-๎]*/u)?.[0] ?? '?').toUpperCase();
-};
 
 export function Timeline() {
   const { activeBranch, branches } = useAuth();
@@ -43,7 +40,7 @@ export function Timeline() {
   const loadData = useCallback(async () => {
     setLoading(true);
     let attendanceQuery = supabase.from('attendance')
-      .select('*, profile:profiles(id, full_name)')
+      .select('*, profile:profiles(id, full_name, avatar_url)')
       .gte('check_in_at', `${bangkokToday()}T00:00:00+07:00`)
       .order('check_in_at', { ascending: true });
     if (branchId) attendanceQuery = attendanceQuery.eq('branch_id', branchId);
@@ -140,7 +137,7 @@ export function Timeline() {
                     className="flex flex-col gap-1.5 rounded-2xl px-1 py-2 sm:flex-row sm:items-center sm:gap-3"
                   >
                     <div className="flex min-w-0 items-center gap-2.5 sm:w-44 sm:shrink-0">
-                      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${r.is_late ? 'bg-red-500/10 text-[var(--danger)]' : 'bg-[var(--brand-50)] text-[var(--brand)]'}`} aria-hidden>{initial(r.profile?.full_name)}</span>
+                      <Avatar src={(r.profile as { avatar_url?: string | null } | undefined)?.avatar_url} name={r.profile?.full_name} size={36} />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-[var(--ink)]">{r.profile?.full_name ?? '—'}</p>
                         <p className="num truncate text-xs text-[var(--ink-3)]">

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { AlertCircle, Calculator, Check, Lock, Search } from 'lucide-react';
-import { Modal, Button } from '@/components/ui';
+import { Modal, Button, Avatar } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import type { Profile } from '@/lib/types';
@@ -119,7 +119,7 @@ export function CalculateSalary({ periodMonth, profiles, onClose, onCalculated }
                 <motion.button key={r.profile.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.03 }}
                   onClick={() => setPick(r.profile.id)}
                   className={`flex min-w-[12rem] shrink-0 items-center gap-3 rounded-2xl p-3 text-left ring-1 ring-inset transition lg:min-w-0 ${pick === r.profile.id ? 'bg-[var(--brand-50)] ring-[var(--brand)]' : 'ring-[var(--line)] hover:bg-[var(--bg)]'}`}>
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--brand)] text-sm font-bold text-white">{r.profile.full_name.slice(0, 1)}</span>
+                  <Avatar src={r.profile.avatar_url} name={r.profile.full_name} size={36} />
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold text-[var(--ink)]">{r.profile.full_name}</span>
                     <span className="text-xs text-[var(--ink-3)]">{r.pay.workDays} วัน · {r.pay.payType === 'daily' ? 'รายวัน' : 'รายเดือน'}</span>

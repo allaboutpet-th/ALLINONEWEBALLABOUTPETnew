@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Shield, Save, RotateCcw, Search, Lock, Eye, Check, AlertCircle } from 'lucide-react';
+import { Shield, Save, RotateCcw, Search, Lock, Eye, Check, AlertCircle, Crown, Ban } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import { Card, CardBody, Badge, Button, EmptyState, Modal } from '@/components/ui';
-import type { Role, ModuleDef, AccessLevel, ModuleKey } from '@/lib/types';
+import { Button, Modal } from '@/components/ui';
+import type { Role, ModuleDef, AccessLevel } from '@/lib/types';
 
 interface RolePermission {
   role_id: string;
@@ -15,30 +16,10 @@ interface RoleWithPermissions extends Role {
   permissions: Map<string, AccessLevel>;
 }
 
-const ACCESS_LEVELS: AccessLevel[] = ['none', 'view', 'full'];
 
-const ACCESS_LABEL: Record<AccessLevel, string> = {
-  none: 'ไม่มีสิทธิ์',
-  view: 'ดูได้',
-  full: 'เต็มที่',
-};
 
-const ACCESS_SHORT: Record<AccessLevel, string> = {
-  none: '—',
-  view: 'ดู',
-  full: 'เต็ม',
-};
 
-function nextLevel(current: AccessLevel): AccessLevel {
-  const idx = ACCESS_LEVELS.indexOf(current);
-  return ACCESS_LEVELS[(idx + 1) % ACCESS_LEVELS.length];
-}
 
-function accessTone(level: AccessLevel): 'neutral' | 'info' | 'success' {
-  if (level === 'full') return 'success';
-  if (level === 'view') return 'info';
-  return 'neutral';
-}
 
 const PROTECTED_ROLES = ['owner', 'super_admin'];
 
@@ -55,6 +36,7 @@ export function RoleManager({ canEdit }: { canEdit: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [confirmReset, setConfirmReset] = useState<RoleWithPermissions | null>(null);
+  const [activeRole, setActiveRole] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,20 +71,16 @@ export function RoleManager({ canEdit }: { canEdit: boolean }) {
 
   useEffect(() => { load(); }, [load]);
 
-  const cyclePermission = (roleId: string, moduleId: string) => {
+  const setPermission = (roleId: string, moduleId: string, level: AccessLevel) => {
     if (!canEdit || !isPrivileged) return;
     const role = roles.find((r) => r.id === roleId);
     if (role && PROTECTED_ROLES.includes(role.key)) return;
-
-    setRoles((prev) =>
-      prev.map((r) => {
-        if (r.id !== roleId) return r;
-        const current = r.permissions.get(moduleId) ?? 'none';
-        const newPerms = new Map(r.permissions);
-        newPerms.set(moduleId, nextLevel(current));
-        return { ...r, permissions: newPerms };
-      }),
-    );
+    setRoles((prev) => prev.map((r) => {
+      if (r.id !== roleId) return r;
+      const next = new Map(r.permissions);
+      next.set(moduleId, level);
+      return { ...r, permissions: next };
+    }));
     setDirty(true);
   };
 
@@ -192,247 +170,123 @@ export function RoleManager({ canEdit }: { canEdit: boolean }) {
 
   if (!isPrivileged) {
     return (
-      <Card><CardBody>
-        <EmptyState
-          icon={<Lock className="h-8 w-8" />}
-          title="เฉพาะ Owner / Super Admin"
-          description="หน้านี้สำหรับจัดการบทบาทและสิทธิ์เท่านั้น"
-        />
-      </CardBody></Card>
+      <div className="m-card grid place-items-center gap-2 p-10 text-center">
+        <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[var(--brand-50)] text-[var(--brand)]"><Lock size={26} /></span>
+        <p className="font-bold text-[var(--ink)]">เฉพาะ Owner / Super Admin</p>
+        <p className="text-sm text-[var(--ink-3)]">หน้านี้ใช้ตั้งสิทธิ์ของแต่ละบทบาท</p>
+      </div>
     );
   }
 
+  const role = roles.find((r) => r.id === activeRole) ?? roles.find((r) => !PROTECTED_ROLES.includes(r.key)) ?? roles[0];
+  const LEVEL_UI: { v: AccessLevel; label: string; icon: typeof Eye; on: string }[] = [
+    { v: 'none', label: 'ปิด', icon: Ban, on: 'bg-slate-500 text-white' },
+    { v: 'view', label: 'ดูได้', icon: Eye, on: 'bg-[var(--link)] text-white' },
+    { v: 'full', label: 'เต็มที่', icon: Check, on: 'bg-[var(--success)] text-white' },
+  ];
+
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-48">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-surface-400" />
-          <input
-            type="text"
-            placeholder="ค้นหาโมดูล..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="input-field pl-10"
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          {saved && (
-            <span className="flex items-center gap-1.5 text-sm text-success-600">
-              <Check className="h-4 w-4" /> บันทึกแล้ว
-            </span>
-          )}
-          {dirty && (
-            <span className="flex items-center gap-1.5 text-sm text-warning-600">
-              <AlertCircle className="h-4 w-4" /> ยังไม่บันทึก
-            </span>
-          )}
-          <Button
-            onClick={save}
-            disabled={!canEdit || !dirty || saving}
-            loading={saving}
-            leftIcon={<Save className="h-4 w-4" />}
-          >
-            บันทึกสิทธิ์ทั้งหมด
-          </Button>
-        </div>
-      </div>
+      {error && <p className="flex items-center gap-2 rounded-2xl bg-red-500/10 p-3 text-sm text-[var(--danger)]"><AlertCircle size={16} />{error}</p>}
 
-      {error && (
-        <div className="flex items-center gap-2 rounded-card bg-error-50 px-4 py-3 text-sm text-error-700">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary-900 border-t-transparent" />
-        </div>
-      ) : roles.length === 0 || modules.length === 0 ? (
-        <Card><EmptyState icon={<Shield className="h-8 w-8" />} title="ไม่พบข้อมูลบทบาท" /></Card>
+      {loading ? <div className="space-y-3"><div className="sal-skel h-24" /><div className="sal-skel h-80" /></div> : !role ? (
+        <div className="m-card p-10 text-center text-[var(--ink-3)]">ไม่พบข้อมูลบทบาท</div>
       ) : (
-        <>
-          {/* Legend */}
-          <div className="flex flex-wrap items-center gap-3 rounded-card bg-surface-soft px-4 py-2.5">
-            <span className="text-xs font-medium text-surface-500">สัญลักษณ์:</span>
-            <span className="flex items-center gap-1.5 text-xs text-surface-600">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-surface-100 text-surface-400">—</span>
-              ไม่มีสิทธิ์
-            </span>
-            <span className="flex items-center gap-1.5 text-xs text-surface-600">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-info-50 text-info-700"><Eye className="h-3 w-3" /></span>
-              ดูได้
-            </span>
-            <span className="flex items-center gap-1.5 text-xs text-surface-600">
-              <span className="flex h-5 w-5 items-center justify-center rounded bg-success-50 text-success-700"><Check className="h-3 w-3" /></span>
-              เต็มที่
-            </span>
-            <span className="ml-auto text-xs text-surface-400">คลิกที่ช่องเพื่อสลับสิทธิ์</span>
-          </div>
-
-          {/* Permission matrix */}
-          <Card>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-surface-100">
-                    <th className="sticky left-0 top-0 z-30 bg-white px-4 py-3 text-left text-xs font-medium text-surface-400 border-r border-surface-100">
-                      โมดูล \ บทบาท
-                    </th>
-                    {roles.map((r) => {
-                      const isProtected = PROTECTED_ROLES.includes(r.key);
-                      return (
-                        <th key={r.id} className="sticky top-0 z-20 bg-white px-3 py-3 text-center min-w-28">
-                          <div className="flex flex-col items-center gap-1">
-                            <span className={`text-xs font-medium ${isProtected ? 'text-primary-900' : 'text-surface-700'}`}>
-                              {r.name}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <span className="font-mono text-[10px] text-surface-400">{r.key}</span>
-                              {isProtected && <Lock className="h-3 w-3 text-surface-300" />}
-                            </div>
-                            {canEdit && !isProtected && (
-                              <div className="flex gap-0.5 mt-0.5">
-                                <button
-                                  onClick={() => setEntireRole(r.id, 'none')}
-                                  className="rounded px-1.5 py-0.5 text-[10px] text-surface-400 hover:bg-surface-100 hover:text-surface-600"
-                                  title="ตั้งทั้งหมดเป็น ไม่มีสิทธิ์"
-                                >ปิดทั้งหมด</button>
-                                <button
-                                  onClick={() => setEntireRole(r.id, 'full')}
-                                  className="rounded px-1.5 py-0.5 text-[10px] text-surface-400 hover:bg-surface-100 hover:text-surface-600"
-                                  title="ตั้งทั้งหมดเป็น เต็มที่"
-                                >เปิดทั้งหมด</button>
-                              </div>
-                            )}
-                          </div>
-                        </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredModules.map((m) => (
-                    <tr key={m.id} className="group border-b border-surface-50">
-                      <td className="sticky left-0 z-10 bg-white group-hover:bg-surface-50 px-4 py-2.5 border-r border-surface-100">
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium text-primary-900">{m.name}</span>
-                          <span className="font-mono text-[10px] text-surface-400">{m.key}</span>
-                        </div>
-                      </td>
-                      {roles.map((r) => {
-                        const level = r.permissions.get(m.id) ?? 'none';
-                        const isProtected = PROTECTED_ROLES.includes(r.key);
-                        const isFull = isProtected || level === 'full';
-                        const canClick = canEdit && !isProtected;
-
-                        return (
-                          <td key={r.id} className="px-3 py-2.5 text-center border-r border-surface-50 group-hover:bg-surface-soft/30">
-                            <button
-                              onClick={() => cyclePermission(r.id, m.id)}
-                              disabled={!canClick}
-                              className={`flex h-8 w-8 items-center justify-center rounded-lg mx-auto transition ${
-                                isProtected
-                                  ? 'bg-primary-900 text-white cursor-not-allowed'
-                                  : level === 'full'
-                                    ? 'bg-success-500 text-white hover:bg-success-600'
-                                    : level === 'view'
-                                      ? 'bg-info-50 text-info-700 hover:bg-info-100'
-                                      : 'bg-surface-100 text-surface-400 hover:bg-surface-200'
-                              } ${canClick ? 'cursor-pointer' : 'cursor-default'}`}
-                              title={isProtected ? 'บทบาทนี้มีสิทธิ์เต็มที่เสมอ' : ACCESS_LABEL[level]}
-                            >
-                              {isProtected ? (
-                                <Lock className="h-3.5 w-3.5" />
-                              ) : level === 'full' ? (
-                                <Check className="h-4 w-4" />
-                              ) : level === 'view' ? (
-                                <Eye className="h-3.5 w-3.5" />
-                              ) : (
-                                <span className="text-xs">{ACCESS_SHORT[level]}</span>
-                              )}
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-
-          {/* Per-role summary cards */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {roles.map((r) => {
-              const isProtected = PROTECTED_ROLES.includes(r.key);
-              const fullCount = modules.filter((m) => (r.permissions.get(m.id) ?? 'none') === 'full').length;
-              const viewCount = modules.filter((m) => (r.permissions.get(m.id) ?? 'none') === 'view').length;
-              const noneCount = modules.length - fullCount - viewCount;
-
+        <div className="grid gap-4 lg:grid-cols-[17rem_1fr]">
+          {/* Roles */}
+          <div className="no-scrollbar flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible">
+            {roles.map((r, i) => {
+              const prot = PROTECTED_ROLES.includes(r.key);
+              const full = modules.filter((m) => prot || r.permissions.get(m.id) === 'full').length;
+              const view = prot ? 0 : modules.filter((m) => r.permissions.get(m.id) === 'view').length;
+              const on = r.id === role.id;
               return (
-                <div
-                  key={r.id}
-                  className="flex flex-col rounded-card border border-surface-100 p-4"
-                >
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className={`flex h-8 w-8 items-center justify-center rounded-pill ${
-                        isProtected ? 'bg-primary-900 text-white' : 'bg-primary-50 text-primary-700'
-                      }`}>
-                        <Shield className="h-4 w-4" />
-                      </span>
-                      <div>
-                        <p className="text-sm font-semibold text-primary-900">{r.name}</p>
-                        <p className="font-mono text-[10px] text-surface-400">{r.key}</p>
-                      </div>
-                    </div>
-                    {isProtected && <Badge tone="primary" dot>ป้องกัน</Badge>}
-                  </div>
-
-                  <div className="flex gap-2 text-xs">
-                    <Badge tone="success">{fullCount} เต็มที่</Badge>
-                    <Badge tone="info">{viewCount} ดูได้</Badge>
-                    <Badge tone="neutral">{noneCount} ปิด</Badge>
-                  </div>
-
-                  {canEdit && !isProtected && (
-                    <div className="mt-3 flex gap-2 pt-3 border-t border-surface-50">
-                      <Button size="sm" variant="tertiary" onClick={() => setEntireRole(r.id, 'full')} leftIcon={<Check className="h-3 w-3" />}>
-                        เปิดทั้งหมด
-                      </Button>
-                      <Button size="sm" variant="tertiary" onClick={() => setConfirmReset(r)}>
-                        <RotateCcw className="h-3 w-3" /> รีเซ็ต
-                      </Button>
-                    </div>
-                  )}
-                </div>
+                <motion.button key={r.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }}
+                  onClick={() => setActiveRole(r.id)}
+                  className={`relative min-w-[12rem] shrink-0 overflow-hidden rounded-2xl p-3 text-left transition ${on ? 'text-white shadow-[0_10px_24px_rgb(var(--brand-rgb)/.3)]' : 'm-card hover:-translate-y-0.5'}`}>
+                  {on && <motion.span layoutId="role-pill" className="absolute inset-0" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 400, damping: 34 }} />}
+                  <span className="relative flex items-center gap-2">
+                    <span className={`grid h-9 w-9 place-items-center rounded-xl ${on ? 'bg-white/20' : 'bg-[var(--brand-50)] text-[var(--brand)]'}`}>{prot ? <Crown size={18} /> : <Shield size={18} />}</span>
+                    <span className="min-w-0">
+                      <span className="block font-bold">{r.name}</span>
+                      <span className={`block text-xs ${on ? 'text-white/80' : 'text-[var(--ink-3)]'}`}>{prot ? 'สิทธิ์เต็มทุกเมนูเสมอ' : `เต็ม ${full} · ดู ${view}`}</span>
+                    </span>
+                  </span>
+                  <span className={`relative mt-2 block h-1.5 overflow-hidden rounded-full ${on ? 'bg-white/25' : 'bg-[var(--line)]'}`}>
+                    <motion.span className={`block h-full rounded-full ${on ? 'bg-white' : 'bg-[var(--brand)]'}`} initial={{ width: 0 }} animate={{ width: `${modules.length ? ((full + view / 2) / modules.length) * 100 : 0}%` }} />
+                  </span>
+                </motion.button>
               );
             })}
           </div>
-        </>
+
+          {/* Modules of the selected role */}
+          <section className="m-card overflow-hidden">
+            <header className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] p-4">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[17px] font-bold text-[var(--ink)]">{role.name}</h3>
+                <p className="text-xs text-[var(--ink-3)]">เลือกว่าบทบาทนี้เข้าแต่ละเมนูได้แค่ไหน</p>
+              </div>
+              {canEdit && !PROTECTED_ROLES.includes(role.key) && <>
+                <Button size="sm" variant="tertiary" onClick={() => setEntireRole(role.id, 'full')} leftIcon={<Check size={14} />}>เปิดทั้งหมด</Button>
+                <Button size="sm" variant="tertiary" onClick={() => setConfirmReset(role)} leftIcon={<RotateCcw size={14} />}>รีเซ็ต</Button>
+              </>}
+            </header>
+            <div className="p-3 sm:p-4">
+              <label className="relative mb-3 block">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink-3)]" />
+                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ค้นหาเมนู" className="input-field pl-9" />
+              </label>
+              <AnimatePresence mode="wait">
+                <motion.ul key={role.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="divide-y divide-[var(--line)]">
+                  {filteredModules.map((m) => {
+                    const prot = PROTECTED_ROLES.includes(role.key);
+                    const level = prot ? 'full' : role.permissions.get(m.id) ?? 'none';
+                    return (
+                      <li key={m.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold text-[var(--ink)]">{m.name}</span>
+                          <span className="text-xs text-[var(--ink-3)]">{m.name_en}</span>
+                        </span>
+                        {prot ? <span className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-50)] px-3 py-1 text-xs font-bold text-[var(--brand)]"><Lock size={12} />เต็มที่เสมอ</span> : (
+                          <span role="radiogroup" aria-label={`สิทธิ์ ${m.name}`} className="relative flex rounded-full bg-[var(--bg)] p-1 ring-1 ring-inset ring-[var(--line)]">
+                            {LEVEL_UI.map((l) => {
+                              const on = level === l.v;
+                              return (
+                                <button key={l.v} role="radio" aria-checked={on} disabled={!canEdit} onClick={() => setPermission(role.id, m.id, l.v)}
+                                  className={`relative inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-xs font-bold transition-colors ${on ? 'text-white' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
+                                  {on && <motion.span layoutId={`lv-${m.id}`} className={`absolute inset-0 rounded-full ${l.on}`} transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
+                                  <l.icon size={13} className="relative" /><span className="relative">{l.label}</span>
+                                </button>
+                              );
+                            })}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </motion.ul>
+              </AnimatePresence>
+            </div>
+          </section>
+        </div>
       )}
 
-      {/* Reset confirmation */}
+      {/* Sticky save bar appears only when something changed */}
+      <AnimatePresence>
+        {(dirty || saved) && (
+          <motion.div initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }}
+            className="fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-md items-center gap-3 rounded-full bg-[var(--ink)] p-2 pl-5 text-white shadow-2xl lg:bottom-6">
+            <span className="flex-1 text-sm font-semibold">{saved ? <span className="inline-flex items-center gap-1.5"><Check size={16} />บันทึกสิทธิ์แล้ว</span> : 'มีสิทธิ์ที่ยังไม่บันทึก'}</span>
+            {dirty && <><Button size="sm" variant="tertiary" onClick={load} className="!text-white">ยกเลิก</Button><Button size="sm" onClick={save} loading={saving} leftIcon={<Save size={14} />}>บันทึก</Button></>}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {confirmReset && (
-        <Modal
-          open
-          onClose={() => setConfirmReset(null)}
-          title={`รีเซ็ตสิทธิ์ — ${confirmReset.name}`}
-          footer={
-            <>
-              <Button variant="tertiary" onClick={() => setConfirmReset(null)}>ยกเลิก</Button>
-              <Button variant="danger" onClick={() => resetRole(confirmReset)} loading={saving}>
-                รีเซ็ตทั้งหมด
-              </Button>
-            </>
-          }
-        >
-          <p className="text-sm text-surface-600">
-            การรีเซ็ตจะล้างสิทธิ์ทั้งหมดของบทบาท "{confirmReset.name}" ออกจากระบบ
-            ผู้ใช้ที่มีบทบาทนี้จะไม่สามารถเข้าถึงโมดูลใดๆ ได้จนกว่าจะกำหนดสิทธิ์ใหม่
-          </p>
+        <Modal open onClose={() => setConfirmReset(null)} tone="danger" icon={<RotateCcw size={18} />} title={`รีเซ็ตสิทธิ์ ${confirmReset.name}?`}
+          footer={<><Button variant="tertiary" onClick={() => setConfirmReset(null)}>ยกเลิก</Button><Button variant="danger" onClick={() => resetRole(confirmReset)} loading={saving}>รีเซ็ตทั้งหมด</Button></>}>
+          <p className="text-sm text-[var(--ink-2)]">สิทธิ์ทุกเมนูของบทบาท "{confirmReset.name}" จะถูกล้าง คนที่มีบทบาทนี้จะเข้าเมนูไหนไม่ได้จนกว่าจะตั้งใหม่</p>
         </Modal>
       )}
     </div>

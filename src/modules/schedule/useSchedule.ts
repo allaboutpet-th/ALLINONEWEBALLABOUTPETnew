@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/lib/auth';
+import { supabase } from '@/lib/supabase';
 import { loadSchedule, sameName, type Branch, type Person, type Schedule } from './scheduleSheet';
 
 /** The month's schedule from the sheet; reloads every minute and when the tab regains focus, so sheet edits appear. */
@@ -32,24 +33,31 @@ export function useSchedule(ym: string) {
 }
 
 /**
- * Which sheet row is me: picked by hand on this device, else matched by name.
- * shortcut: the pick lives in localStorage; move it to the profile if staff switch devices a lot.
+ * Which sheet row is me: the nickname saved on my profile, else a name match.
+ * `claim` saves the nickname once; after that only a manager can change it (enforced by the database).
  */
-export function useMe(data: Schedule | null): { me: { person: Person; branch: Branch } | null; pick: (name: string | null) => void; all: Person[] } {
-  const { profile } = useAuth();
-  const key = `aap:sched-me:${profile?.id}`;
-  const [picked, setPicked] = useState<string | null>(() => { try { return localStorage.getItem(key); } catch { return null; } });
+export function useMe(data: Schedule | null): {
+  me: { person: Person; branch: Branch } | null; all: Person[]; locked: boolean;
+  claim: (name: string) => Promise<string | null>;
+} {
+  const { profile, refreshProfile } = useAuth();
+  const nick = profile?.nickname ?? null;
   const me = useMemo(() => {
     if (!data) return null;
     for (const branch of data.branches) {
-      const person = branch.people.find((p) => (picked ? p.name === picked : sameName(p.name, profile?.full_name ?? '')));
+      const person = nick
+        ? branch.people.find((p) => p.name === nick) ?? branch.people.find((p) => sameName(p.name, nick))
+        : branch.people.find((p) => sameName(p.name, profile?.full_name ?? ''));
       if (person) return { person, branch };
     }
     return null;
-  }, [data, picked, profile]);
-  const pick = (name: string | null) => {
-    setPicked(name);
-    try { if (name) localStorage.setItem(key, name); else localStorage.removeItem(key); } catch { /* private mode */ }
+  }, [data, nick, profile]);
+  const claim = async (name: string) => {
+    if (!profile) return 'กรุณาเข้าสู่ระบบ';
+    const { error } = await supabase.from('profiles').update({ nickname: name }).eq('id', profile.id);
+    if (error) return error.message.includes('nickname') && error.message.includes('column') ? 'ระบบยังไม่ได้อัปเดตฐานข้อมูล แจ้งหัวหน้า' : error.message;
+    await refreshProfile();
+    return null;
   };
-  return { me, pick, all: data?.branches.flatMap((b) => b.people) ?? [] };
+  return { me, all: data?.branches.flatMap((b) => b.people) ?? [], locked: !!nick, claim };
 }

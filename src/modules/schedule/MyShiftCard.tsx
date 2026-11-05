@@ -8,6 +8,7 @@ import { loadAttendance, thisMonth, shiftMonth } from '@/modules/salary/payData'
 import { CountUp } from '@/modules/dashboard/exec';
 import { dayKind, codeColor, type Branch } from './scheduleSheet';
 import { useMe, useSchedule } from './useSchedule';
+import { ClaimName } from './ClaimName';
 
 const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -23,7 +24,7 @@ export function MyShiftCard({ children, onOpenSchedule }: { children: ReactNode;
   const today = bangkokToday();
   const cur = useSchedule(ym);
   const next = useSchedule(shiftMonth(ym, 1)); // the week strip can cross into next month's tab
-  const { me, pick, all } = useMe(cur.data);
+  const { me, claim, all } = useMe(cur.data);
   const [att, setAtt] = useState<AttendanceRecord[]>([]);
 
   useEffect(() => { if (profile) loadAttendance(profile.id, ym).then(setAtt); }, [profile, ym]);
@@ -74,11 +75,8 @@ export function MyShiftCard({ children, onOpenSchedule }: { children: ReactNode;
               <span className="inline-flex items-center gap-1"><MapPin size={13} />{me.branch.name}</span>
             </p>
           ) : !me && cur.data ? (
-            <select onChange={(e) => pick(e.target.value || null)} defaultValue="" aria-label="เลือกชื่อของฉันในตารางงาน"
-              className="mt-0.5 max-w-full rounded-full border-0 bg-[var(--brand-50)] py-0.5 pl-2.5 pr-7 text-[13px] font-semibold text-[var(--brand-600)] focus:ring-0">
-              <option value="">แตะเพื่อเลือกชื่อของฉันในตาราง</option>
-              {all.map((p) => <option key={p.row} value={p.name}>{p.name}</option>)}
-            </select>
+            <ClaimName all={all} claim={claim} label="แตะเพื่อเลือกชื่อของฉันในตาราง"
+              className="mt-0.5 max-w-full rounded-full border-0 bg-[var(--brand-50)] py-0.5 pl-2.5 pr-7 text-[13px] font-semibold text-[var(--brand-600)] focus:ring-0" />
           ) : <p className="text-[13px] text-[var(--ink-3)]">{new Date(`${today}T00:00:00`).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>}
         </div>
         {onOpenSchedule && (

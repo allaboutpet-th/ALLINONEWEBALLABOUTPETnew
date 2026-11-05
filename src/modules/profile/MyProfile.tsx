@@ -11,7 +11,9 @@ import {
 import type { Branch, SalaryPayType, SalaryOTType } from '@/lib/types';
 
 export function MyProfile() {
-  const { profile, roles, branches, refreshProfile, userBranchIds } = useAuth();
+  const { profile, roles, branches, refreshProfile, userBranchIds, access } = useAuth();
+  // Only people who run payroll or users may change pay settings; the database enforces the same rule.
+  const canSetPay = access.user_management === 'full' || access.salary === 'full';
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [position, setPosition] = useState('');
@@ -216,11 +218,13 @@ export function MyProfile() {
           birthday: birthday || null,
           bank_account: bankAccount || null,
           default_branch_id: branchId || null,
-          employment_type: salaryPayType,
-          salary_pay_type: salaryPayType,
-          salary_ot_type: salaryOtType || null,
-          salary_ot_value: parseFloat(salaryOtValue) || 1.5,
-          base_salary_rate: parseFloat(baseSalaryRate) || 15000,
+          ...(canSetPay ? {
+            employment_type: salaryPayType,
+            salary_pay_type: salaryPayType,
+            salary_ot_type: salaryOtType || null,
+            salary_ot_value: parseFloat(salaryOtValue) || 1.5,
+            base_salary_rate: parseFloat(baseSalaryRate) || 15000,
+          } : {}),
           qr_code_url: finalQrUrl,
         })
         .eq('id', profile.id);
@@ -396,6 +400,23 @@ export function MyProfile() {
           </div>
         </Section>
 
+        {!canSetPay ? (
+          <Section icon={<Wallet size={22} />} title="เงินเดือนของฉัน" sub="หัวหน้าเป็นคนตั้ง ถ้าไม่ถูกต้องแจ้งหัวหน้า">
+            <div className="grid grid-cols-2 gap-3 p-4 sm:p-5">
+              {[
+                ['ประเภท', salaryPayType === 'daily' ? 'รายวัน' : 'ประจำ'],
+                [salaryPayType === 'daily' ? 'ค่าแรง/วัน' : 'เงินเดือน', `฿${Number(baseSalaryRate || 0).toLocaleString('th-TH')}`],
+                ['OT', salaryOtType === 'fixed' ? `฿${salaryOtValue}/ชม.` : `${salaryOtValue || 1.5} เท่า`],
+              ].map(([k, v]) => (
+                <div key={k} className="rounded-2xl bg-[var(--bg)] px-3 py-2.5 ring-1 ring-inset ring-[var(--line)]">
+                  <p className="text-xs text-[var(--ink-3)]">{k}</p>
+                  <p className="num font-bold text-[var(--ink)]">{v}</p>
+                </div>
+              ))}
+              <p className="col-span-2 flex items-center gap-1.5 text-xs text-[var(--ink-3)]"><Lock className="h-3.5 w-3.5" />แก้ได้เฉพาะผู้ดูแลระดับสูง</p>
+            </div>
+          </Section>
+        ) : (
         <Section icon={<Wallet size={22} />} title="ตั้งค่าเงินเดือน" sub="มีผลกับงวดถัดไป ไม่แก้งวดที่ปิดแล้ว">
           <div className="space-y-4 p-4 sm:p-5">
             <div>
@@ -412,6 +433,7 @@ export function MyProfile() {
               <input type="number" inputMode="decimal" step="0.1" min="0" value={salaryOtValue} onChange={(e) => setSalaryOtValue(e.target.value)} className="m-input num" placeholder={salaryOtType === 'multiplier' ? '1.5' : '50'} />)}
           </div>
         </Section>
+        )}
 
         <Section icon={<Lock size={22} />} title="รหัสผ่าน" sub="เปลี่ยนรหัสผ่านสำหรับเข้าสู่ระบบ" className="lg:col-span-2"
           action={<Button variant="secondary" size="sm" onClick={() => setShowPasswordSection((v) => !v)}>{showPasswordSection ? 'ปิด' : 'เปลี่ยนรหัสผ่าน'}</Button>}>

@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Search, Calculator, Users, CheckCircle, Lock, ChevronRight, Wallet } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Button } from '@/components/ui';
+import { Avatar, Button } from '@/components/ui';
 import type { SalaryRecord, Profile } from '@/lib/types';
 import { SalaryDetailModal } from './components/SalaryDetailModal';
 import { CalculateSalary } from './components/CalculateSalary';
@@ -11,7 +11,7 @@ import { monthRange, thisMonth } from './payData';
 import { MonthStepper, NetHero, Skeleton, StatusPill, baht } from './ui';
 
 type Rec = SalaryRecord & { profile?: Profile };
-const PROFILE_COLS = 'id, full_name, email, phone, employment_type, position, status, qr_code_url, salary_pay_type, salary_ot_type, salary_ot_value, base_salary_rate';
+const PROFILE_COLS = 'id, full_name, avatar_url, email, phone, employment_type, position, status, qr_code_url, salary_pay_type, salary_ot_type, salary_ot_value, base_salary_rate';
 
 /** Payroll for the people who run it: whole team, calculate, pay, lock. */
 export function SalaryOverview() {
@@ -100,7 +100,7 @@ export function SalaryOverview() {
                   return (
                     <motion.li key={r.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.03, 0.4) }}>
                       <button onClick={() => setSelected(r)} className="group flex w-full items-center gap-3 rounded-xl px-1 py-3 text-left transition hover:bg-[var(--bg)] sm:px-2">
-                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ background: 'var(--brand-grad)' }}>{name.slice(0, 1)}</span>
+                        <Avatar src={r.profile?.avatar_url} name={name} size={40} />
                         <span className="min-w-0 flex-1">
                           <span className="block font-semibold text-[var(--ink)]">{name}</span>
                           <span className="text-xs text-[var(--ink-3)]">{(r.salary_pay_type_snapshot ?? r.employment_type) === 'daily' ? 'รายวัน' : 'รายเดือน'} · {r.work_days} วัน · OT {baht(Number(r.ot_pay))}{ded > 0 ? ` · หัก ${baht(ded)}` : ''}</span>

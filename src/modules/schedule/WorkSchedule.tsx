@@ -3,13 +3,14 @@ import { motion } from 'framer-motion';
 import { RefreshCw, ExternalLink, Settings2, Copy, Check, AlertCircle, UserRound, Pencil } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { Button, Modal } from '@/components/ui';
+import { Avatar, Button, Modal } from '@/components/ui';
 import { MonthStepper } from '@/modules/salary/ui';
 import { thisMonth } from '@/modules/salary/payData';
 import { bangkokToday } from '@/lib/timezone';
 import { EDIT_ROLES, SCHEDULE_SHEET_URL, SCRIPT_URL_KEY, codeColor, dayKind, getScriptUrl, sameName, writeCells, type Branch, type Person, type Schedule, type ShiftCode } from './scheduleSheet';
 import appSettingsSql from '../../../supabase/migrations/20261103090000_create_app_settings.sql?raw';
 import { useMe, useSchedule } from './useSchedule';
+import { ClaimName } from './ClaimName';
 import gsCode from './apps-script.gs?raw';
 
 const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
@@ -32,13 +33,17 @@ export function WorkSchedule() {
   const canEdit = hasRole([...EDIT_ROLES]);
   const [ym, setYm] = useState(thisMonth);
   const { data, setData, error, loading, at, reload } = useSchedule(ym);
-  const { me, pick, all } = useMe(data);
+  const { me, claim, all, locked } = useMe(data);
   const [branch, setBranch] = useState('all');
   const [scriptUrl, setScriptUrl] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
   const [edit, setEdit] = useState<{ b: Branch; p: Person; day: number } | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const today = bangkokToday();
+  const [people, setPeople] = useState<{ full_name: string; avatar_url: string | null; nickname?: string | null }[]>([]);
+  useEffect(() => { supabase.from('profiles').select('full_name, avatar_url, nickname').eq('status', 'active').then(({ data: d }) => setPeople((d ?? []) as typeof people)); }, []);
+  // Sheet row → profile: saved nickname first, then a loose name match. Staff may only read their own profile, so others show initials.
+  const photoOf = (name: string) => (people.find((x) => x.nickname === name) ?? people.find((x) => !x.nickname && sameName(name, x.full_name)))?.avatar_url ?? null;
   const todayDay = today.startsWith(ym) ? Number(today.slice(8)) : 0;
 
   useEffect(() => { if (canEdit) getScriptUrl().then(setScriptUrl); }, [canEdit]);
@@ -96,10 +101,8 @@ export function WorkSchedule() {
         <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-2)]">
           <UserRound size={16} className="text-[var(--brand)]" />
           {me ? <>แถวของคุณ <b className="text-[var(--ink)]">{me.person.name}</b> · {me.branch.name}</> : 'ยังไม่รู้ว่าแถวไหนคือคุณ'}
-          <select value={me?.person.name ?? ''} onChange={(e) => pick(e.target.value || null)} aria-label="เลือกชื่อของฉันในตาราง" className="rounded-full border-0 bg-[var(--brand-50)] py-1 pl-3 pr-8 text-sm font-semibold text-[var(--brand-600)] focus:ring-0">
-            <option value="">{me ? 'เปลี่ยน…' : 'เลือกชื่อฉัน…'}</option>
-            {all.map((p) => <option key={p.row} value={p.name}>{p.name}</option>)}
-          </select>
+          {!locked && <ClaimName all={all} claim={claim} label={me ? 'ไม่ใช่ฉัน เลือกใหม่…' : 'เลือกชื่อฉัน…'}
+            className="rounded-full border-0 bg-[var(--brand-50)] py-1 pl-3 pr-8 text-sm font-semibold text-[var(--brand-600)] focus:ring-0" />}
         </div>
       )}
 
@@ -121,7 +124,7 @@ export function WorkSchedule() {
               <table className="border-separate border-spacing-x-0.5 border-spacing-y-1 px-2 text-sm">
                 <thead>
                   <tr>
-                    <th className="sticky left-0 z-10 min-w-[6.5rem] bg-[var(--surface)] px-2 text-left text-xs font-semibold text-[var(--ink-3)]">พนักงาน</th>
+                    <th className="sticky left-0 z-10 min-w-[9rem] bg-[var(--surface)] px-2 text-left text-xs font-semibold text-[var(--ink-3)]">พนักงาน</th>
                     {Array.from({ length: data!.days }, (_, i) => {
                       const d = i + 1, wd = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1, d).getDay();
                       return (
@@ -138,8 +141,13 @@ export function WorkSchedule() {
                     return (
                       <motion.tr key={p.row} initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: bi * 0.08 + pi * 0.03, ease }}>
                         <td className={`sticky left-0 z-10 px-2 ${mine ? 'bg-[var(--brand-50)]' : 'bg-[var(--surface)]'} rounded-l-lg`}>
-                          <span className={`block whitespace-nowrap font-semibold ${mine ? 'text-[var(--brand)]' : 'text-[var(--ink)]'}`}>{p.name}{mine && ' (ฉัน)'}</span>
-                          <span className="text-[11px] text-[var(--ink-3)]">ทำงาน {p.days.filter((v) => dayKind(v) === 'work').length} วัน</span>
+                          <span className="flex items-center gap-2">
+                            <Avatar src={photoOf(p.name)} name={p.name} size={30} />
+                            <span>
+                              <span className={`block whitespace-nowrap font-semibold ${mine ? 'text-[var(--brand)]' : 'text-[var(--ink)]'}`}>{p.name}{mine && ' (ฉัน)'}</span>
+                              <span className="block whitespace-nowrap text-[11px] text-[var(--ink-3)]">ทำงาน {p.days.filter((v) => dayKind(v) === 'work').length} วัน</span>
+                            </span>
+                          </span>
                         </td>
                         {p.days.map((v, i) => (
                           <td key={i} className={`p-0 ${i + 1 === todayDay ? 'bg-[rgb(var(--brand-rgb)/.08)]' : ''} ${mine ? 'bg-[var(--brand-50)]' : ''}`}>
@@ -296,7 +304,7 @@ export function MyLeaves() {
   const canEdit = hasRole([...EDIT_ROLES]);
   const [ym, setYm] = useState(thisMonth);
   const { data, error, loading } = useSchedule(ym);
-  const { me, pick, all } = useMe(data);
+  const { me, claim, all } = useMe(data);
   return (
     <div className="space-y-4">
       <MonthStepper value={ym} onChange={setYm} />
@@ -305,10 +313,7 @@ export function MyLeaves() {
         : !canEdit && !me ? (
           <div className="m-card p-6 text-center">
             <p className="font-bold text-[var(--ink)]">เลือกชื่อของคุณในตารางก่อน</p>
-            <select onChange={(e) => pick(e.target.value || null)} defaultValue="" className="input-field mx-auto mt-3 max-w-xs">
-              <option value="">เลือกชื่อ…</option>
-              {all.map((p) => <option key={p.row} value={p.name}>{p.name}</option>)}
-            </select>
+            <ClaimName all={all} claim={claim} label="เลือกชื่อ…" className="input-field mx-auto mt-3 max-w-xs" />
           </div>
         ) : <section className="m-card p-4"><LeaveList data={data} only={canEdit ? undefined : me!.person.name} /></section>}
     </div>
