@@ -8,7 +8,7 @@ export function demoItems(branchIds: string[]): SItem[] {
   const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
   let k = 0;
   const lot = (branch: string, name: string, qty: number, cost: number, store: number, online: number, expiry: number | null, age: number) =>
-    ({ id: `demo-lot-${++k}`, branch_id: branch, name, qty, cost, store, online, expiry: expiry == null ? null : day(expiry), created_at: ago(age) });
+    ({ id: `demo-lot-${++k}`, branch_id: branch, name, qty, cost, store, online: { shopee: online, tiktok: online - 5, lazada: online + 5, line: store }, expiry: expiry == null ? null : day(expiry), created_at: ago(age) });
   const item = (id: number, name: string, brand: string, category: string, min: number, unit: string, lots: SItem['lots']): SItem =>
     ({ id: `demo-${id}`, name, brand, category, sku: `88501${String(1000000 + id * 7919).slice(-7)}`, barcode: '', image: null, unit, min, lots });
 

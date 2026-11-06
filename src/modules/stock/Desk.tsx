@@ -5,10 +5,10 @@ import { Button, Modal } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import type { WithdrawType } from '@/lib/types';
 import {
-  CHANNELS, latestLot, lotLabel, lotsIn, planWithdraw, qtyOf, receiveTarget, suggestLotName, unitOf,
+  CHANNELS, ZERO_ONLINE, latestLot, priceFor, lotLabel, lotsIn, planWithdraw, qtyOf, receiveTarget, suggestLotName, unitOf,
   type NewLot, type SItem,
 } from './data';
-import { BranchChips, Empty, ExpiryChip, FindProduct, Stepper, SuccessBurst, Thumb, baht, ease, num, useStock } from './parts';
+import { BranchChips, Empty, ExpiryChip, FindProduct, PriceInputs, Stepper, toNum, toStr, SuccessBurst, Thumb, baht, ease, num, useStock } from './parts';
 import { ChannelPicker, PdfImport, type PdfLine } from './PdfImport';
 
 type Mode = 'receive' | 'withdraw';
@@ -17,7 +17,7 @@ interface Line { key: string; item: SItem; qty: number; lotId: string | null; ne
 let k = 0;
 const freshLot = (item: SItem, branch: string): NewLot => {
   const l = latestLot(item, branch);
-  return { name: '', cost: l?.cost ?? 0, store: l?.store ?? 0, online: l?.online ?? 0, expiry: null };
+  return { name: '', cost: l?.cost ?? 0, store: l?.store ?? 0, online: l?.online ?? ZERO_ONLINE, expiry: null };
 };
 
 /**
@@ -59,8 +59,7 @@ export function Desk({ mode, seed, onSeedUsed }: { mode: Mode; seed: SItem | nul
   const money = lines.reduce((t, l, n) => {
     if (R) return t + l.qty * (l.newLot?.cost ?? (l.lotId ? l.item.lots.find((x) => x.id === l.lotId)?.cost : receiveTarget(l.item, branch)?.cost) ?? 0);
     const p = plans[n];
-    const online = channel.startsWith('online_') || channel.startsWith('express_');
-    return t + (Array.isArray(p) ? p.reduce((s, x) => s + x.take * (online ? x.lot.online : x.lot.store), 0) : 0);
+    return t + (Array.isArray(p) ? p.reduce((s, x) => s + x.take * priceFor(x.lot, channel), 0) : 0);
   }, 0);
 
   const submit = async (ls = lines) => {
@@ -208,19 +207,16 @@ function LineCard({ line: l, mode, branch, plan, onPatch, onRemove }: {
                 <span className="mb-1 block text-xs font-bold text-[var(--ink-2)]">วันหมดอายุ</span>
                 <input type="date" value={l.newLot.expiry ?? ''} onChange={(e) => onPatch({ newLot: { ...l.newLot!, expiry: e.target.value || null } })} className="input-field" />
               </label>
-              <div className="grid grid-cols-3 gap-2 sm:col-span-2">
-                {(['cost', 'store', 'online'] as const).map((key) => {
-                  const old = base?.[key] ?? 0;
-                  const v = l.newLot![key];
-                  return (
-                    <label key={key} className="block rounded-xl bg-[var(--surface)] p-2 ring-1 ring-inset ring-[var(--line)]">
-                      <span className="block text-[11px] font-bold text-[var(--ink-3)]">{key === 'cost' ? 'ทุน' : key === 'store' ? 'หน้าร้าน' : 'ออนไลน์'}</span>
-                      <input type="number" inputMode="decimal" min={0} value={v || ''} onChange={(e) => onPatch({ newLot: { ...l.newLot!, [key]: Number(e.target.value) || 0 } })}
-                        className="num w-full border-0 bg-transparent p-0 text-lg font-black text-[var(--ink)] focus:ring-0" />
-                      {base && v !== old && <span className="num block text-[11px] font-semibold" style={{ color: v > old ? 'var(--danger)' : 'var(--success)' }}>เดิม {baht(old, old % 1 ? 2 : 0)}</span>}
-                    </label>
-                  );
-                })}
+              <label className="block min-w-0 rounded-2xl bg-[var(--surface)] p-2.5 ring-1 ring-inset ring-[var(--line)] sm:col-span-2">
+                <span className="block text-[11px] font-bold text-[var(--ink-2)]">ทุน</span>
+                <span className="flex items-baseline gap-0.5"><span className="text-sm font-bold text-[var(--ink-3)]">฿</span>
+                  <input type="number" inputMode="decimal" min={0} value={l.newLot.cost || ''} onChange={(e) => onPatch({ newLot: { ...l.newLot!, cost: Number(e.target.value) || 0 } })}
+                    className="num w-full min-w-0 border-0 bg-transparent p-0 text-lg font-black text-[var(--ink)] focus:ring-0" /></span>
+                {base && l.newLot.cost !== base.cost && <span className="num block text-[11px] font-semibold" style={{ color: l.newLot.cost > base.cost ? 'var(--danger)' : 'var(--success)' }}>เดิม {baht(base.cost, base.cost % 1 ? 2 : 0)}</span>}
+              </label>
+              <div className="sm:col-span-2">
+                <PriceInputs store={l.newLot.store ? String(l.newLot.store) : ''} online={toStr(l.newLot.online)} old={base ?? undefined}
+                  onStore={(v) => onPatch({ newLot: { ...l.newLot!, store: Number(v) || 0 } })} onOnline={(v) => onPatch({ newLot: { ...l.newLot!, online: toNum(v) } })} />
               </div>
               <p className="text-xs text-[var(--ink-3)] sm:col-span-2">ราคาตั้งต้นดึงจากล็อตล่าสุด ถ้าเปลี่ยนก็แก้ตรงนี้ได้เลย</p>
             </div>

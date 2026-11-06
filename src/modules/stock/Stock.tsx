@@ -86,7 +86,7 @@ export function Stock() {
       if (demo) {
         setItems((it) => it.map((i) => !ids.includes(i.id) ? i : {
           ...i, min: v.min ?? i.min, brand: v.brand ?? i.brand, category: v.category ?? i.category,
-          lots: i.lots.map((l) => ({ ...l, store: v.store ?? l.store, online: v.online ?? l.online })),
+          lots: i.lots.map((l) => ({ ...l, store: v.store ?? l.store, online: { ...l.online, ...v.online } })),
         }));
         return;
       }

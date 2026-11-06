@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckSquare, LayoutGrid, Layers, PackageSearch, Pencil, Plus, Rows3, Search, Square, X, Zap } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
-import { EXPIRY_DAYS, daysTo, lotsIn, nearestExpiry, priceOf, qtyOf, score, statusOf, unitOf, valueOf, type SItem } from './data';
-import { BranchChips, Empty, ExpiryChip, Prices, StatusDot, Thumb, baht, ease, num, useStock } from './parts';
+import { EXPIRY_DAYS, PLATS, ZERO_ONLINE, daysTo, lotsIn, nearestExpiry, priceOf, qtyOf, score, statusOf, unitOf, valueOf, type SItem } from './data';
+import { BranchChips, Empty, ExpiryChip, PriceInputs, Prices, toStr, StatusDot, Thumb, baht, ease, num, useStock } from './parts';
 
 export type Filter = { status?: 'low' | 'out' | 'expiring' | 'all'; brand?: string };
 type View = 'grid' | 'table';
@@ -152,14 +152,14 @@ function Table({ rows, sel, selecting, onClick, onPick }: { rows: SItem[]; sel: 
   const { branch } = useStock();
   return (
     <div className="m-card overflow-x-auto">
-      <table className="w-full min-w-[760px] text-sm">
+      <table className="w-full min-w-[980px] text-sm">
         <thead>
           <tr className="border-b border-[var(--line)] text-left text-xs text-[var(--ink-3)]">
             {onPick && <th className="w-10 p-3" />}
             <th className="p-3 font-semibold">สินค้า</th>
             <th className="p-3 text-right font-semibold">คงเหลือ</th>
             <th className="p-3 text-right font-semibold">หน้าร้าน</th>
-            <th className="p-3 text-right font-semibold">ออนไลน์</th>
+            {PLATS.map((x) => <th key={x.key} className="p-3 text-right font-semibold"><span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: x.color }} />{x.label}</span></th>)}
             <th className="p-3 text-right font-semibold">ทุนค้าง</th>
             <th className="p-3 font-semibold">ล็อต / หมดอายุ</th>
           </tr>
@@ -186,7 +186,7 @@ function Table({ rows, sel, selecting, onClick, onPick }: { rows: SItem[]; sel: 
                 </td>
                 <td className="num p-3 text-right"><span className="text-[17px] font-black" style={{ color: st === 'ok' ? 'var(--ink)' : st === 'low' ? '#D97706' : 'var(--danger)' }}>{num(qtyOf(i, branch))}</span> <span className="text-xs text-[var(--ink-3)]">{unitOf(i)}</span></td>
                 <td className="num p-3 text-right font-bold text-[var(--ink)]">{baht(p.store)}</td>
-                <td className="num p-3 text-right font-bold text-[var(--ink)]">{baht(p.online)}</td>
+                {PLATS.map((x) => <td key={x.key} className="num p-3 text-right font-bold text-[var(--ink)]">{p.online[x.key] ? baht(p.online[x.key]) : '—'}</td>)}
                 <td className="num p-3 text-right text-[var(--ink-2)]">{baht(Math.round(valueOf(i, branch)))}</td>
                 <td className="p-3"><span className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-[var(--ink-3)]">{lotsIn(i, branch).filter((l) => l.qty > 0).length} ล็อต</span><ExpiryChip date={nearestExpiry(i, branch)} /></span></td>
               </motion.tr>
@@ -202,14 +202,15 @@ function Table({ rows, sel, selecting, onClick, onPick }: { rows: SItem[]; sel: 
 function QuickEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
   const { items, quickEdit } = useStock();
   const picked = items.filter((i) => ids.includes(i.id));
-  const [f, setF] = useState({ store: '', online: '', min: '', brand: '', category: '' });
+  const [f, setF] = useState({ store: '', min: '', brand: '', category: '' });
+  const [online, setOnline] = useState(toStr(ZERO_ONLINE));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const n = (s: string) => (s.trim() === '' ? undefined : Number(s));
   const save = async () => {
     setBusy(true); setErr('');
     try {
-      await quickEdit(ids, { store: n(f.store), online: n(f.online), min: n(f.min), brand: f.brand.trim() || undefined, category: f.category.trim() || undefined });
+      await quickEdit(ids, { store: n(f.store), online: Object.fromEntries(PLATS.filter((x) => online[x.key].trim() !== '').map((x) => [x.key, Number(online[x.key])])), min: n(f.min), brand: f.brand.trim() || undefined, category: f.category.trim() || undefined });
       onDone();
     } catch (e) { setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'); } finally { setBusy(false); }
   };
@@ -227,8 +228,7 @@ function QuickEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => voi
         {picked.length > 12 && <span className="shrink-0 self-center text-sm text-[var(--ink-3)]">+{picked.length - 12}</span>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        {field('store', 'ราคาหน้าร้าน (฿)')}
-        {field('online', 'ราคาออนไลน์ (฿)')}
+        <div className="sm:col-span-2"><PriceInputs store={f.store} online={online} onStore={(v) => setF({ ...f, store: v })} onOnline={setOnline} blankHint="ไม่เปลี่ยน" /></div>
         {field('min', 'แจ้งเตือนเมื่อเหลือไม่เกิน')}
         {field('brand', 'บริษัท / แบรนด์', false)}
         <div className="sm:col-span-2">{field('category', 'หมวดหมู่', false)}</div>

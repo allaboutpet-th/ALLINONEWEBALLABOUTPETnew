@@ -3,8 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarClock, Minus, Plus, Search, X } from 'lucide-react';
 import type { WithdrawType } from '@/lib/types';
 import {
-  STATUS_UI, daysTo, priceOf, qtyOf, search, statusOf, unitOf,
-  type ProductInput, type ReceiveLine, type SItem, type WithdrawLine,
+  PLATS, STATUS_UI, daysTo, onlineRange, priceOf, qtyOf, search, statusOf, unitOf,
+  type Online, type ProductInput, type ReceiveLine, type SItem, type WithdrawLine,
 } from './data';
 
 export const ease = [0.22, 1, 0.36, 1] as const;
@@ -24,7 +24,7 @@ export interface StockApi {
   receive: (branch: string, lines: ReceiveLine[]) => Promise<void>;
   withdraw: (branch: string, channel: WithdrawType, lines: WithdrawLine[]) => Promise<void>;
   saveProduct: (id: string | null, p: ProductInput) => Promise<void>;
-  quickEdit: (ids: string[], v: { min?: number; brand?: string; category?: string; store?: number; online?: number }) => Promise<void>;
+  quickEdit: (ids: string[], v: { min?: number; brand?: string; category?: string; store?: number; online?: Partial<Online> }) => Promise<void>;
   open: (item: SItem) => void;
   edit: (item: SItem | null) => void;
 }
@@ -69,23 +69,81 @@ export function ExpiryChip({ date }: { date: string | null }) {
   </span>;
 }
 
-/** Store and online prices side by side, large enough to read at a glance. */
+/**
+ * Prices at a glance. Compact (cards): store price plus the online range. Full: store plus every platform.
+ */
 export function Prices({ item, size = 'md' }: { item: SItem; size?: 'md' | 'lg' }) {
   const p = priceOf(item);
-  const big = size === 'lg' ? 'text-2xl' : 'text-[15px]';
+  const [lo, hi] = onlineRange(p.online);
+  if (size === 'md') {
+    return (
+      <div className="grid grid-cols-2 gap-1.5">
+        <span className="min-w-0 rounded-xl bg-[var(--brand-50)] px-2 py-1">
+          <span className="block text-[10px] font-semibold text-[var(--brand-600)]">หน้าร้าน</span>
+          <span className="num block truncate text-[15px] font-extrabold text-[var(--ink)]">{baht(p.store)}</span>
+        </span>
+        <span className="min-w-0 rounded-xl bg-sky-500/10 px-2 py-1" title={PLATS.map((x) => `${x.label} ${baht(p.online[x.key])}`).join(' · ')}>
+          <span className="block text-[10px] font-semibold text-sky-700 dark:text-sky-300">ออนไลน์ {lo !== hi && <span className="font-normal">{PLATS.length} ที่</span>}</span>
+          <span className="num block truncate text-[15px] font-extrabold text-[var(--ink)]">{lo === hi ? baht(lo) : `${baht(lo)}–${hi.toLocaleString('th-TH')}`}</span>
+        </span>
+      </div>
+    );
+  }
   return (
-    <div className="grid grid-cols-2 gap-1.5">
-      <span className="rounded-xl bg-[var(--brand-50)] px-2 py-1">
-        <span className="block text-[10px] font-semibold text-[var(--brand-600)]">หน้าร้าน</span>
-        <span className={`num block font-extrabold text-[var(--ink)] ${big}`}>{baht(p.store)}</span>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1.3fr_repeat(4,minmax(0,1fr))]">
+      <span className="col-span-2 rounded-2xl bg-[var(--brand-50)] px-3 py-2 sm:col-span-1">
+        <span className="block text-xs font-bold text-[var(--brand-600)]">หน้าร้าน</span>
+        <span className="num block text-[28px] font-black leading-tight text-[var(--ink)]">{baht(p.store)}</span>
       </span>
-      <span className="rounded-xl bg-sky-500/10 px-2 py-1">
-        <span className="block text-[10px] font-semibold text-sky-700 dark:text-sky-300">ออนไลน์</span>
-        <span className={`num block font-extrabold text-[var(--ink)] ${big}`}>{baht(p.online)}</span>
-      </span>
+      {PLATS.map((x) => <PlatPrice key={x.key} label={x.label} color={x.color} value={p.online[x.key]} />)}
     </div>
   );
 }
+
+export function PlatPrice({ label, color, value, small }: { label: string; color: string; value: number; small?: boolean }) {
+  return (
+    <span className={`min-w-0 rounded-2xl bg-[var(--bg)] ${small ? 'px-2 py-1' : 'px-3 py-2'}`}>
+      <span className="flex items-center gap-1 text-[11px] font-bold text-[var(--ink-2)]"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />{label}</span>
+      <span className={`num block truncate font-extrabold text-[var(--ink)] ${small ? 'text-sm' : 'text-xl'}`}>{value ? baht(value) : '—'}</span>
+    </span>
+  );
+}
+
+/**
+ * Store + per-platform price inputs. "ใช้ราคาเดียวกัน" copies one price to every platform.
+ * Values are strings so a blank can mean "no change" (quick edit).
+ */
+export function PriceInputs({ store, online, onStore, onOnline, old, blankHint }: {
+  store: string; online: Record<keyof Online, string>; onStore: (v: string) => void; onOnline: (v: Record<keyof Online, string>) => void;
+  old?: { store: number; online: Online }; blankHint?: string;
+}) {
+  const first = PLATS.map((p) => online[p.key]).find((v) => v.trim() !== '') ?? store;
+  const box = (label: string, value: string, set: (v: string) => void, color: string | null, was?: number) => (
+    <label className="block min-w-0 rounded-2xl bg-[var(--surface)] p-2.5 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
+      <span className="flex items-center gap-1 text-[11px] font-bold text-[var(--ink-2)]">{color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />}{label}</span>
+      <span className="flex items-baseline gap-0.5"><span className="text-sm font-bold text-[var(--ink-3)]">฿</span>
+        <input type="number" inputMode="decimal" min={0} value={value} placeholder={blankHint ?? '0'} onChange={(e) => set(e.target.value)}
+          className="num w-full min-w-0 border-0 bg-transparent p-0 text-lg font-black text-[var(--ink)] focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" /></span>
+      {was != null && value.trim() !== '' && Number(value) !== was && <span className="num block text-[11px] font-semibold" style={{ color: Number(value) > was ? 'var(--danger)' : 'var(--success)' }}>เดิม {baht(was)}</span>}
+    </label>
+  );
+  return (
+    <div className="space-y-2">
+      {box('หน้าร้าน', store, onStore, null, old?.store)}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-bold text-[var(--ink-2)]">ราคาออนไลน์แต่ละแพลตฟอร์ม</span>
+        <button type="button" disabled={!first} onClick={() => onOnline(Object.fromEntries(PLATS.map((p) => [p.key, first])) as Record<keyof Online, string>)}
+          className="min-h-[36px] rounded-full px-3 text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-50)] disabled:opacity-40">ใช้ราคาเดียวกันทุกที่</button>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {PLATS.map((p) => box(p.label, online[p.key], (v) => onOnline({ ...online, [p.key]: v }), p.color, old?.online[p.key]))}
+      </div>
+    </div>
+  );
+}
+
+export const toStr = (o: Online) => Object.fromEntries(PLATS.map((p) => [p.key, o[p.key] ? String(o[p.key]) : ''])) as Record<keyof Online, string>;
+export const toNum = (o: Record<keyof Online, string>) => Object.fromEntries(PLATS.map((p) => [p.key, Number(o[p.key]) || 0])) as Online;
 
 export function Stepper({ value, onChange, max, min = 1 }: { value: number; onChange: (n: number) => void; max?: number; min?: number }) {
   const clamp = (n: number) => Math.max(min, max != null ? Math.min(max, n) : n);

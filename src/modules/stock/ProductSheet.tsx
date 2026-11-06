@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowDownToLine, ArrowUpFromLine, Copy, History, ImageIcon, Layers, Pencil } from 'lucide-react';
 import { Modal } from '@/components/ui';
-import { imageSearchUrl, lotLabel, lotsIn, qtyOf, receiveHistory, statusOf, unitOf, valueOf, type SItem } from './data';
-import { ExpiryChip, Prices, StatusDot, Thumb, baht, ease, num, useStock } from './parts';
+import { PLATS, imageSearchUrl, lotLabel, lotsIn, qtyOf, receiveHistory, statusOf, unitOf, valueOf, type SItem } from './data';
+import { ExpiryChip, PlatPrice, Prices, StatusDot, Thumb, baht, ease, num, useStock } from './parts';
 
 type Hist = Awaited<ReturnType<typeof receiveHistory>>;
 
@@ -87,10 +87,12 @@ export function ProductSheet({ item, onClose, onMove }: { item: SItem; onClose: 
                         </div>
                         <p className="num text-right text-2xl font-black text-[var(--ink)]">{num(l.qty)}<span className="ml-1 text-xs font-semibold text-[var(--ink-3)]">{unitOf(item)}</span></p>
                       </div>
-                      <div className="num mt-2 grid grid-cols-3 gap-1 text-center text-xs">
+                      <div className="num mt-2 grid grid-cols-2 gap-1 text-center text-xs">
                         <span className="rounded-lg bg-[var(--bg)] py-1"><span className="block text-[var(--ink-3)]">ทุน</span><b className="text-[var(--ink)]">{baht(l.cost, l.cost % 1 ? 2 : 0)}</b></span>
-                        <span className="rounded-lg bg-[var(--bg)] py-1"><span className="block text-[var(--ink-3)]">หน้าร้าน</span><b className="text-[var(--ink)]">{baht(l.store)}</b></span>
-                        <span className="rounded-lg bg-[var(--bg)] py-1"><span className="block text-[var(--ink-3)]">ออนไลน์</span><b className="text-[var(--ink)]">{baht(l.online)}</b></span>
+                        <span className="rounded-lg bg-[var(--brand-50)] py-1"><span className="block text-[var(--brand-600)]">หน้าร้าน</span><b className="text-[var(--ink)]">{baht(l.store)}</b></span>
+                      </div>
+                      <div className="mt-1 grid grid-cols-2 gap-1 sm:grid-cols-4">
+                        {PLATS.map((x) => <PlatPrice key={x.key} label={x.label} color={x.color} value={l.online[x.key]} small />)}
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-3)]">
                         {l.expiry ? <><span>หมดอายุ {new Date(`${l.expiry}T00:00:00`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' })}</span>{l.qty > 0 && <ExpiryChip date={l.expiry} />}</> : <span>ไม่ระบุวันหมดอายุ</span>}
