@@ -1,129 +1,156 @@
-import { useState, useEffect } from 'react';
-import { Package, Boxes, ArrowLeftRight, ClipboardList, ArrowDownToLine, ArrowUpFromLine, GitCompare, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { ArrowDownToLine, ArrowUpFromLine, FlaskConical, LayoutDashboard, Package, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
-import { ProductList } from './components/ProductList';
-import { LotManagement } from './components/LotManagement';
-import { StockMovements } from './components/StockMovements';
-import { ProductDetail } from './components/ProductDetail';
-import { StockMoveModal } from './components/StockMoveModal';
-import { BranchCompare } from './components/BranchCompare';
-import { StockOverview } from './components/StockOverview';
 import { setHash } from '@/lib/hash';
-import { TabRail } from '@/components/ui';
+import type { WithdrawType } from '@/lib/types';
+import {
+  applyReceive, applyWithdraw, loadStock, quickEditDb, receiveDb, saveProductDb, withdrawDb,
+  type ProductInput, type ReceiveLine, type SItem, type WithdrawLine,
+} from './data';
+import { demoItems } from './demo';
+import { StockCtx, ease, type StockApi } from './parts';
+import { Overview } from './Overview';
+import { Products, type Filter } from './Products';
+import { ProductSheet } from './ProductSheet';
+import { ProductForm } from './ProductForm';
+import { Desk } from './Desk';
 
-type TabKey = 'overview' | 'products' | 'receive' | 'withdraw' | 'lots' | 'movements' | 'compare';
-type MoveMode = 'receive' | 'withdraw' | 'transfer';
-
-const TABS: { key: TabKey; label: string; icon: typeof Package }[] = [
-  { key: 'overview', label: 'ภาพรวม', icon: ClipboardList },
+type Tab = 'overview' | 'products' | 'receive' | 'withdraw';
+const TABS: { key: Tab; label: string; icon: typeof Package }[] = [
+  { key: 'overview', label: 'ภาพรวม', icon: LayoutDashboard },
   { key: 'products', label: 'สินค้า', icon: Package },
   { key: 'receive', label: 'รับเข้า', icon: ArrowDownToLine },
   { key: 'withdraw', label: 'เบิกออก', icon: ArrowUpFromLine },
-  { key: 'lots', label: 'ล็อต', icon: Boxes },
-  { key: 'movements', label: 'การเคลื่อนไหวสต็อก', icon: ArrowLeftRight },
-  { key: 'compare', label: 'เปรียบเทียบสาขา', icon: GitCompare },
 ];
 
 export function Stock() {
-  const { access } = useAuth();
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
-  const [moveMode, setMoveMode] = useState<MoveMode | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const { access, branches, user } = useAuth();
+  const [tab, setTab] = useState<Tab>(() => {
+    const h = window.location.hash.replace('#stk-', '') as Tab;
+    return TABS.some((t) => t.key === h) ? h : 'overview';
+  });
+  const [items, setItems] = useState<SItem[]>([]);
+  const [demo, setDemo] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [branch, setBranch] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>({});
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<SItem | null | undefined>(undefined); // undefined = closed, null = new
+  const [seed, setSeed] = useState<SItem | null>(null);
 
-  useEffect(() => {
-    const hash = window.location.hash.replace('#stk-', '') as TabKey;
-    if (hash && TABS.some((t) => t.key === hash)) {
-      setActiveTab(hash);
-      if (hash === 'receive' || hash === 'withdraw') setMoveMode(hash);
-    }
-  }, []);
+  const branchList = useMemo(() => {
+    const live = branches.filter((b) => b.is_active).map((b) => ({ id: b.id, name: b.name }));
+    return live.length ? live : [{ id: 'demo-a', name: 'สาขาตัวอย่าง A' }, { id: 'demo-b', name: 'สาขาตัวอย่าง B' }];
+  }, [branches]);
+
+  const reload = useCallback(async () => {
+    setError('');
+    try {
+      const real = await loadStock();
+      // No products yet (stock was cleared, waiting for the sheet): show sample data so the screens can be tried.
+      if (real.length === 0) { setItems(demoItems(branchList.map((b) => b.id))); setDemo(true); }
+      else { setItems(real); setDemo(false); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'โหลดสต็อกไม่สำเร็จ');
+    } finally { setLoading(false); }
+  }, [branchList]);
+  useEffect(() => { reload(); }, [reload]);
+
+  const go = (t: Tab) => { setTab(t); setHash(`stk-${t}`); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+
+  const api: StockApi = {
+    items, demo, loading, error, branch, setBranch, branchList,
+    canEdit: access.stock === 'full',
+    branchName: (id) => branchList.find((b) => b.id === id)?.name ?? '—',
+    reload,
+    receive: async (b: string, lines: ReceiveLine[]) => {
+      if (demo) return setItems((it) => applyReceive(it, b, lines));
+      await receiveDb(b, lines, user?.id ?? null); await reload();
+    },
+    withdraw: async (b: string, ch: WithdrawType, lines: WithdrawLine[]) => {
+      if (demo) return setItems((it) => applyWithdraw(it, b, lines));
+      await withdrawDb(b, ch, lines, user?.id ?? null); await reload();
+    },
+    saveProduct: async (id: string | null, p: ProductInput) => {
+      if (id?.startsWith('demo-')) {
+        return setItems((it) => it.map((i) => i.id !== id ? i : { ...i, name: p.name, brand: p.brand, category: p.category, sku: p.sku, barcode: p.barcode, image: p.image || null, unit: p.unit, min: p.min,
+          lots: i.lots.map((l) => ({ ...l, cost: p.cost, store: p.store, online: p.online })) }));
+      }
+      // A real product saved while samples are shown is the first real one: reload swaps samples for real data.
+      await saveProductDb(id, p); await reload();
+    },
+    quickEdit: async (ids, v) => {
+      if (demo) {
+        setItems((it) => it.map((i) => !ids.includes(i.id) ? i : {
+          ...i, min: v.min ?? i.min, brand: v.brand ?? i.brand, category: v.category ?? i.category,
+          lots: i.lots.map((l) => ({ ...l, store: v.store ?? l.store, online: v.online ?? l.online })),
+        }));
+        return;
+      }
+      await quickEditDb(ids, v); await reload();
+    },
+    open: (i) => setOpenId(i.id),
+    edit: (i) => setEditing(i),
+  };
 
   if (access.stock === 'none') return <NoAccess moduleName="สต็อก" />;
-
-  const handleTabChange = (key: TabKey) => {
-    setActiveTab(key);
-    setSelectedProductId(null);
-    setSelectedVariantId(null);
-    setHash(`stk-${key}`);
-    if (key === 'receive' || key === 'withdraw') setMoveMode(key);
-    else setMoveMode(null);
-  };
-
-  const closeMoveMode = () => {
-    setMoveMode(null);
-    setActiveTab('products');
-    setHash('stk-products');
-  };
-
-  const closeDetail = () => {
-    setSelectedProductId(null);
-    setSelectedVariantId(null);
-  };
+  const opened = items.find((i) => i.id === openId) ?? null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="label-mono">สต็อก</p>
-          <h2 className="section-heading">
-            <span className="font-display">สต็อก</span>
-          </h2>
-        </div>
-      </div>
-
-      <TabRail id="stock" label="เมนู" tabs={TABS} active={activeTab} onChange={handleTabChange} />
-
-      {activeTab === 'overview' && <StockOverview />}
-      {activeTab === 'products' && (
-        <>
-          <ProductList
-            key={`p-${refreshKey}`}
-            onSelectProduct={(id, variantId) => { setSelectedProductId(id); setSelectedVariantId(variantId ?? null); }}
-          />
-          {selectedProductId && (
-            <div className="fixed inset-0 z-50 overflow-y-auto bg-black/30 backdrop-blur-sm">
-              <div className="min-h-screen px-2 py-4 sm:px-4 sm:py-8">
-                <div className="mx-auto max-w-6xl overflow-hidden rounded-[28px] bg-white shadow-xl animate-fade-in-up">
-                  <div className="sticky top-0 z-10 flex items-center justify-between border-b border-surface-100 bg-white px-6 py-3">
-                    <button
-                      onClick={closeDetail}
-                      className="inline-flex items-center gap-1.5 text-sm text-surface-500 transition hover:text-primary-900"
-                    >
-                      <ClipboardList className="h-4 w-4" />
-                      กลับไปยังรายการสินค้า
-                    </button>
-                    <button
-                      onClick={closeDetail}
-                      className="rounded-pill p-1.5 text-surface-400 transition hover:bg-surface-100 hover:text-primary-900"
-                      title="ปิด"
-                    >
-                      <X className="h-5 w-5" />
-                    </button>
-                  </div>
-                  <div className="p-4 sm:p-6">
-                    <ProductDetail productId={selectedProductId} initialVariantId={selectedVariantId} />
-                  </div>
-                </div>
-              </div>
+    <MotionConfig reducedMotion="user">
+      <StockCtx.Provider value={api}>
+        <div className="space-y-4">
+          <header className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--brand)]">Inventory</p>
+              <h1 className="text-[28px] font-black leading-tight text-[var(--ink)]">สต็อกสินค้า</h1>
             </div>
-          )}
-        </>
-      )}
-      {activeTab === 'lots' && <LotManagement key={`l-${refreshKey}`} />}
-      {activeTab === 'movements' && <StockMovements key={`m-${refreshKey}`} />}
-      {activeTab === 'compare' && <BranchCompare key={`c-${refreshKey}`} />}
+            <button onClick={() => { setLoading(true); reload(); }} aria-label="โหลดใหม่" className="grid h-11 w-11 place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--surface)]">
+              <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
+            </button>
+          </header>
 
-      {moveMode && (
-        <StockMoveModal
-          mode={moveMode}
-          inline
-          onClose={closeMoveMode}
-          onSaved={() => setRefreshKey((k) => k + 1)}
-        />
-      )}
-    </div>
+          {/* Tabs */}
+          <nav role="tablist" aria-label="เมนูสต็อก" className="m-card grid grid-cols-4 gap-1 p-1.5">
+            {TABS.map((t) => {
+              const on = t.key === tab;
+              return (
+                <button key={t.key} role="tab" aria-selected={on} onClick={() => go(t.key)}
+                  className={`relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[13px] font-bold transition-colors sm:flex-row sm:gap-2 sm:text-sm ${on ? 'text-white' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
+                  {on && <motion.span layoutId="stock-tab" className="absolute inset-0 rounded-2xl shadow-[0_10px_24px_-10px_rgb(var(--brand-rgb)/.7)]" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 480, damping: 36 }} />}
+                  <t.icon size={18} className="relative" /><span className="relative">{t.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {demo && (
+            <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-3 rounded-2xl bg-violet-500/10 p-3 text-sm text-violet-800 dark:text-violet-200">
+              <FlaskConical size={18} className="mt-0.5 shrink-0" />
+              <p><b>ข้อมูลตัวอย่าง</b> ยังไม่มีสินค้าจริงในระบบ ลองกดรับเข้า เบิกออก แก้ไขด่วนได้เลย ไม่บันทึกจริง หายเมื่อรีเฟรช เมื่อเชื่อมชีตรายการสินค้าแล้วจะเป็นข้อมูลจริงอัตโนมัติ</p>
+            </motion.div>
+          )}
+          {error && <p className="rounded-2xl bg-red-500/10 p-3 text-sm text-[var(--danger)]">โหลดไม่สำเร็จ: {error}</p>}
+
+          {loading && !items.length ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{Array.from({ length: 8 }, (_, n) => <div key={n} className="sal-skel h-40 rounded-3xl" />)}</div>
+          ) : (
+            <AnimatePresence mode="wait">
+              <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.28, ease }}>
+                {tab === 'overview' && <Overview onFilter={(f) => { setFilter(f); go('products'); }} />}
+                {tab === 'products' && <Products filter={filter} setFilter={setFilter} />}
+                {(tab === 'receive' || tab === 'withdraw') && <Desk key={tab} mode={tab} seed={seed} onSeedUsed={() => setSeed(null)} />}
+              </motion.div>
+            </AnimatePresence>
+          )}
+        </div>
+
+        {opened && <ProductSheet item={opened} onClose={() => setOpenId(null)} onMove={(m, i) => { setOpenId(null); setSeed(i); go(m); }} />}
+        {editing !== undefined && <ProductForm item={editing} onClose={() => setEditing(undefined)} />}
+      </StockCtx.Provider>
+    </MotionConfig>
   );
 }

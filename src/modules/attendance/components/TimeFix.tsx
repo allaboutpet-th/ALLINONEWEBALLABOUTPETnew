@@ -1,0 +1,217 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowRight, CalendarDays, Clock, LogIn, LogOut, PenLine } from 'lucide-react';
+import { Button, Modal } from '@/components/ui';
+import { supabase } from '@/lib/supabase';
+import { toBangkokDate, formatDuration } from '@/lib/timezone';
+import type { Branch, Shift } from '@/lib/types';
+
+interface Rec { id: string; check_in_at: string | null; check_out_at: string | null; shift_id: string | null; branch_id: string | null; note: string | null }
+
+export interface TimeCalc {
+  late: (t: Date, s: Shift | null) => number;
+  early: (t: Date, s: Shift | null) => number;
+  ot: (t: Date, s: Shift | null) => number;
+  hours: (a: Date, b: Date) => number;
+}
+
+const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
+const thDate = (ymd: string) => new Date(`${ymd}T00:00:00`).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const shiftDay = (ymd: string, n: number) => { const d = new Date(`${ymd}T00:00:00`); d.setDate(d.getDate() + n); return toBangkokDate(d); };
+
+/**
+ * Add or fix my own check-in/out for any past day. Pick a day, see what is recorded,
+ * set new in/out times, and see lateness and hours before saving. Edits are marked in the record note.
+ */
+export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift, calc, onClose, onSaved }: {
+  userId: string; shifts: Shift[]; branches: Branch[]; defaultBranch: string | null; defaultShift: string | null;
+  calc: TimeCalc; onClose: () => void; onSaved: () => void;
+}) {
+  const today = toBangkokDate(new Date());
+  const [day, setDay] = useState(today);
+  const [recs, setRecs] = useState<Rec[]>([]);
+  const [tin, setTin] = useState('');
+  const [tout, setTout] = useState('');
+  const [branch, setBranch] = useState(defaultBranch ?? '');
+  const [shift, setShift] = useState(defaultShift ?? '');
+  const [reason, setReason] = useState('');
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    const since = shiftDay(today, -45);
+    supabase.from('attendance').select('id, check_in_at, check_out_at, shift_id, branch_id, note').eq('user_id', userId)
+      .gte('check_in_at', `${since}T00:00:00+07:00`).order('check_in_at', { ascending: false })
+      .then(({ data }) => setRecs((data ?? []) as Rec[]));
+  }, [userId, today]);
+
+  const byDay = useMemo(() => {
+    const m = new Map<string, Rec>();
+    for (const r of recs) if (r.check_in_at) { const k = toBangkokDate(new Date(r.check_in_at)); if (!m.has(k)) m.set(k, r); }
+    return m;
+  }, [recs]);
+  const rec = byDay.get(day) ?? null;
+
+  // Picking a day loads what is recorded for it (or sensible defaults for a new entry).
+  useEffect(() => {
+    const s = shifts.find((x) => x.id === (rec?.shift_id ?? defaultShift));
+    setTin(rec ? hm(rec.check_in_at) : s?.start_time.slice(0, 5) ?? '09:00');
+    setTout(rec ? hm(rec.check_out_at) : day === today ? '' : s?.end_time.slice(0, 5) ?? '');
+    if (rec?.branch_id) setBranch(rec.branch_id);
+    if (rec?.shift_id) setShift(rec.shift_id);
+    setOk(false); setErr('');
+  }, [day, rec, shifts, defaultShift, today]);
+
+  const days = Array.from({ length: 14 }, (_, i) => shiftDay(today, -i));
+  const sh = shifts.find((s) => s.id === shift) ?? null;
+  const inAt = tin ? new Date(`${day}T${tin}:00+07:00`) : null;
+  // A check-out earlier than check-in is taken as after midnight.
+  const outAt = tout && inAt ? (() => { const o = new Date(`${day}T${tout}:00+07:00`); if (o <= inAt) o.setDate(o.getDate() + 1); return o; })() : null;
+  const future = (inAt && inAt > new Date()) || (outAt && outAt > new Date());
+  const r = inAt ? {
+    late: calc.late(inAt, sh),
+    early: outAt ? calc.early(outAt, sh) : 0,
+    ot: outAt ? calc.ot(outAt, sh) : 0,
+    hours: outAt ? calc.hours(inAt, outAt) : null,
+  } : null;
+  const changed = !rec || hm(rec.check_in_at) !== tin || hm(rec.check_out_at) !== tout || (rec.shift_id ?? '') !== shift || (rec.branch_id ?? '') !== branch;
+
+  const save = async () => {
+    if (!inAt || !r) return setErr('ใส่เวลาเข้างาน');
+    if (future) return setErr('ใส่เวลาในอนาคตไม่ได้');
+    if (!branch) return setErr('เลือกสาขา');
+    setBusy(true); setErr('');
+    const stamp = `[แก้เวลาเอง ${new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short' })}${rec ? ` เดิม ${hm(rec.check_in_at)}–${hm(rec.check_out_at) || '?'}` : ''}]${reason.trim() ? ` ${reason.trim()}` : ''}`;
+    const row = {
+      shift_id: shift || null, branch_id: branch, check_in_at: inAt.toISOString(), check_out_at: outAt?.toISOString() ?? null,
+      is_late: r.late > 0, late_minutes: r.late, is_early_leave: r.early > 0, early_leave_minutes: r.early,
+      work_hours: r.hours ?? 0, ot_minutes: r.ot, status: 'present',
+      note: [rec?.note, stamp].filter(Boolean).join('\n'),
+    };
+    const { error } = rec
+      ? await supabase.from('attendance').update(row).eq('id', rec.id)
+      : await supabase.from('attendance').insert({ ...row, user_id: userId, gps_lat_in: null, gps_lng_in: null });
+    setBusy(false);
+    if (error) return setErr(error.message);
+    onSaved(); onClose();
+  };
+
+  return (
+    <Modal open onClose={onClose} title="แก้ไข / เพิ่มเวลาย้อนหลัง" subtitle="เลือกวัน แล้วใส่เวลาเข้า-ออกที่ถูกต้อง" icon={<PenLine size={22} />} tone="warn" size="md"
+      footer={<>
+        <Button variant="tertiary" onClick={onClose}>ยกเลิก</Button>
+        <Button onClick={save} loading={busy} disabled={!ok || !changed || !!future || !tin}>{rec ? 'บันทึกการแก้ไข' : 'เพิ่มเวลา'}</Button>
+      </>}>
+      <div className="space-y-4">
+        {/* 1. Day */}
+        <section>
+          <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><CalendarDays size={16} className="text-[var(--brand)]" />1. เลือกวัน</p>
+          <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+            {days.map((d) => {
+              const on = d === day;
+              const has = byDay.get(d);
+              const date = new Date(`${d}T00:00:00`);
+              return (
+                <button key={d} type="button" onClick={() => setDay(d)} aria-pressed={on} aria-label={thDate(d)}
+                  className={`relative flex min-w-[54px] shrink-0 flex-col items-center rounded-2xl py-2 transition ${on ? 'text-white shadow-[0_8px_18px_rgb(var(--brand-rgb)/.35)]' : 'bg-[var(--bg)] text-[var(--ink)]'}`}>
+                  {on && <motion.span layoutId="fix-day" className="absolute inset-0 rounded-2xl" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
+                  <span className={`relative text-[11px] font-semibold ${on ? 'text-white/85' : date.getDay() === 0 ? 'text-[var(--danger)]' : 'text-[var(--ink-3)]'}`}>{d === today ? 'วันนี้' : WD[date.getDay()]}</span>
+                  <span className="num relative text-lg font-extrabold leading-tight">{date.getDate()}</span>
+                  <span className={`relative mt-0.5 h-1.5 w-1.5 rounded-full ${has ? (has.check_out_at ? (on ? 'bg-white' : 'bg-[var(--success)]') : 'bg-amber-400') : on ? 'bg-white/40' : 'bg-[var(--line)]'}`} />
+                </button>
+              );
+            })}
+          </div>
+          <label className="mt-2 flex items-center gap-2 text-sm text-[var(--ink-2)]">
+            <span className="shrink-0">หรือวันอื่น</span>
+            <input type="date" value={day} max={today} onChange={(e) => e.target.value && setDay(e.target.value)} className="m-input num !min-h-[40px] !py-1" />
+          </label>
+          <p className="mt-1.5 text-xs text-[var(--ink-3)]"><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[var(--success)]" />มีเข้า-ออกครบ <span className="ml-2 mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />ยังไม่มีเวลาออก</p>
+        </section>
+
+        {/* 2. What is recorded now */}
+        <AnimatePresence mode="wait">
+          <motion.div key={day} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}
+            className={`rounded-2xl p-3 ${rec ? 'bg-[var(--bg)]' : 'bg-sky-500/10'}`}>
+            <p className="text-xs font-semibold text-[var(--ink-3)]">{thDate(day)}</p>
+            {rec
+              ? <p className="num mt-0.5 font-bold text-[var(--ink)]">ที่บันทึกไว้: เข้า {hm(rec.check_in_at)} · ออก {hm(rec.check_out_at) || 'ยังไม่ออก'}</p>
+              : <p className="mt-0.5 font-bold text-sky-700 dark:text-sky-300">วันนี้ยังไม่มีเวลา จะเพิ่มเป็นรายการใหม่</p>}
+          </motion.div>
+        </AnimatePresence>
+
+        {/* 3. New times */}
+        <section>
+          <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><Clock size={16} className="text-[var(--brand)]" />2. เวลาที่ถูกต้อง</p>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
+            <TimeBox icon={<LogIn size={14} />} label="เข้างาน" value={tin} onChange={setTin} old={rec ? hm(rec.check_in_at) : ''} tone="var(--success)" />
+            <ArrowRight size={18} className="text-[var(--ink-3)]" />
+            <TimeBox icon={<LogOut size={14} />} label="ออกงาน" value={tout} onChange={setTout} old={rec ? hm(rec.check_out_at) : ''} tone="var(--brand)" clearable />
+          </div>
+          {tout && inAt && outAt && outAt.getDate() !== inAt.getDate() && <p className="mt-1.5 text-xs font-semibold text-[var(--ink-3)]">ออกงานหลังเที่ยงคืน (วันถัดไป)</p>}
+        </section>
+
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-[var(--ink-2)]">สาขา</span>
+            <select value={branch} onChange={(e) => setBranch(e.target.value)} className="m-input">
+              <option value="">เลือกสาขา</option>
+              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-[var(--ink-2)]">กะ</span>
+            <select value={shift} onChange={(e) => setShift(e.target.value)} className="m-input">
+              <option value="">ไม่ระบุกะ</option>
+              {shifts.filter((s) => !branch || !s.branch_id || s.branch_id === branch).map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start_time.slice(0, 5)}-{s.end_time.slice(0, 5)})</option>)}
+            </select>
+          </label>
+        </div>
+
+        {/* 4. Result preview */}
+        {r && (
+          <div className="flex flex-wrap gap-1.5">
+            <Pill tone={r.late ? 'var(--danger)' : 'var(--success)'}>{r.late ? `สาย ${formatDuration(r.late)}` : 'เข้าตรงเวลา'}</Pill>
+            {r.hours != null && <Pill tone="var(--brand)">ทำงาน {r.hours.toLocaleString('th-TH', { maximumFractionDigits: 2 })} ชม.</Pill>}
+            {r.early > 0 && <Pill tone="#D97706">ออกก่อน {formatDuration(r.early)}</Pill>}
+            {r.ot > 0 && <Pill tone="#7C3AED">OT {formatDuration(r.ot)}</Pill>}
+            {!sh && <Pill tone="var(--ink-3)">ไม่ได้เลือกกะ ไม่คิดสาย/OT</Pill>}
+          </div>
+        )}
+
+        <label className="block">
+          <span className="mb-1 block text-xs font-semibold text-[var(--ink-2)]">เหตุผล (ไม่บังคับ)</span>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="เช่น ลืมกดออก / เน็ตหลุด" className="m-input" />
+        </label>
+
+        <label className={`flex cursor-pointer items-start gap-3 rounded-2xl p-3.5 transition-colors ${ok ? 'bg-[var(--brand-50)] ring-2 ring-[var(--brand)]' : 'bg-[var(--bg)]'}`}>
+          <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[var(--brand)]" />
+          <span className="text-sm leading-relaxed text-[var(--ink)]">ยืนยันว่าเป็นเวลาจริง ระบบจะบันทึกว่าแก้เอง หัวหน้าเห็นได้</span>
+        </label>
+        {future && <p className="text-sm font-semibold text-[var(--danger)]">ใส่เวลาในอนาคตไม่ได้</p>}
+        {rec && !changed && <p className="text-sm text-[var(--ink-3)]">ยังไม่ได้เปลี่ยนเวลา</p>}
+        {err && <p className="rounded-2xl bg-red-500/10 p-3 text-sm text-[var(--danger)]">{err}</p>}
+      </div>
+    </Modal>
+  );
+}
+
+function TimeBox({ icon, label, value, onChange, old, tone, clearable }: { icon: React.ReactNode; label: string; value: string; onChange: (v: string) => void; old: string; tone: string; clearable?: boolean }) {
+  return (
+    <label className="block min-w-0 rounded-2xl bg-[var(--surface)] p-2.5 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2" style={{ ['--tw-ring-color' as string]: tone }}>
+      <span className="flex items-center justify-between gap-1 text-xs font-bold" style={{ color: tone }}>
+        <span className="flex items-center gap-1">{icon}{label}</span>
+        {clearable && value && <button type="button" onClick={(e) => { e.preventDefault(); onChange(''); }} className="min-h-[28px] px-1 text-[11px] font-semibold text-[var(--ink-3)]">ยังไม่ออก</button>}
+      </span>
+      <input type="time" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}
+        className="num mt-1 w-full min-w-0 border-0 bg-transparent p-0 text-[22px] font-black text-[var(--ink)] focus:ring-0" />
+      {old && old !== value ? <span className="num block text-[11px] text-[var(--ink-3)] line-through">{old}</span> : <span className="block text-[11px] text-transparent">.</span>}
+    </label>
+  );
+}
+
+function Pill({ tone, children }: { tone: string; children: React.ReactNode }) {
+  return <span className="num inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold" style={{ color: tone, background: `color-mix(in srgb, ${tone} 12%, transparent)` }}>{children}</span>;
+}
