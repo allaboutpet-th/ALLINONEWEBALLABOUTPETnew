@@ -38,6 +38,8 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
   const [recs, setRecs] = useState<Rec[]>([]);
   const [tin, setTin] = useState('');
   const [tout, setTout] = useState('');
+  // Phones cannot empty a time box, so "not checked out yet" is its own switch.
+  const [noOut, setNoOut] = useState(true);
   const [branch, setBranch] = useState(defaultBranch ?? '');
   const [shift, setShift] = useState(defaultShift ?? '');
   const [reason, setReason] = useState('');
@@ -73,7 +75,9 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
   useEffect(() => {
     const s = shifts.find((x) => x.id === (rec?.shift_id ?? defaultShift));
     setTin(rec ? hm(rec.check_in_at) : s?.start_time.slice(0, 5) ?? '09:00');
-    setTout(rec ? hm(rec.check_out_at) : day === today ? '' : s?.end_time.slice(0, 5) ?? '');
+    // New entries start as check-in only; the out time is filled only when someone adds it.
+    setTout(rec?.check_out_at ? hm(rec.check_out_at) : s?.end_time.slice(0, 5) ?? '18:00');
+    setNoOut(!rec?.check_out_at);
     if (rec?.branch_id) setBranch(rec.branch_id);
     if (rec?.shift_id) setShift(rec.shift_id);
     setOk(false); setErr('');
@@ -83,7 +87,7 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
   const sh = shifts.find((s) => s.id === shift) ?? null;
   const inAt = tin ? new Date(`${day}T${tin}:00+07:00`) : null;
   // A check-out earlier than check-in is taken as after midnight.
-  const outAt = tout && inAt ? (() => { const o = new Date(`${day}T${tout}:00+07:00`); if (o <= inAt) o.setDate(o.getDate() + 1); return o; })() : null;
+  const outAt = !noOut && tout && inAt ? (() => { const o = new Date(`${day}T${tout}:00+07:00`); if (o <= inAt) o.setDate(o.getDate() + 1); return o; })() : null;
   const future = (inAt && inAt > new Date()) || (outAt && outAt > new Date());
   const r = inAt ? {
     late: calc.late(inAt, sh),
@@ -91,7 +95,7 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
     ot: outAt ? calc.ot(outAt, sh) : 0,
     hours: outAt ? calc.hours(inAt, outAt) : null,
   } : null;
-  const changed = !rec || hm(rec.check_in_at) !== tin || hm(rec.check_out_at) !== tout || (rec.shift_id ?? '') !== shift || (rec.branch_id ?? '') !== branch;
+  const changed = !rec || hm(rec.check_in_at) !== tin || hm(rec.check_out_at) !== (noOut ? '' : tout) || (rec.shift_id ?? '') !== shift || (rec.branch_id ?? '') !== branch;
 
   const save = async () => {
     if (!inAt || !r) return setErr('ใส่เวลาเข้างาน');
@@ -191,9 +195,20 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
             <TimeBox icon={<LogIn size={14} />} label="เข้างาน" value={tin} onChange={setTin} old={rec ? hm(rec.check_in_at) : ''} tone="var(--success)" />
             <ArrowRight size={18} className="text-[var(--ink-3)]" />
-            <TimeBox icon={<LogOut size={14} />} label="ออกงาน" value={tout} onChange={setTout} old={rec ? hm(rec.check_out_at) : ''} tone="var(--brand)" clearable />
+            {noOut ? (
+              <div className="flex h-full min-h-[92px] flex-col justify-center rounded-2xl bg-[var(--bg)] p-2.5 ring-1 ring-inset ring-dashed ring-[var(--line)]">
+                <span className="flex items-center gap-1 text-xs font-bold text-[var(--ink-3)]"><LogOut size={14} />ออกงาน</span>
+                <span className="mt-1 text-[15px] font-bold text-[var(--ink-2)]">ยังไม่ออก</span>
+                {rec?.check_out_at && <span className="num block text-[11px] text-[var(--ink-3)] line-through">{hm(rec.check_out_at)}</span>}
+              </div>
+            ) : <TimeBox icon={<LogOut size={14} />} label="ออกงาน" value={tout} onChange={setTout} old={rec ? hm(rec.check_out_at) : ''} tone="var(--brand)" />}
           </div>
-          {tout && inAt && outAt && outAt.getDate() !== inAt.getDate() && <p className="mt-1.5 text-xs font-semibold text-[var(--ink-3)]">ออกงานหลังเที่ยงคืน (วันถัดไป)</p>}
+          <label className="mt-2 flex min-h-[48px] cursor-pointer items-center justify-between gap-3 rounded-2xl bg-[var(--bg)] px-3.5">
+            <span className="text-sm font-semibold text-[var(--ink)]">ยังไม่ออกงาน <span className="font-normal text-[var(--ink-3)]">(ใส่แค่เวลาเข้า)</span></span>
+            <input type="checkbox" role="switch" checked={noOut} onChange={(e) => setNoOut(e.target.checked)} className="peer sr-only" />
+            <span aria-hidden className="relative h-7 w-12 shrink-0 rounded-full bg-[var(--line)] transition-colors peer-checked:bg-[var(--brand)] peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--brand)] after:absolute after:left-1 after:top-1 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" />
+          </label>
+          {!noOut && tout && inAt && outAt && outAt.getDate() !== inAt.getDate() && <p className="mt-1.5 text-xs font-semibold text-[var(--ink-3)]">ออกงานหลังเที่ยงคืน (วันถัดไป)</p>}
         </section>
 
         <div className="grid grid-cols-2 gap-2">
@@ -241,12 +256,11 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
   );
 }
 
-function TimeBox({ icon, label, value, onChange, old, tone, clearable }: { icon: React.ReactNode; label: string; value: string; onChange: (v: string) => void; old: string; tone: string; clearable?: boolean }) {
+function TimeBox({ icon, label, value, onChange, old, tone }: { icon: React.ReactNode; label: string; value: string; onChange: (v: string) => void; old: string; tone: string }) {
   return (
     <label className="block min-w-0 rounded-2xl bg-[var(--surface)] p-2.5 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2" style={{ ['--tw-ring-color' as string]: tone }}>
       <span className="flex items-center justify-between gap-1 text-xs font-bold" style={{ color: tone }}>
         <span className="flex items-center gap-1">{icon}{label}</span>
-        {clearable && value && <button type="button" onClick={(e) => { e.preventDefault(); onChange(''); }} className="min-h-[28px] px-1 text-[11px] font-semibold text-[var(--ink-3)]">ยังไม่ออก</button>}
       </span>
       <input type="time" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}
         className="num mt-1 w-full min-w-0 border-0 bg-transparent p-0 text-[22px] font-black text-[var(--ink)] focus:ring-0" />
