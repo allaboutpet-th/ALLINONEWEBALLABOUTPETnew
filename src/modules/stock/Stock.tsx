@@ -103,40 +103,37 @@ export function Stock() {
     <MotionConfig reducedMotion="user">
       <StockCtx.Provider value={api}>
         <div className="space-y-4">
-          <header className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--brand)]">Inventory</p>
-              <h1 className="text-[28px] font-black leading-tight text-[var(--ink)]">สต็อกสินค้า</h1>
-            </div>
-            <button onClick={() => { setLoading(true); reload(); }} aria-label="โหลดใหม่" className="grid h-11 w-11 place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--surface)]">
+          <header className="flex items-center justify-between gap-3">
+            <h1 className="text-2xl font-bold text-[var(--ink)]">สต็อกสินค้า</h1>
+            <button onClick={() => { setLoading(true); reload(); }} aria-label="โหลดใหม่" className="grid h-10 w-10 place-items-center rounded-xl text-[var(--ink-3)] hover:bg-[var(--surface)] hover:text-[var(--ink)]">
               <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
             </button>
           </header>
 
           {/* Tabs */}
-          <nav role="tablist" aria-label="เมนูสต็อก" className="m-card grid grid-cols-4 gap-1 p-1.5">
+          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
             {TABS.map((t) => {
               const on = t.key === tab;
               return (
                 <button key={t.key} role="tab" aria-selected={on} onClick={() => go(t.key)}
-                  className={`relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[13px] font-bold transition-colors sm:flex-row sm:gap-2 sm:text-sm ${on ? 'text-white' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
-                  {on && <motion.span layoutId="stock-tab" className="absolute inset-0 rounded-2xl shadow-[0_10px_24px_-10px_rgb(var(--brand-rgb)/.7)]" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 480, damping: 36 }} />}
-                  <t.icon size={18} className="relative" /><span className="relative">{t.label}</span>
+                  className={`relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-medium transition-colors ${on ? 'text-[var(--brand-600)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
+                  {on && <motion.span layoutId="stock-tab" className="absolute inset-0 rounded-xl bg-[var(--brand-50)]" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
+                  <t.icon size={17} className="relative hidden sm:block" /><span className="relative">{t.label}</span>
                 </button>
               );
             })}
           </nav>
 
           {demo && (
-            <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-3 rounded-2xl bg-violet-500/10 p-3 text-sm text-violet-800 dark:text-violet-200">
-              <FlaskConical size={18} className="mt-0.5 shrink-0" />
-              <p><b>ข้อมูลตัวอย่าง</b> ยังไม่มีสินค้าจริงในระบบ ลองกดรับเข้า เบิกออก แก้ไขด่วนได้เลย ไม่บันทึกจริง หายเมื่อรีเฟรช เมื่อเชื่อมชีตรายการสินค้าแล้วจะเป็นข้อมูลจริงอัตโนมัติ</p>
-            </motion.div>
+            <p className="flex items-center gap-2 rounded-xl bg-violet-500/10 px-3 py-2 text-sm text-violet-800 dark:text-violet-200">
+              <FlaskConical size={16} className="shrink-0" />
+              <span><b className="font-semibold">ข้อมูลตัวอย่าง</b> · ลองกดได้ ไม่บันทึกจริง จะเป็นข้อมูลจริงเมื่อเชื่อมชีตสินค้า</span>
+            </p>
           )}
           {error && <p className="rounded-2xl bg-red-500/10 p-3 text-sm text-[var(--danger)]">โหลดไม่สำเร็จ: {error}</p>}
 
           {loading && !items.length ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{Array.from({ length: 8 }, (_, n) => <div key={n} className="sal-skel h-40 rounded-3xl" />)}</div>
+            <div className="space-y-2">{Array.from({ length: 6 }, (_, n) => <div key={n} className="sal-skel h-16 rounded-2xl" />)}</div>
           ) : (
             <AnimatePresence mode="wait">
               <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.28, ease }}>

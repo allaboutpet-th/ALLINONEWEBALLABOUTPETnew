@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpFromLine, PackageOpen, Sparkles, Tag, Trash2 } from 'lucide-react';
+import { PackageOpen, Sparkles, Tag, Trash2 } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import type { WithdrawType } from '@/lib/types';
@@ -8,8 +8,8 @@ import {
   CHANNELS, ZERO_ONLINE, latestLot, priceFor, lotLabel, lotsIn, planWithdraw, qtyOf, receiveTarget, suggestLotName, unitOf,
   type NewLot, type SItem,
 } from './data';
-import { BranchChips, Empty, ExpiryChip, FindProduct, PriceInputs, Stepper, toNum, toStr, SuccessBurst, Thumb, baht, ease, num, useStock } from './parts';
-import { ChannelPicker, PdfImport, type PdfLine } from './PdfImport';
+import { Empty, FindProduct, PriceInputs, Stepper, toNum, toStr, SuccessBurst, Thumb, baht, ease, num, useStock } from './parts';
+import { PdfImport, type PdfLine } from './PdfImport';
 
 type Mode = 'receive' | 'withdraw';
 interface Line { key: string; item: SItem; qty: number; lotId: string | null; newLot: NewLot | null }
@@ -83,34 +83,43 @@ export function Desk({ mode, seed, onSeedUsed }: { mode: Mode; seed: SItem | nul
     setDone(`${R ? 'รับเข้า' : 'เบิกออก'} ${num(pl.reduce((t, l) => t + l.qty, 0))} ชิ้นแล้ว${demo ? ' (ตัวอย่าง)' : ''}`);
   };
 
-  const tone = R ? { icon: <ArrowDownToLine size={22} />, color: '#12A150', soft: 'rgb(18 161 80 / .1)' } : { icon: <ArrowUpFromLine size={22} />, color: 'var(--brand)', soft: 'var(--brand-50)' };
+  const sel = 'h-11 w-full rounded-xl border-0 bg-[var(--bg)] py-0 pl-3 pr-8 text-[15px] font-medium text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] focus:ring-2 focus:ring-[var(--brand)]';
 
   return (
     <div className="space-y-3 pb-28">
-      <motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ease }} className="m-card space-y-3 p-4">
-        <div className="flex items-center gap-3">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl" style={{ background: tone.soft, color: tone.color }}>{tone.icon}</span>
-          <div className="min-w-0">
-            <h2 className="text-lg font-extrabold text-[var(--ink)]">{R ? 'รับสินค้าเข้า' : 'เบิกสินค้าออก'}</h2>
-            <p className="text-sm text-[var(--ink-3)]">{R ? 'ไม่เลือกล็อต = เข้าล็อตล่าสุด · เลือก "ล็อตใหม่" เมื่อของมาใหม่' : 'ไม่เลือกล็อต = ตัดล็อตที่หมดอายุก่อน'}</p>
-          </div>
+      <section className="space-y-3 rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-inset ring-[var(--line)] sm:p-4">
+        <div className={`grid gap-2 ${R ? '' : 'sm:grid-cols-2'}`}>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-[var(--ink-3)]">{R ? 'รับเข้าสาขา' : 'เบิกจากสาขา'}</span>
+            <select value={branch} onChange={(e) => setBranch(e.target.value)} className={sel}>
+              {branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+          {!R && (
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-[var(--ink-3)]">ช่องทาง</span>
+              <select value={channel} onChange={(e) => setChannel(e.target.value as WithdrawType)} className={sel}>
+                <optgroup label="ขาย">{CHANNELS.filter((c) => c.group === 'sell').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</optgroup>
+                <optgroup label="อื่นๆ">{CHANNELS.filter((c) => c.group === 'other').map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</optgroup>
+              </select>
+            </label>
+          )}
         </div>
-        <BranchChips id={`desk-${mode}`} value={branch} onChange={(b) => b && setBranch(b)} />
-        {!R && <div><p className="mb-1.5 text-sm font-semibold text-[var(--ink-2)]">เบิกไปที่ / ช่องทาง</p><ChannelPicker value={channel} onChange={setChannel} /></div>}
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="min-w-0 flex-1"><FindProduct branch={branch} onPick={(i) => add(i)} placeholder="พิมพ์ชื่อ / SKU / ยิงบาร์โค้ด" /></div>
+        <div className="flex gap-2">
+          <div className="min-w-0 flex-1"><FindProduct branch={branch} onPick={(i) => add(i)} placeholder="ค้นหาหรือยิงบาร์โค้ด" /></div>
           <PdfImport mode={mode} branch={branch} onConfirm={fromPdf} onToList={(pl, ch) => { if (ch) setChannel(ch); pl.forEach((l) => add(l.item, l.qty)); }} />
         </div>
-      </motion.section>
+        <p className="text-xs text-[var(--ink-3)]">{R ? 'ไม่เลือกล็อต = เข้าล็อตล่าสุด · ของมาใหม่กด "ล็อตใหม่"' : 'ไม่เลือกล็อต = ตัดล็อตที่หมดอายุก่อน'}</p>
+      </section>
 
       {lines.length === 0 ? (
-        <div className="m-card"><Empty icon={<PackageOpen size={28} />} title={items.length ? 'ยังไม่มีรายการ' : 'ยังไม่มีสินค้าในระบบ'} note={items.length ? 'ค้นหาสินค้าหรือสแกน PDF เพื่อเริ่ม' : 'สร้างสินค้าหรือรอเชื่อมชีตก่อน'} /></div>
+        <div className="rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]"><Empty icon={<PackageOpen size={28} />} title={items.length ? 'ยังไม่มีรายการ' : 'ยังไม่มีสินค้าในระบบ'} note={items.length ? 'ค้นหาสินค้าหรือสแกน PDF เพื่อเริ่ม' : 'สร้างสินค้าหรือรอเชื่อมชีตก่อน'} /></div>
       ) : (
-        <ul className="space-y-2.5">
+        <ul className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
           <AnimatePresence initial={false}>
             {lines.map((l, n) => (
-              <motion.li key={l.key} layout initial={{ opacity: 0, y: -12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: 60 }} transition={{ ease, duration: 0.35 }}
-                className="m-card p-3 sm:p-4">
+              <motion.li key={l.key} layout initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 40 }} transition={{ ease, duration: 0.3 }}
+                className="p-3 sm:p-4">
                 <LineCard line={l} mode={mode} branch={branch} plan={plans[n]} onPatch={(p) => patch(l.key, p)} onRemove={() => remove(l.key)} />
               </motion.li>
             ))}
@@ -123,13 +132,13 @@ export function Desk({ mode, seed, onSeedUsed }: { mode: Mode; seed: SItem | nul
         {lines.length > 0 && (
           <motion.div initial={{ y: 100 }} animate={{ y: 0 }} exit={{ y: 100 }} transition={{ type: 'spring', stiffness: 360, damping: 34 }}
             className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+72px)] z-40 px-3 lg:bottom-4 lg:left-[var(--sidenav-w,0px)]">
-            <div className="mx-auto flex max-w-3xl items-center gap-3 rounded-[24px] bg-[var(--surface)] p-2.5 pl-4 shadow-[0_20px_50px_-12px_rgb(0_0_0/.35)] ring-1 ring-[var(--line)]">
+            <div className="mx-auto flex max-w-3xl items-center gap-3 rounded-2xl bg-[var(--surface)] p-2.5 pl-4 shadow-[0_16px_40px_-12px_rgb(0_0_0/.3)] ring-1 ring-[var(--line)]">
               <div className="min-w-0 flex-1">
-                <p className="num font-extrabold text-[var(--ink)]">{lines.length} รายการ · {num(units)} ชิ้น</p>
+                <p className="num font-semibold text-[var(--ink)]">{lines.length} รายการ · {num(units)} ชิ้น</p>
                 <p className="num truncate text-xs text-[var(--ink-3)]">{R ? `ทุนรวม ${baht(Math.round(money))}` : `${CHANNELS.find((c) => c.key === channel)?.label} · มูลค่า ${baht(Math.round(money))}`}</p>
                 {err && <p className="text-xs font-semibold text-[var(--danger)]">{err}</p>}
               </div>
-              <Button onClick={() => submit()} loading={busy} disabled={blocked} className="min-h-[52px] shrink-0 !rounded-2xl px-6">ยืนยัน{R ? 'รับเข้า' : 'เบิกออก'}</Button>
+              <Button onClick={() => submit()} loading={busy} disabled={blocked} className="min-h-[48px] shrink-0 !rounded-xl px-5">ยืนยัน{R ? 'รับเข้า' : 'เบิกออก'}</Button>
             </div>
           </motion.div>
         )}
@@ -156,25 +165,25 @@ function LineCard({ line: l, mode, branch, plan, onPatch, onRemove }: {
   const base = latestLot(l.item, branch);
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-start gap-3">
-        <Thumb item={l.item} size={64} />
-        <div className="min-w-0 flex-1">
-          <p className="font-bold leading-snug text-[var(--ink)]">{l.item.name}</p>
-          <p className="num text-xs text-[var(--ink-3)]">SKU {l.item.sku || '—'} · มีอยู่ {num(have)} {unitOf(l.item)}</p>
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
+          <Thumb item={l.item} size={44} className="!rounded-xl" />
+          <div className="min-w-0">
+            <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--ink)]">{l.item.name}</p>
+            <p className="num text-xs text-[var(--ink-3)]">{l.item.sku || 'ไม่มี SKU'} · มี {num(have)} → {R ? num(have + l.qty) : num(Math.max(0, have - l.qty))} {unitOf(l.item)}</p>
+          </div>
         </div>
-        <button onClick={onRemove} aria-label="ลบรายการ" className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-[var(--ink-3)] hover:bg-red-500/10 hover:text-[var(--danger)]"><Trash2 size={18} /></button>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Stepper value={l.qty} onChange={(qty) => onPatch({ qty })} max={max} />
-        <span className="num text-sm text-[var(--ink-3)]">{R ? `หลังรับ ${num(have + l.qty)}` : `เหลือ ${num(Math.max(0, have - l.qty))}`} {unitOf(l.item)}</span>
+        <div className="ml-auto flex items-center gap-1">
+          <Stepper value={l.qty} onChange={(qty) => onPatch({ qty })} max={max} />
+          <button onClick={onRemove} aria-label="ลบรายการ" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[var(--ink-3)] hover:bg-red-500/10 hover:text-[var(--danger)]"><Trash2 size={17} /></button>
+        </div>
       </div>
 
       {/* Lot choice */}
-      <div>
-        <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-[var(--ink-3)]"><Tag size={12} />ล็อต</p>
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+      <div className="flex items-center gap-2">
+        <span className="flex shrink-0 items-center gap-1 text-xs text-[var(--ink-3)]"><Tag size={12} />ล็อต</span>
+        <div className="no-scrollbar flex min-w-0 gap-1.5 overflow-x-auto">
           {(R ? !!auto : true) && (
             <Chip on={!l.lotId && !l.newLot} onClick={() => onPatch({ lotId: null, newLot: null })}>
               อัตโนมัติ <span className="font-normal opacity-80">{R ? `· ${lotLabel(auto!)}` : '· หมดอายุก่อนออกก่อน'}</span>
@@ -191,8 +200,8 @@ function LineCard({ line: l, mode, branch, plan, onPatch, onRemove }: {
 
       {/* Where a withdrawal will come from */}
       {!R && (typeof plan === 'string'
-        ? <p className="rounded-xl bg-red-500/10 px-3 py-2 text-sm font-semibold text-[var(--danger)]">{plan}</p>
-        : plan && plan.length > 0 && <div className="flex flex-wrap gap-1.5 text-xs">{plan.map((p) => <span key={p.lot.id} className="num inline-flex items-center gap-1 rounded-full bg-[var(--bg)] px-2.5 py-1 text-[var(--ink-2)]">ตัดจาก {lotLabel(p.lot)} <b>{p.take}</b>{p.lot.expiry && <ExpiryChip date={p.lot.expiry} />}</span>)}</div>)}
+        ? <p className="rounded-xl bg-red-500/10 px-3 py-2 text-sm font-medium text-[var(--danger)]">{plan}</p>
+        : plan && plan.length > 0 && <p className="num text-xs text-[var(--ink-3)]">ตัดจาก {plan.map((p) => `${lotLabel(p.lot)} ${p.take}`).join(' + ')}</p>)}
 
       {/* New lot details */}
       <AnimatePresence>
@@ -230,8 +239,7 @@ function LineCard({ line: l, mode, branch, plan, onPatch, onRemove }: {
 function Chip({ on, onClick, children, accent }: { on: boolean; onClick: () => void; children: React.ReactNode; accent?: boolean }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={on}
-      className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-full px-3.5 text-sm font-semibold transition ${on ? 'text-white shadow-md' : accent ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[var(--bg)] text-[var(--ink-2)]'}`}
-      style={on ? { background: accent ? 'linear-gradient(135deg,#16a34a,#0d9488)' : 'var(--brand-grad)' } : undefined}>{children}</button>
+      className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-3 text-sm transition ring-1 ring-inset ${on ? (accent ? 'bg-emerald-500/10 font-semibold text-emerald-700 ring-emerald-500/50 dark:text-emerald-300' : 'bg-[var(--brand-50)] font-semibold text-[var(--brand-600)] ring-[var(--brand)]') : accent ? 'font-medium text-emerald-700 ring-emerald-500/30 dark:text-emerald-300' : 'text-[var(--ink-2)] ring-[var(--line)]'}`}>{children}</button>
   );
 }
 

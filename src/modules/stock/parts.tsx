@@ -91,9 +91,9 @@ export function Prices({ item, size = 'md' }: { item: SItem; size?: 'md' | 'lg' 
   }
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1.3fr_repeat(4,minmax(0,1fr))]">
-      <span className="col-span-2 rounded-2xl bg-[var(--brand-50)] px-3 py-2 sm:col-span-1">
+      <span className="col-span-2 rounded-xl bg-[var(--brand-50)] px-3 py-2 sm:col-span-1">
         <span className="block text-xs font-bold text-[var(--brand-600)]">หน้าร้าน</span>
-        <span className="num block text-[28px] font-black leading-tight text-[var(--ink)]">{baht(p.store)}</span>
+        <span className="num block text-xl font-bold leading-tight text-[var(--ink)]">{baht(p.store)}</span>
       </span>
       {PLATS.map((x) => <PlatPrice key={x.key} label={x.label} color={x.color} value={p.online[x.key]} />)}
     </div>
@@ -102,9 +102,9 @@ export function Prices({ item, size = 'md' }: { item: SItem; size?: 'md' | 'lg' 
 
 export function PlatPrice({ label, color, value, small }: { label: string; color: string; value: number; small?: boolean }) {
   return (
-    <span className={`min-w-0 rounded-2xl bg-[var(--bg)] ${small ? 'px-2 py-1' : 'px-3 py-2'}`}>
+    <span className={`min-w-0 rounded-xl bg-[var(--bg)] ${small ? 'px-2 py-1' : 'px-3 py-2'}`}>
       <span className="flex items-center gap-1 text-[11px] font-bold text-[var(--ink-2)]"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />{label}</span>
-      <span className={`num block truncate font-extrabold text-[var(--ink)] ${small ? 'text-sm' : 'text-xl'}`}>{value ? baht(value) : '—'}</span>
+      <span className={`num block truncate font-semibold text-[var(--ink)] ${small ? 'text-sm' : 'text-lg'}`}>{value ? baht(value) : '—'}</span>
     </span>
   );
 }
@@ -151,7 +151,7 @@ export function Stepper({ value, onChange, max, min = 1 }: { value: number; onCh
     <div className="inline-flex items-center rounded-full bg-[var(--bg)] p-1 ring-1 ring-inset ring-[var(--line)]">
       <button type="button" aria-label="ลด" onClick={() => onChange(clamp(value - 1))} className="grid h-9 w-9 place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--surface)]"><Minus size={16} /></button>
       <input type="number" inputMode="numeric" aria-label="จำนวน" value={value} onChange={(e) => onChange(clamp(Math.floor(Number(e.target.value) || 0)))}
-        className="num w-14 border-0 bg-transparent p-0 text-center text-[17px] font-extrabold text-[var(--ink)] focus:ring-0" />
+        className="num w-12 border-0 bg-transparent p-0 text-center text-[17px] font-bold text-[var(--ink)] focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
       <button type="button" aria-label="เพิ่ม" onClick={() => onChange(clamp(value + 1))} className="grid h-9 w-9 place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--surface)]"><Plus size={16} /></button>
     </div>
   );
@@ -181,7 +181,7 @@ export function FindProduct({ onPick, placeholder = 'ค้นหาชื่อ
 
   return (
     <div ref={box} className="relative">
-      <label className="m-card flex h-14 items-center gap-2 px-4 focus-within:ring-2 focus-within:ring-[var(--brand)]">
+      <label className="flex h-12 items-center gap-2 rounded-xl bg-[var(--bg)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
         <Search size={20} className="shrink-0 text-[var(--ink-3)]" />
         <input value={q} autoFocus={autoFocus} onFocus={() => setFocus(true)} onChange={(e) => { setQ(e.target.value); setFocus(true); }} placeholder={placeholder} aria-label={placeholder}
           onKeyDown={(e) => {
@@ -221,27 +221,6 @@ export function FindProduct({ onPick, placeholder = 'ค้นหาชื่อ
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  );
-}
-
-/** Branch chips with a sliding highlight. `allowAll` adds "ทุกสาขา". */
-export function BranchChips({ value, onChange, allowAll, id }: { value: string | null; onChange: (b: string | null) => void; allowAll?: boolean; id: string }) {
-  const { branchList } = useStock();
-  const opts = [...(allowAll ? [{ id: null as string | null, name: 'ทุกสาขา' }] : []), ...branchList];
-  if (opts.length < 2) return null;
-  return (
-    <div role="radiogroup" aria-label="สาขา" className="no-scrollbar flex gap-1.5 overflow-x-auto">
-      {opts.map((b) => {
-        const on = b.id === value;
-        return (
-          <button key={b.id ?? 'all'} role="radio" aria-checked={on} onClick={() => onChange(b.id)}
-            className={`relative min-h-[40px] shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${on ? 'text-white' : 'bg-[var(--surface)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] hover:text-[var(--ink)]'}`}>
-            {on && <motion.span layoutId={`br-${id}`} className="absolute inset-0 rounded-full" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
-            <span className="relative">{b.name}</span>
-          </button>
-        );
-      })}
     </div>
   );
 }
