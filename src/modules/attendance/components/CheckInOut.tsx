@@ -41,7 +41,7 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
 
   // Calculate live work duration
   useEffect(() => {
-    if (todayRecord?.check_in_at && !todayRecord?.check_out_at) {
+    if (todayRecord?.check_in_at && !(todayRecord.check_out_at && new Date(todayRecord.check_out_at) <= now)) {
       const checkInTime = new Date(todayRecord.check_in_at);
       const duration = now.getTime() - checkInTime.getTime();
       const hours = Math.floor(duration / 3600000);
@@ -53,7 +53,7 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
 
   // Calculate time remaining in shift
   useEffect(() => {
-    if (!todayRecord?.check_out_at) {
+    if (!(todayRecord?.check_out_at && new Date(todayRecord.check_out_at) <= now)) {
       const shiftId = todayRecord?.shift_id || selectedShiftId;
       const shift = shifts.find(s => s.id === shiftId);
       if (shift) {
@@ -186,7 +186,8 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
   }, [user, profile]);
 
   const isCheckedIn = !!todayRecord?.check_in_at;
-  const isCheckedOut = !!todayRecord?.check_out_at;
+  // A check-out time still in the future (typed in ahead by mistake) does not count yet.
+  const isCheckedOut = !!todayRecord?.check_out_at && new Date(todayRecord.check_out_at) <= now;
 
   useEffect(() => {
     if (usualShiftId && !selectedShiftId && !isCheckedIn && filteredShifts.some((s) => s.id === usualShiftId)) {
