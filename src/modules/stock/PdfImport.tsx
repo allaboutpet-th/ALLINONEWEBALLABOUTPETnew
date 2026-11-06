@@ -60,8 +60,8 @@ export function PdfImport({ mode, branch, onConfirm, onToList }: {
     <>
       <input ref={input} type="file" accept="application/pdf,image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
       <button onClick={() => input.current?.click()} disabled={reading !== null}
-        className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[var(--surface)] px-4 font-bold text-[var(--ink)] shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:ring-[var(--brand)] disabled:opacity-60">
-        <FileText size={18} className="text-[var(--brand)]" />{reading !== null ? `กำลังอ่าน ${Math.round(reading * 100)}%` : 'สแกน PDF'}
+        className="inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--bg)] px-3 text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] transition hover:ring-[var(--brand)] disabled:opacity-60">
+        <FileText size={18} className="text-[var(--brand)]" />{reading !== null ? `${Math.round(reading * 100)}%` : 'PDF'}
       </button>
       {err && !state && <p className="mt-2 text-sm text-[var(--danger)]">{err}</p>}
 

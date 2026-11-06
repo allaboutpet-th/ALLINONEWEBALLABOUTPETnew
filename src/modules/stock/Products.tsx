@@ -1,200 +1,230 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckSquare, LayoutGrid, Layers, PackageSearch, Pencil, Plus, Rows3, Search, Square, X, Zap } from 'lucide-react';
+import { Check, ChevronRight, LayoutGrid, ListChecks, PackageSearch, Pencil, Plus, Rows3, Search, X } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
-import { EXPIRY_DAYS, daysTo, lotsIn, nearestExpiry, priceOf, qtyOf, score, statusOf, unitOf, valueOf, type SItem } from './data';
-import { BranchChips, Empty, ExpiryChip, Prices, StatusDot, Thumb, baht, ease, num, useStock } from './parts';
+import { EXPIRY_DAYS, PLATS, ZERO_ONLINE, daysTo, lotsIn, nearestExpiry, onlineRange, priceOf, qtyOf, score, statusOf, unitOf, valueOf, type SItem } from './data';
+import { Empty, PriceInputs, StatusDot, Thumb, baht, num, toStr, useStock } from './parts';
 
 export type Filter = { status?: 'low' | 'out' | 'expiring' | 'all'; brand?: string };
-type View = 'grid' | 'table';
-const VIEW_KEY = 'aap:stock-view';
+type View = 'list' | 'grid';
+const VIEW_KEY = 'aap:stock-view2';
 
 const STATUS: { key: NonNullable<Filter['status']>; label: string }[] = [
-  { key: 'all', label: 'ทั้งหมด' }, { key: 'low', label: 'ใกล้หมด/หมด' }, { key: 'out', label: 'หมดแล้ว' }, { key: 'expiring', label: 'ใกล้หมดอายุ' },
+  { key: 'all', label: 'ทั้งหมด' }, { key: 'low', label: 'ใกล้หมด' }, { key: 'out', label: 'หมด' }, { key: 'expiring', label: 'ใกล้หมดอายุ' },
 ];
+const QTY_COLOR = { ok: 'var(--ink)', low: '#B45309', out: 'var(--danger)' } as const;
+/** Desktop row columns: product · stock · store · online · value held · expiry · chevron. */
+const COLS = 'lg:grid-cols-[minmax(0,1fr)_6rem_6.5rem_8rem_7rem_7.5rem_1.25rem]';
 
-/** Product list: search, filters, grid or table, select several for a quick edit. */
+const onlineText = (i: SItem) => { const [lo, hi] = onlineRange(priceOf(i).online); return lo === hi ? baht(lo) : `${baht(lo)}–${hi.toLocaleString('th-TH')}`; };
+const expiryText = (date: string | null) => {
+  if (!date) return { t: '—', c: 'var(--ink-3)' };
+  const d = daysTo(date);
+  return { t: d < 0 ? 'หมดอายุแล้ว' : `${d} วัน`, c: d <= 30 ? 'var(--danger)' : d <= EXPIRY_DAYS ? '#B45309' : 'var(--ink-3)' };
+};
+
+/** Product list. Rows by default: one line per product, numbers aligned, colour only where it matters. */
 export function Products({ filter, setFilter }: { filter: Filter; setFilter: (f: Filter) => void }) {
-  const { items, branch, setBranch, open, edit, canEdit } = useStock();
+  const { items, branch, setBranch, branchList, open, edit, canEdit } = useStock();
   const [q, setQ] = useState('');
-  const [view, setView] = useState<View>(() => { try { return (localStorage.getItem(VIEW_KEY) as View) || 'grid'; } catch { return 'grid'; } });
+  const [view, setView] = useState<View>(() => { try { return (localStorage.getItem(VIEW_KEY) as View) || 'list'; } catch { return 'list'; } });
+  const [picking, setPicking] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [quick, setQuick] = useState(false);
   const status = filter.status ?? 'all';
   const brands = useMemo(() => [...new Set(items.map((i) => i.brand).filter(Boolean))].sort(), [items]);
 
+  const base = useMemo(() => items.filter((i) => (!branch || lotsIn(i, branch).length > 0) && (filter.brand == null || i.brand === filter.brand)), [items, branch, filter.brand]);
+  const counts = useMemo(() => ({
+    all: base.length,
+    low: base.filter((i) => statusOf(i, branch) !== 'ok').length,
+    out: base.filter((i) => statusOf(i, branch) === 'out').length,
+    expiring: base.filter((i) => { const e = nearestExpiry(i, branch); return e && daysTo(e) <= EXPIRY_DAYS; }).length,
+  }), [base, branch]);
   const shown = useMemo(() => {
-    let list = items.filter((i) => !branch || lotsIn(i, branch).length > 0);
-    if (filter.brand != null) list = list.filter((i) => i.brand === filter.brand);
+    let list = base;
     if (status === 'low') list = list.filter((i) => statusOf(i, branch) !== 'ok');
     if (status === 'out') list = list.filter((i) => statusOf(i, branch) === 'out');
     if (status === 'expiring') list = list.filter((i) => { const e = nearestExpiry(i, branch); return e && daysTo(e) <= EXPIRY_DAYS; })
       .sort((a, b) => nearestExpiry(a, branch)!.localeCompare(nearestExpiry(b, branch)!));
     if (q.trim()) list = list.map((i) => ({ i, s: score(i, q) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.i);
     return list;
-  }, [items, branch, filter.brand, status, q]);
+  }, [base, branch, status, q]);
 
   const setV = (v: View) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
-  const selecting = sel.size > 0;
-  const click = (i: SItem) => (selecting ? toggle(i.id) : open(i));
+  const stopPicking = () => { setPicking(false); setSel(new Set()); };
+  const click = (i: SItem) => (picking ? toggle(i.id) : open(i));
+  const limit = 400;
+  const select = 'h-10 rounded-xl border-0 bg-[var(--surface)] py-0 pl-3 pr-8 text-sm font-medium text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] focus:ring-2 focus:ring-[var(--brand)]';
 
   return (
     <div className="space-y-3">
-      <BranchChips id="pl" value={branch} onChange={setBranch} allowAll />
-
+      {/* Search + create */}
       <div className="flex gap-2">
-        <label className="m-card flex h-12 min-w-0 flex-1 items-center gap-2 px-4 focus-within:ring-2 focus-within:ring-[var(--brand)]">
-          <Search size={20} className="shrink-0 text-[var(--ink-3)]" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อ / SKU / บาร์โค้ด / บริษัท" aria-label="ค้นหาสินค้า"
-            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[16px] text-[var(--ink)] outline-none focus:ring-0" />
-          {q && <button onClick={() => setQ('')} aria-label="ล้าง" className="grid h-9 w-9 place-items-center"><X size={18} /></button>}
+        <label className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-2xl bg-[var(--surface)] px-4 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
+          <Search size={18} className="shrink-0 text-[var(--ink-3)]" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อ, SKU, บาร์โค้ด" aria-label="ค้นหาสินค้า"
+            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[16px] text-[var(--ink)] !shadow-none !outline-none focus:ring-0" />
+          {q && <button onClick={() => setQ('')} aria-label="ล้างคำค้นหา" className="grid h-9 w-9 place-items-center text-[var(--ink-3)]"><X size={18} /></button>}
         </label>
-        <div role="radiogroup" aria-label="มุมมอง" className="m-card flex shrink-0 p-1">
-          {([['grid', LayoutGrid, 'แบบบล็อก'], ['table', Rows3, 'แบบแถว']] as const).map(([k, Icon, label]) => (
-            <button key={k} role="radio" aria-checked={view === k} aria-label={label} title={label} onClick={() => setV(k)}
-              className={`relative grid h-10 w-10 place-items-center rounded-xl ${view === k ? 'text-[var(--brand)]' : 'text-[var(--ink-3)]'}`}>
-              {view === k && <motion.span layoutId="stock-view" className="absolute inset-0 rounded-xl bg-[var(--brand-50)]" />}
-              <Icon size={18} className="relative" />
-            </button>
-          ))}
-        </div>
-        {canEdit && <Button onClick={() => edit(null)} leftIcon={<Plus size={18} />} className="hidden shrink-0 sm:inline-flex">สร้างสินค้า</Button>}
+        {canEdit && <Button onClick={() => edit(null)} leftIcon={<Plus size={18} />} className="hidden shrink-0 !rounded-2xl sm:inline-flex">สร้างสินค้า</Button>}
       </div>
 
-      <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-        {STATUS.map((s) => (
-          <button key={s.key} onClick={() => setFilter({ ...filter, status: s.key })}
-            className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-sm font-semibold transition ${status === s.key ? 'bg-[var(--ink)] text-[var(--surface)]' : 'bg-[var(--surface)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]'}`}>{s.label}</button>
-        ))}
-        <span className="mx-1 h-6 w-px shrink-0 bg-[var(--line)]" />
-        <select value={filter.brand ?? '__all'} onChange={(e) => setFilter({ ...filter, brand: e.target.value === '__all' ? undefined : e.target.value })} aria-label="บริษัท"
-          className="min-h-[36px] shrink-0 rounded-full border-0 bg-[var(--surface)] py-0 pl-3.5 pr-8 text-sm font-semibold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] focus:ring-[var(--brand)]">
+      {/* Filters: one tidy line */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="สถานะ" className="no-scrollbar flex max-w-full overflow-x-auto rounded-xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+          {STATUS.map((s) => {
+            const on = status === s.key;
+            return (
+              <button key={s.key} role="tab" aria-selected={on} onClick={() => setFilter({ ...filter, status: s.key })}
+                className={`relative min-h-[34px] shrink-0 rounded-lg px-3 text-sm font-medium transition-colors ${on ? 'text-[var(--ink)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
+                {on && <motion.span layoutId="stk-status" className="absolute inset-0 rounded-lg bg-[var(--bg)] shadow-sm ring-1 ring-inset ring-[var(--line)]" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
+                <span className="relative">{s.label} <span className="num text-xs text-[var(--ink-3)]">{counts[s.key]}</span></span>
+              </button>
+            );
+          })}
+        </div>
+        {branchList.length > 1 && (
+          <select value={branch ?? ''} onChange={(e) => setBranch(e.target.value || null)} aria-label="สาขา" className={select}>
+            <option value="">ทุกสาขา</option>
+            {branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        )}
+        <select value={filter.brand ?? '__all'} onChange={(e) => setFilter({ ...filter, brand: e.target.value === '__all' ? undefined : e.target.value })} aria-label="บริษัท" className={`${select} max-w-[12rem]`}>
           <option value="__all">ทุกบริษัท</option>
           {brands.map((b) => <option key={b} value={b}>{b}</option>)}
           <option value="">ไม่ระบุบริษัท</option>
         </select>
-        {canEdit && <button onClick={() => setSel(selecting ? new Set() : new Set(shown.map((i) => i.id)))}
-          className="ml-auto inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--brand)] hover:bg-[var(--brand-50)]">
-          {selecting ? <><X size={16} />ยกเลิกเลือก</> : <><CheckSquare size={16} />เลือกเพื่อแก้ด่วน</>}
-        </button>}
+        <div className="ml-auto flex items-center gap-1">
+          {canEdit && (
+            <button onClick={() => (picking ? stopPicking() : setPicking(true))} aria-pressed={picking}
+              className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-medium transition ${picking ? 'bg-[var(--brand-50)] text-[var(--brand-600)]' : 'text-[var(--ink-2)] hover:bg-[var(--surface)]'}`}>
+              <ListChecks size={16} />{picking ? 'เลิกเลือก' : 'เลือกหลายรายการ'}
+            </button>
+          )}
+          <div role="radiogroup" aria-label="มุมมอง" className="flex rounded-xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+            {([['list', Rows3, 'แบบแถว'], ['grid', LayoutGrid, 'แบบบล็อก']] as const).map(([k, Icon, label]) => (
+              <button key={k} role="radio" aria-checked={view === k} aria-label={label} title={label} onClick={() => setV(k)}
+                className={`grid h-8 w-9 place-items-center rounded-lg transition ${view === k ? 'bg-[var(--bg)] text-[var(--ink)] shadow-sm' : 'text-[var(--ink-3)]'}`}><Icon size={16} /></button>
+            ))}
+          </div>
+        </div>
       </div>
-
-      <p className="num px-1 text-sm text-[var(--ink-3)]">{num(shown.length)} รายการ · ทุนรวม {baht(Math.round(shown.reduce((t, i) => t + valueOf(i, branch), 0)))}</p>
 
       {shown.length === 0 ? (
         <div className="m-card"><Empty icon={<PackageSearch size={28} />} title={items.length ? 'ไม่พบสินค้าที่ตรงกัน' : 'ยังไม่มีสินค้า'} note={items.length ? 'ลองเปลี่ยนคำค้นหรือตัวกรอง' : 'รอเชื่อมชีตรายการสินค้า หรือกดสร้างสินค้า'}
           action={canEdit && !items.length ? <Button onClick={() => edit(null)} leftIcon={<Plus size={18} />}>สร้างสินค้า</Button> : undefined} /></div>
-      ) : view === 'grid' ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-          {shown.slice(0, 240).map((i, n) => <Card key={i.id} item={i} n={n} picked={sel.has(i.id)} selecting={selecting} onClick={() => click(i)} onPick={canEdit ? () => toggle(i.id) : undefined} />)}
+      ) : view === 'list' ? (
+        <div className="overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
+          {/* Column header (desktop) */}
+          <div className={`hidden items-center gap-4 border-b border-[var(--line)] bg-[var(--bg)] px-4 py-2.5 text-xs font-medium text-[var(--ink-3)] lg:grid ${COLS}`}>
+            <span>สินค้า <span className="num">({num(shown.length)})</span></span>
+            <span className="text-right">คงเหลือ</span>
+            <span className="text-right">หน้าร้าน</span>
+            <span className="text-right">ออนไลน์</span>
+            <span className="text-right">ทุนค้าง</span>
+            <span className="text-right">หมดอายุเร็วสุด</span>
+            <span />
+          </div>
+          <ul className="divide-y divide-[var(--line)]">
+            {shown.slice(0, limit).map((i) => <Row key={i.id} item={i} picking={picking} picked={sel.has(i.id)} onClick={() => click(i)} />)}
+          </ul>
         </div>
       ) : (
-        <Table rows={shown.slice(0, 500)} sel={sel} selecting={selecting} onClick={click} onPick={canEdit ? toggle : undefined} />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
+          {shown.slice(0, limit).map((i) => <Tile key={i.id} item={i} picking={picking} picked={sel.has(i.id)} onClick={() => click(i)} />)}
+        </div>
       )}
-      {shown.length > (view === 'grid' ? 240 : 500) && <p className="text-center text-sm text-[var(--ink-3)]">แสดง {view === 'grid' ? 240 : 500} รายการแรก ค้นหาเพื่อดูตัวอื่น</p>}
+      {shown.length > limit && <p className="text-center text-sm text-[var(--ink-3)]">แสดง {limit} รายการแรก ค้นหาเพื่อดูตัวอื่น</p>}
 
-      {/* Floating bar for the selection */}
+      {/* Selection bar */}
       <AnimatePresence>
-        {selecting && (
-          <motion.div initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-            className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-40 mx-auto flex max-w-md items-center gap-2 rounded-full bg-[var(--ink)] p-2 pl-5 text-[var(--surface)] shadow-2xl lg:bottom-6">
-            <span className="num flex-1 font-bold">เลือก {sel.size} รายการ</span>
-            <button onClick={() => setQuick(true)} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-5 font-bold text-white" style={{ background: 'var(--brand-grad)' }}><Zap size={16} />แก้ไขด่วน</button>
+        {picking && (
+          <motion.div initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+            className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-40 mx-auto flex max-w-lg items-center gap-2 rounded-2xl bg-[var(--surface)] p-2 pl-4 shadow-[0_16px_40px_-12px_rgb(0_0_0/.35)] ring-1 ring-[var(--line)] lg:bottom-6">
+            <span className="num flex-1 text-sm font-semibold text-[var(--ink)]">เลือกแล้ว {sel.size} รายการ</span>
+            <button onClick={() => setSel(sel.size === shown.length ? new Set() : new Set(shown.map((i) => i.id)))} className="h-10 rounded-xl px-3 text-sm font-medium text-[var(--ink-2)] hover:bg-[var(--bg)]">
+              {sel.size === shown.length ? 'ไม่เลือกเลย' : 'เลือกทั้งหมด'}
+            </button>
+            <Button onClick={() => setQuick(true)} disabled={!sel.size} leftIcon={<Pencil size={16} />} className="!rounded-xl">แก้ไขด่วน</Button>
           </motion.div>
         )}
       </AnimatePresence>
-      {canEdit && <button onClick={() => edit(null)} aria-label="สร้างสินค้า" className="fixed bottom-[calc(env(safe-area-inset-bottom)+84px)] right-4 z-30 grid h-14 w-14 place-items-center rounded-full text-white shadow-xl sm:hidden" style={{ background: 'var(--brand-grad)' }}><Plus size={26} /></button>}
+      {canEdit && !picking && <button onClick={() => edit(null)} aria-label="สร้างสินค้า" className="fixed bottom-[calc(env(safe-area-inset-bottom)+84px)] right-4 z-30 grid h-14 w-14 place-items-center rounded-full text-white shadow-lg sm:hidden" style={{ background: 'var(--brand-grad)' }}><Plus size={26} /></button>}
 
-      {quick && <QuickEdit ids={[...sel]} onClose={() => setQuick(false)} onDone={() => { setQuick(false); setSel(new Set()); }} />}
+      {quick && <QuickEdit ids={[...sel]} onClose={() => setQuick(false)} onDone={() => { setQuick(false); stopPicking(); }} />}
     </div>
   );
 }
 
-function Card({ item, n, picked, selecting, onClick, onPick }: { item: SItem; n: number; picked: boolean; selecting: boolean; onClick: () => void; onPick?: () => void }) {
+function Pick({ on }: { on: boolean }) {
+  return (
+    <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded-md transition ${on ? 'bg-[var(--brand)] text-white' : 'ring-1 ring-inset ring-[var(--ink-3)]'}`}>
+      {on && <Check size={14} strokeWidth={3} />}
+    </span>
+  );
+}
+
+/** One product per row. Phone: name left, stock and price right. Desktop: aligned columns. */
+function Row({ item, picking, picked, onClick }: { item: SItem; picking: boolean; picked: boolean; onClick: () => void }) {
   const { branch } = useStock();
   const q = qtyOf(item, branch);
   const st = statusOf(item, branch);
+  const p = priceOf(item);
+  const exp = expiryText(nearestExpiry(item, branch));
   const lots = lotsIn(item, branch).filter((l) => l.qty > 0).length;
   return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(n, 16) * 0.025, ease }} whileHover={{ y: -4 }}
-      className={`m-card group relative flex flex-col overflow-hidden p-3 transition-shadow hover:shadow-[0_18px_40px_-18px_rgb(var(--brand-rgb)/.45)] ${picked ? 'ring-2 ring-[var(--brand)]' : ''}`}>
-      <button onClick={onClick} className="flex flex-1 flex-col text-left" aria-label={item.name}>
-        <div className="relative grid aspect-square place-items-center overflow-hidden rounded-2xl bg-[var(--bg)]">
-          <Thumb item={item} size={140} className="!h-full !w-full !rounded-none !ring-0 transition duration-500 group-hover:scale-105" />
-          <span className="absolute left-2 top-2"><StatusDot item={item} branch={branch} /></span>
-          {lots > 1 && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-sm"><Layers size={11} />{lots} ล็อต</span>}
-        </div>
-        <p className="mt-2.5 text-xs font-semibold text-[var(--ink-3)]">{item.brand || '—'}</p>
-        <p className="line-clamp-2 min-h-[2.6em] text-[15px] font-bold leading-snug text-[var(--ink)]">{item.name}</p>
-        <p className="num text-[11px] text-[var(--ink-3)]">SKU {item.sku || '—'}</p>
-        <div className="mt-2 flex items-end justify-between gap-2">
-          <p className="num text-[26px] font-black leading-none" style={{ color: st === 'ok' ? 'var(--ink)' : st === 'low' ? '#D97706' : 'var(--danger)' }}>
-            {num(q)}<span className="ml-1 text-xs font-semibold text-[var(--ink-3)]">{unitOf(item)}</span>
-          </p>
-          <ExpiryChip date={nearestExpiry(item, branch)} />
-        </div>
-        <div className="mt-2"><Prices item={item} /></div>
-      </button>
-      {onPick && (
-        <button onClick={onPick} aria-label={picked ? 'ยกเลิกเลือก' : 'เลือก'} aria-pressed={picked}
-          className={`absolute right-1 top-1 grid h-11 w-11 place-items-center transition ${selecting || picked ? 'opacity-100' : 'opacity-0 focus:opacity-100 group-hover:opacity-100'}`}>
-          <span className={`grid h-7 w-7 place-items-center rounded-lg shadow ${picked ? 'text-white' : 'bg-[var(--surface)] text-[var(--ink-3)]'}`} style={picked ? { background: 'var(--brand-grad)' } : undefined}>
-            {picked ? <CheckSquare size={16} /> : <Square size={16} />}
+    <li>
+      <button onClick={onClick} aria-pressed={picking ? picked : undefined}
+        className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-[var(--bg)] sm:px-4 lg:gap-4 ${COLS} ${picked ? 'bg-[var(--brand-50)]' : ''}`}>
+        <span className="flex min-w-0 items-center gap-3">
+          {picking && <Pick on={picked} />}
+          <Thumb item={item} size={44} className="!rounded-xl" />
+          <span className="min-w-0">
+            <span className="line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--ink)] lg:line-clamp-1">{item.name}</span>
+            <span className="num block truncate text-xs text-[var(--ink-3)]">{item.sku || 'ไม่มี SKU'}{item.brand && ` · ${item.brand}`}{lots > 1 && ` · ${lots} ล็อต`}</span>
           </span>
-        </button>
-      )}
-    </motion.div>
+        </span>
+
+        {/* Phone: stacked numbers on the right */}
+        <span className="text-right lg:hidden">
+          <span className="num block text-[17px] font-bold leading-tight" style={{ color: QTY_COLOR[st] }}>{num(q)} <span className="text-xs font-normal text-[var(--ink-3)]">{unitOf(item)}</span></span>
+          <span className="num block text-xs text-[var(--ink-2)]">{baht(p.store)}</span>
+          {exp.t !== '—' && daysTo(nearestExpiry(item, branch)!) <= EXPIRY_DAYS && <span className="num block text-[11px] font-medium" style={{ color: exp.c }}>หมดอายุ {exp.t}</span>}
+        </span>
+
+        {/* Desktop columns */}
+        <span className="num hidden text-right lg:block"><span className="text-[15px] font-bold" style={{ color: QTY_COLOR[st] }}>{num(q)}</span> <span className="text-xs text-[var(--ink-3)]">{unitOf(item)}</span></span>
+        <span className="num hidden text-right text-[15px] text-[var(--ink)] lg:block">{baht(p.store)}</span>
+        <span className="num hidden text-right text-[15px] text-[var(--ink-2)] lg:block" title={PLATS.map((x) => `${x.label} ${baht(p.online[x.key])}`).join(' · ')}>{onlineText(item)}</span>
+        <span className="num hidden text-right text-sm text-[var(--ink-2)] lg:block">{baht(Math.round(valueOf(item, branch)))}</span>
+        <span className="num hidden text-right text-sm lg:block" style={{ color: exp.c }}>{exp.t}</span>
+        <ChevronRight size={16} className="hidden text-[var(--ink-3)] lg:block" />
+      </button>
+    </li>
   );
 }
 
-function Table({ rows, sel, selecting, onClick, onPick }: { rows: SItem[]; sel: Set<string>; selecting: boolean; onClick: (i: SItem) => void; onPick?: (id: string) => void }) {
+/** Block view: photo first, then name, stock and store price. */
+function Tile({ item, picking, picked, onClick }: { item: SItem; picking: boolean; picked: boolean; onClick: () => void }) {
   const { branch } = useStock();
+  const q = qtyOf(item, branch);
+  const st = statusOf(item, branch);
   return (
-    <div className="m-card overflow-x-auto">
-      <table className="w-full min-w-[760px] text-sm">
-        <thead>
-          <tr className="border-b border-[var(--line)] text-left text-xs text-[var(--ink-3)]">
-            {onPick && <th className="w-10 p-3" />}
-            <th className="p-3 font-semibold">สินค้า</th>
-            <th className="p-3 text-right font-semibold">คงเหลือ</th>
-            <th className="p-3 text-right font-semibold">หน้าร้าน</th>
-            <th className="p-3 text-right font-semibold">ออนไลน์</th>
-            <th className="p-3 text-right font-semibold">ทุนค้าง</th>
-            <th className="p-3 font-semibold">ล็อต / หมดอายุ</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((i, n) => {
-            const p = priceOf(i);
-            const st = statusOf(i, branch);
-            return (
-              <motion.tr key={i.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(n, 20) * 0.015 }}
-                onClick={() => onClick(i)} className={`cursor-pointer border-b border-[var(--line)] last:border-0 hover:bg-[var(--bg)] ${sel.has(i.id) ? 'bg-[var(--brand-50)]' : ''}`}>
-                {onPick && <td className="p-3" onClick={(e) => { e.stopPropagation(); onPick(i.id); }}>
-                  <span className={`grid h-6 w-6 place-items-center rounded-md ${sel.has(i.id) ? 'text-white' : 'text-[var(--ink-3)] ring-1 ring-inset ring-[var(--line)]'} ${selecting || sel.has(i.id) ? '' : 'opacity-60'}`}
-                    style={sel.has(i.id) ? { background: 'var(--brand-grad)' } : undefined}>{sel.has(i.id) && <CheckSquare size={14} />}</span>
-                </td>}
-                <td className="p-3">
-                  <span className="flex items-center gap-3">
-                    <Thumb item={i} size={44} />
-                    <span className="min-w-0">
-                      <span className="block font-bold text-[var(--ink)]">{i.name}</span>
-                      <span className="num text-xs text-[var(--ink-3)]">{i.brand || '—'} · SKU {i.sku || '—'}</span>
-                    </span>
-                  </span>
-                </td>
-                <td className="num p-3 text-right"><span className="text-[17px] font-black" style={{ color: st === 'ok' ? 'var(--ink)' : st === 'low' ? '#D97706' : 'var(--danger)' }}>{num(qtyOf(i, branch))}</span> <span className="text-xs text-[var(--ink-3)]">{unitOf(i)}</span></td>
-                <td className="num p-3 text-right font-bold text-[var(--ink)]">{baht(p.store)}</td>
-                <td className="num p-3 text-right font-bold text-[var(--ink)]">{baht(p.online)}</td>
-                <td className="num p-3 text-right text-[var(--ink-2)]">{baht(Math.round(valueOf(i, branch)))}</td>
-                <td className="p-3"><span className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-[var(--ink-3)]">{lotsIn(i, branch).filter((l) => l.qty > 0).length} ล็อต</span><ExpiryChip date={nearestExpiry(i, branch)} /></span></td>
-              </motion.tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <button onClick={onClick} aria-pressed={picking ? picked : undefined}
+      className={`group relative flex flex-col rounded-2xl bg-[var(--surface)] p-2.5 text-left ring-1 ring-inset transition hover:shadow-md ${picked ? 'ring-2 ring-[var(--brand)]' : 'ring-[var(--line)]'}`}>
+      <span className="grid aspect-square place-items-center overflow-hidden rounded-xl bg-[var(--bg)]">
+        <Thumb item={item} size={120} className="!h-full !w-full !rounded-none !ring-0" />
+      </span>
+      {picking && <span className="absolute left-4 top-4"><Pick on={picked} /></span>}
+      {st !== 'ok' && <span className="absolute right-4 top-4"><StatusDot item={item} branch={branch} /></span>}
+      <span className="mt-2 line-clamp-2 min-h-[2.5em] text-sm font-semibold leading-snug text-[var(--ink)]">{item.name}</span>
+      <span className="num mt-1 flex items-baseline justify-between gap-2">
+        <span className="text-[17px] font-bold" style={{ color: QTY_COLOR[st] }}>{num(q)} <span className="text-xs font-normal text-[var(--ink-3)]">{unitOf(item)}</span></span>
+        <span className="text-sm text-[var(--ink-2)]">{baht(priceOf(item).store)}</span>
+      </span>
+    </button>
   );
 }
 
@@ -202,14 +232,15 @@ function Table({ rows, sel, selecting, onClick, onPick }: { rows: SItem[]; sel: 
 function QuickEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
   const { items, quickEdit } = useStock();
   const picked = items.filter((i) => ids.includes(i.id));
-  const [f, setF] = useState({ store: '', online: '', min: '', brand: '', category: '' });
+  const [f, setF] = useState({ store: '', min: '', brand: '', category: '' });
+  const [online, setOnline] = useState(toStr(ZERO_ONLINE));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const n = (s: string) => (s.trim() === '' ? undefined : Number(s));
   const save = async () => {
     setBusy(true); setErr('');
     try {
-      await quickEdit(ids, { store: n(f.store), online: n(f.online), min: n(f.min), brand: f.brand.trim() || undefined, category: f.category.trim() || undefined });
+      await quickEdit(ids, { store: n(f.store), online: Object.fromEntries(PLATS.filter((x) => online[x.key].trim() !== '').map((x) => [x.key, Number(online[x.key])])), min: n(f.min), brand: f.brand.trim() || undefined, category: f.category.trim() || undefined });
       onDone();
     } catch (e) { setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'); } finally { setBusy(false); }
   };
@@ -227,8 +258,7 @@ function QuickEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => voi
         {picked.length > 12 && <span className="shrink-0 self-center text-sm text-[var(--ink-3)]">+{picked.length - 12}</span>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        {field('store', 'ราคาหน้าร้าน (฿)')}
-        {field('online', 'ราคาออนไลน์ (฿)')}
+        <div className="sm:col-span-2"><PriceInputs store={f.store} online={online} onStore={(v) => setF({ ...f, store: v })} onOnline={setOnline} blankHint="ไม่เปลี่ยน" /></div>
         {field('min', 'แจ้งเตือนเมื่อเหลือไม่เกิน')}
         {field('brand', 'บริษัท / แบรนด์', false)}
         <div className="sm:col-span-2">{field('category', 'หมวดหมู่', false)}</div>

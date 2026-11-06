@@ -2,6 +2,20 @@ import { supabase } from '@/lib/supabase';
 import { bangkokToday } from '@/lib/timezone';
 import type { WithdrawType } from '@/lib/types';
 
+/** Online platforms, each with its own price. */
+export type Plat = 'shopee' | 'tiktok' | 'lazada' | 'line';
+export type Online = Record<Plat, number>;
+export const PLATS: { key: Plat; label: string; color: string }[] = [
+  { key: 'shopee', label: 'Shopee', color: '#EE4D2D' },
+  { key: 'tiktok', label: 'TikTok', color: '#FE2C55' },
+  { key: 'lazada', label: 'Lazada', color: '#1A3DD8' },
+  { key: 'line', label: 'LINE', color: '#06C755' },
+];
+export const ZERO_ONLINE: Online = { shopee: 0, tiktok: 0, lazada: 0, line: 0 };
+export const sameOnline = (n: number): Online => ({ shopee: n, tiktok: n, lazada: n, line: n });
+/** Lowest and highest online price, for a compact "฿149–169" label. */
+export const onlineRange = (o: Online) => { const v = PLATS.map((p) => o[p.key]).filter((x) => x > 0); return v.length ? [Math.min(...v), Math.max(...v)] : [0, 0]; };
+
 /** One lot of one product in one branch. Prices live on the lot, so a new lot can carry new prices. */
 export interface SLot {
   id: string;
@@ -10,7 +24,7 @@ export interface SLot {
   qty: number;
   cost: number;
   store: number;
-  online: number;
+  online: Online;
   expiry: string | null;
   created_at: string;
 }
@@ -29,7 +43,7 @@ export interface SItem {
   lots: SLot[];
 }
 
-export interface NewLot { name: string; cost: number; store: number; online: number; expiry: string | null }
+export interface NewLot { name: string; cost: number; store: number; online: Online; expiry: string | null }
 export interface ReceiveLine { item: SItem; qty: number; lotId: string | null; newLot: NewLot | null }
 export interface WithdrawLine { item: SItem; qty: number; lotId: string | null }
 
@@ -46,7 +60,7 @@ export const valueOf = (i: SItem, branch: string | null) => lotsIn(i, branch).re
 /** The newest lot: its prices are the current selling prices and the default for the next lot. */
 export const latestLot = (i: SItem, branch: string | null = null) =>
   [...lotsIn(i, branch)].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? [...i.lots].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
-export const priceOf = (i: SItem) => { const l = latestLot(i); return { store: l?.store ?? 0, online: l?.online ?? 0, cost: l?.cost ?? 0 }; };
+export const priceOf = (i: SItem) => { const l = latestLot(i); return { store: l?.store ?? 0, online: l?.online ?? ZERO_ONLINE, cost: l?.cost ?? 0 }; };
 
 export const daysTo = (date: string) => Math.round((new Date(`${date}T00:00:00`).getTime() - new Date(`${bangkokToday()}T00:00:00`).getTime()) / 86_400_000);
 /** Soonest expiry among lots that still have stock. */
@@ -126,7 +140,9 @@ export const CHANNELS: { key: WithdrawType; label: string; group: 'sell' | 'othe
   { key: 'refill_storefront', label: 'เติมหน้าร้าน', group: 'other' },
   { key: 'adjust', label: 'ปรับปรุง', group: 'other' },
 ];
-const isOnline = (c: WithdrawType) => c.startsWith('online_') || c.startsWith('express_');
+/** Selling price of a lot for a channel: each platform its own price, everything else the store price. */
+export const priceFor = (l: Pick<SLot, 'store' | 'online'>, c: WithdrawType) =>
+  c === 'online_shopee' ? l.online.shopee : c === 'online_tiktok' ? l.online.tiktok : c === 'online_lazada' ? l.online.lazada : c === 'online_line' ? l.online.line : l.store;
 
 // ---------- local (demo) writes: the same rules applied to in-memory data ----------
 
@@ -173,13 +189,13 @@ async function all<T>(table: string, cols: string, f: (q: any) => any = (q) => q
   }
 }
 
-interface LotRow { id: string; product_id: string; branch_id: string | null; lot_number: string | null; quantity: number; cost_price: number; sell_price: number; price_storefront: number | null; price_shopee: number | null; expiry_date: string | null; created_at: string }
+interface LotRow { id: string; product_id: string; branch_id: string | null; lot_number: string | null; quantity: number; cost_price: number; sell_price: number; price_storefront: number | null; price_shopee: number | null; price_tiktok: number | null; price_lazada: number | null; price_line: number | null; expiry_date: string | null; created_at: string }
 
 export async function loadStock(): Promise<SItem[]> {
   const [products, lots, images] = await Promise.all([
     all<{ id: string; name: string; brand: string | null; category: string | null; sku: string | null; barcode: string | null; image_url: string | null; base_unit: string; min_stock_alert: number }>(
       'products', 'id, name, brand, category, sku, barcode, image_url, base_unit, min_stock_alert', (q) => q.neq('status', 'inactive').order('name')),
-    all<LotRow>('lots', 'id, product_id, branch_id, lot_number, quantity, cost_price, sell_price, price_storefront, price_shopee, expiry_date, created_at', (q) => q.eq('is_active', true)),
+    all<LotRow>('lots', 'id, product_id, branch_id, lot_number, quantity, cost_price, sell_price, price_storefront, price_shopee, price_tiktok, price_lazada, price_line, expiry_date, created_at', (q) => q.eq('is_active', true)),
     all<{ product_id: string; url: string }>('product_images', 'product_id, url', (q) => q.order('sort_order')),
   ]);
   const byProduct = new Map<string, SLot[]>();
@@ -188,7 +204,8 @@ export async function loadStock(): Promise<SItem[]> {
     const list = byProduct.get(l.product_id) ?? [];
     list.push({
       id: l.id, branch_id: l.branch_id, name: l.lot_number ?? '', qty: Number(l.quantity) || 0, cost: Number(l.cost_price) || 0,
-      store: Number(l.price_storefront) || Number(l.sell_price) || 0, online: Number(l.price_shopee) || Number(l.sell_price) || 0,
+      store: Number(l.price_storefront) || Number(l.sell_price) || 0,
+      online: { shopee: Number(l.price_shopee) || 0, tiktok: Number(l.price_tiktok) || 0, lazada: Number(l.price_lazada) || 0, line: Number(l.price_line) || 0 },
       expiry: l.expiry_date, created_at: l.created_at,
     });
     byProduct.set(l.product_id, list);
@@ -201,9 +218,9 @@ export async function loadStock(): Promise<SItem[]> {
   }));
 }
 
-const lotPrices = (n: { cost: number; store: number; online: number }) => ({
-  cost_price: n.cost, sell_price: n.store, price_storefront: n.store,
-  price_shopee: n.online, price_tiktok: n.online, price_lazada: n.online, price_line: n.online,
+const onlineCols = (o: Partial<Online>) => Object.fromEntries(PLATS.filter((p) => o[p.key] != null).map((p) => [`price_${p.key}`, o[p.key]]));
+const lotPrices = (n: { cost: number; store: number; online: Online }) => ({
+  cost_price: n.cost, sell_price: n.store, price_storefront: n.store, ...onlineCols(n.online),
 });
 
 /** Receive into the database. Validates every line first so a half-done receive is rare. */
@@ -246,7 +263,7 @@ export async function withdrawDb(branch: string, channel: WithdrawType, lines: W
       if (now < take) throw new Error(`${ln.item.name}: ล็อต ${lotLabel(lot)} เหลือ ${now} ไม่พอ (มีคนเบิกไปก่อน) โหลดใหม่แล้วลองอีกครั้ง`);
       const { error } = await supabase.from('lots').update({ quantity: now - take }).eq('id', lot.id);
       if (error) throw new Error(`${ln.item.name}: ${error.message}`);
-      const price = isOnline(channel) ? lot.online : lot.store;
+      const price = priceFor(lot, channel);
       await supabase.from('stock_movements').insert({
         product_id: ln.item.id, lot_id: lot.id, branch_id: branch, movement_type: 'withdraw', quantity: take, unit_cost: lot.cost,
         withdraw_type: channel, unit_price: price, total_amount: price * take, reason: 'เบิกออก', created_by: userId,
@@ -255,7 +272,7 @@ export async function withdrawDb(branch: string, channel: WithdrawType, lines: W
   }
 }
 
-export interface ProductInput { name: string; brand: string; category: string; sku: string; barcode: string; image: string; unit: string; min: number; cost: number; store: number; online: number }
+export interface ProductInput { name: string; brand: string; category: string; sku: string; barcode: string; image: string; unit: string; min: number; cost: number; store: number; online: Online }
 
 /** Create or edit a product. Prices go on its newest lot in each branch (a new product gets one empty lot per branch from a DB trigger). */
 export async function saveProductDb(id: string | null, p: ProductInput): Promise<string> {
@@ -271,17 +288,17 @@ export async function saveProductDb(id: string | null, p: ProductInput): Promise
 }
 
 /** Selling prices apply to every active lot (the shelf has one price); cost only when given. */
-export async function setPricesDb(ids: string[], v: { store?: number; online?: number; cost?: number }) {
+export async function setPricesDb(ids: string[], v: { store?: number; online?: Partial<Online>; cost?: number }) {
   const patch: Record<string, number> = {};
   if (v.store != null) Object.assign(patch, { sell_price: v.store, price_storefront: v.store });
-  if (v.online != null) Object.assign(patch, { price_shopee: v.online, price_tiktok: v.online, price_lazada: v.online, price_line: v.online });
+  if (v.online) Object.assign(patch, onlineCols(v.online));
   if (v.cost != null) patch.cost_price = v.cost;
   if (!Object.keys(patch).length) return;
   const { error } = await supabase.from('lots').update(patch).in('product_id', ids).eq('is_active', true);
   if (error) throw new Error(error.message);
 }
 
-export async function quickEditDb(ids: string[], v: { min?: number; brand?: string; category?: string; store?: number; online?: number }) {
+export async function quickEditDb(ids: string[], v: { min?: number; brand?: string; category?: string; store?: number; online?: Partial<Online> }) {
   const row: Record<string, unknown> = {};
   if (v.min != null) row.min_stock_alert = v.min;
   if (v.brand) row.brand = v.brand;

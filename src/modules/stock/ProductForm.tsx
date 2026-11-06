@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ImageIcon, PackagePlus, Pencil } from 'lucide-react';
 import { Button, ImageUpload, Modal } from '@/components/ui';
-import { UNIT_TH, imageSearchUrl, priceOf, type ProductInput, type SItem } from './data';
-import { Prices, Thumb, useStock } from './parts';
+import { UNIT_TH, ZERO_ONLINE, imageSearchUrl, priceOf, type ProductInput, type SItem } from './data';
+import { PriceInputs, Prices, Thumb, toNum, toStr, useStock } from './parts';
 
 /** Create or edit a product, with a live preview card of how it will look in the list. */
 export function ProductForm({ item, onClose }: { item: SItem | null; onClose: () => void }) {
   const { items, saveProduct } = useStock();
-  const p = item ? priceOf(item) : { cost: 0, store: 0, online: 0 };
+  const p = item ? priceOf(item) : { cost: 0, store: 0, online: ZERO_ONLINE };
   const [f, setF] = useState<ProductInput>({
     name: item?.name ?? '', brand: item?.brand ?? '', category: item?.category ?? '', sku: item?.sku ?? '', barcode: item?.barcode ?? '',
     image: item?.image ?? '', unit: item?.unit ?? 'piece', min: item?.min ?? 0, cost: p.cost, store: p.store, online: p.online,
@@ -37,7 +37,7 @@ export function ProductForm({ item, onClose }: { item: SItem | null; onClose: ()
       <input value={f[k]} onChange={(e) => set(k, e.target.value)} list={opts?.list} placeholder={opts?.ph} inputMode={opts?.mode} className="input-field" />
     </label>
   );
-  const money = (k: 'cost' | 'store' | 'online', label: string, tint: string) => (
+  const money = (k: 'cost', label: string, tint: string) => (
     <label className="block rounded-2xl p-3" style={{ background: tint }}>
       <span className="block text-xs font-bold text-[var(--ink-2)]">{label}</span>
       <span className="flex items-baseline gap-1"><span className="text-lg font-bold text-[var(--ink-3)]">฿</span>
@@ -65,10 +65,9 @@ export function ProductForm({ item, onClose }: { item: SItem | null; onClose: ()
 
           <section>
             <p className="mb-2 text-sm font-semibold text-[var(--ink-2)]">ราคา {item ? '(เปลี่ยนแล้วใช้กับทุกล็อต)' : '(เป็นราคาตั้งต้นของล็อตแรก)'}</p>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="space-y-2">
               {money('cost', 'ทุน', 'var(--bg)')}
-              {money('store', 'หน้าร้าน', 'var(--brand-50)')}
-              {money('online', 'ออนไลน์', 'rgb(14 165 233 / .1)')}
+              <PriceInputs store={f.store ? String(f.store) : ''} online={toStr(f.online)} onStore={(v) => set('store', Number(v) || 0)} onOnline={(v) => set('online', toNum(v))} />
             </div>
             {margin != null && <p className={`num mt-1.5 text-sm font-semibold ${margin < 0 ? 'text-[var(--danger)]' : 'text-[var(--success)]'}`}>กำไรหน้าร้าน {margin}% ต่อชิ้น</p>}
           </section>

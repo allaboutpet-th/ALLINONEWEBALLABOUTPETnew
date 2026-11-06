@@ -3,8 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarClock, Minus, Plus, Search, X } from 'lucide-react';
 import type { WithdrawType } from '@/lib/types';
 import {
-  STATUS_UI, daysTo, priceOf, qtyOf, search, statusOf, unitOf,
-  type ProductInput, type ReceiveLine, type SItem, type WithdrawLine,
+  PLATS, STATUS_UI, daysTo, onlineRange, priceOf, qtyOf, search, statusOf, unitOf,
+  type Online, type ProductInput, type ReceiveLine, type SItem, type WithdrawLine,
 } from './data';
 
 export const ease = [0.22, 1, 0.36, 1] as const;
@@ -24,7 +24,7 @@ export interface StockApi {
   receive: (branch: string, lines: ReceiveLine[]) => Promise<void>;
   withdraw: (branch: string, channel: WithdrawType, lines: WithdrawLine[]) => Promise<void>;
   saveProduct: (id: string | null, p: ProductInput) => Promise<void>;
-  quickEdit: (ids: string[], v: { min?: number; brand?: string; category?: string; store?: number; online?: number }) => Promise<void>;
+  quickEdit: (ids: string[], v: { min?: number; brand?: string; category?: string; store?: number; online?: Partial<Online> }) => Promise<void>;
   open: (item: SItem) => void;
   edit: (item: SItem | null) => void;
 }
@@ -69,23 +69,81 @@ export function ExpiryChip({ date }: { date: string | null }) {
   </span>;
 }
 
-/** Store and online prices side by side, large enough to read at a glance. */
+/**
+ * Prices at a glance. Compact (cards): store price plus the online range. Full: store plus every platform.
+ */
 export function Prices({ item, size = 'md' }: { item: SItem; size?: 'md' | 'lg' }) {
   const p = priceOf(item);
-  const big = size === 'lg' ? 'text-2xl' : 'text-[15px]';
+  const [lo, hi] = onlineRange(p.online);
+  if (size === 'md') {
+    return (
+      <div className="grid grid-cols-2 gap-1.5">
+        <span className="min-w-0 rounded-xl bg-[var(--brand-50)] px-2 py-1">
+          <span className="block text-[10px] font-semibold text-[var(--brand-600)]">หน้าร้าน</span>
+          <span className="num block truncate text-[15px] font-extrabold text-[var(--ink)]">{baht(p.store)}</span>
+        </span>
+        <span className="min-w-0 rounded-xl bg-sky-500/10 px-2 py-1" title={PLATS.map((x) => `${x.label} ${baht(p.online[x.key])}`).join(' · ')}>
+          <span className="block text-[10px] font-semibold text-sky-700 dark:text-sky-300">ออนไลน์ {lo !== hi && <span className="font-normal">{PLATS.length} ที่</span>}</span>
+          <span className="num block truncate text-[15px] font-extrabold text-[var(--ink)]">{lo === hi ? baht(lo) : `${baht(lo)}–${hi.toLocaleString('th-TH')}`}</span>
+        </span>
+      </div>
+    );
+  }
   return (
-    <div className="grid grid-cols-2 gap-1.5">
-      <span className="rounded-xl bg-[var(--brand-50)] px-2 py-1">
-        <span className="block text-[10px] font-semibold text-[var(--brand-600)]">หน้าร้าน</span>
-        <span className={`num block font-extrabold text-[var(--ink)] ${big}`}>{baht(p.store)}</span>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1.3fr_repeat(4,minmax(0,1fr))]">
+      <span className="col-span-2 rounded-xl bg-[var(--brand-50)] px-3 py-2 sm:col-span-1">
+        <span className="block text-xs font-bold text-[var(--brand-600)]">หน้าร้าน</span>
+        <span className="num block text-xl font-bold leading-tight text-[var(--ink)]">{baht(p.store)}</span>
       </span>
-      <span className="rounded-xl bg-sky-500/10 px-2 py-1">
-        <span className="block text-[10px] font-semibold text-sky-700 dark:text-sky-300">ออนไลน์</span>
-        <span className={`num block font-extrabold text-[var(--ink)] ${big}`}>{baht(p.online)}</span>
-      </span>
+      {PLATS.map((x) => <PlatPrice key={x.key} label={x.label} color={x.color} value={p.online[x.key]} />)}
     </div>
   );
 }
+
+export function PlatPrice({ label, color, value, small }: { label: string; color: string; value: number; small?: boolean }) {
+  return (
+    <span className={`min-w-0 rounded-xl bg-[var(--bg)] ${small ? 'px-2 py-1' : 'px-3 py-2'}`}>
+      <span className="flex items-center gap-1 text-[11px] font-bold text-[var(--ink-2)]"><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />{label}</span>
+      <span className={`num block truncate font-semibold text-[var(--ink)] ${small ? 'text-sm' : 'text-lg'}`}>{value ? baht(value) : '—'}</span>
+    </span>
+  );
+}
+
+/**
+ * Store + per-platform price inputs. "ใช้ราคาเดียวกัน" copies one price to every platform.
+ * Values are strings so a blank can mean "no change" (quick edit).
+ */
+export function PriceInputs({ store, online, onStore, onOnline, old, blankHint }: {
+  store: string; online: Record<keyof Online, string>; onStore: (v: string) => void; onOnline: (v: Record<keyof Online, string>) => void;
+  old?: { store: number; online: Online }; blankHint?: string;
+}) {
+  const first = PLATS.map((p) => online[p.key]).find((v) => v.trim() !== '') ?? store;
+  const box = (label: string, value: string, set: (v: string) => void, color: string | null, was?: number) => (
+    <label className="block min-w-0 rounded-2xl bg-[var(--surface)] p-2.5 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
+      <span className="flex items-center gap-1 text-[11px] font-bold text-[var(--ink-2)]">{color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />}{label}</span>
+      <span className="flex items-baseline gap-0.5"><span className="text-sm font-bold text-[var(--ink-3)]">฿</span>
+        <input type="number" inputMode="decimal" min={0} value={value} placeholder={blankHint ?? '0'} onChange={(e) => set(e.target.value)}
+          className="num w-full min-w-0 border-0 bg-transparent p-0 text-lg font-black text-[var(--ink)] focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" /></span>
+      {was != null && value.trim() !== '' && Number(value) !== was && <span className="num block text-[11px] font-semibold" style={{ color: Number(value) > was ? 'var(--danger)' : 'var(--success)' }}>เดิม {baht(was)}</span>}
+    </label>
+  );
+  return (
+    <div className="space-y-2">
+      {box('หน้าร้าน', store, onStore, null, old?.store)}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-bold text-[var(--ink-2)]">ราคาออนไลน์แต่ละแพลตฟอร์ม</span>
+        <button type="button" disabled={!first} onClick={() => onOnline(Object.fromEntries(PLATS.map((p) => [p.key, first])) as Record<keyof Online, string>)}
+          className="min-h-[36px] rounded-full px-3 text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-50)] disabled:opacity-40">ใช้ราคาเดียวกันทุกที่</button>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {PLATS.map((p) => box(p.label, online[p.key], (v) => onOnline({ ...online, [p.key]: v }), p.color, old?.online[p.key]))}
+      </div>
+    </div>
+  );
+}
+
+export const toStr = (o: Online) => Object.fromEntries(PLATS.map((p) => [p.key, o[p.key] ? String(o[p.key]) : ''])) as Record<keyof Online, string>;
+export const toNum = (o: Record<keyof Online, string>) => Object.fromEntries(PLATS.map((p) => [p.key, Number(o[p.key]) || 0])) as Online;
 
 export function Stepper({ value, onChange, max, min = 1 }: { value: number; onChange: (n: number) => void; max?: number; min?: number }) {
   const clamp = (n: number) => Math.max(min, max != null ? Math.min(max, n) : n);
@@ -93,7 +151,7 @@ export function Stepper({ value, onChange, max, min = 1 }: { value: number; onCh
     <div className="inline-flex items-center rounded-full bg-[var(--bg)] p-1 ring-1 ring-inset ring-[var(--line)]">
       <button type="button" aria-label="ลด" onClick={() => onChange(clamp(value - 1))} className="grid h-9 w-9 place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--surface)]"><Minus size={16} /></button>
       <input type="number" inputMode="numeric" aria-label="จำนวน" value={value} onChange={(e) => onChange(clamp(Math.floor(Number(e.target.value) || 0)))}
-        className="num w-14 border-0 bg-transparent p-0 text-center text-[17px] font-extrabold text-[var(--ink)] focus:ring-0" />
+        className="num w-12 border-0 bg-transparent p-0 text-center text-[17px] font-bold text-[var(--ink)] focus:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
       <button type="button" aria-label="เพิ่ม" onClick={() => onChange(clamp(value + 1))} className="grid h-9 w-9 place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--surface)]"><Plus size={16} /></button>
     </div>
   );
@@ -123,7 +181,7 @@ export function FindProduct({ onPick, placeholder = 'ค้นหาชื่อ
 
   return (
     <div ref={box} className="relative">
-      <label className="m-card flex h-14 items-center gap-2 px-4 focus-within:ring-2 focus-within:ring-[var(--brand)]">
+      <label className="flex h-12 items-center gap-2 rounded-xl bg-[var(--bg)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
         <Search size={20} className="shrink-0 text-[var(--ink-3)]" />
         <input value={q} autoFocus={autoFocus} onFocus={() => setFocus(true)} onChange={(e) => { setQ(e.target.value); setFocus(true); }} placeholder={placeholder} aria-label={placeholder}
           onKeyDown={(e) => {
@@ -163,27 +221,6 @@ export function FindProduct({ onPick, placeholder = 'ค้นหาชื่อ
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  );
-}
-
-/** Branch chips with a sliding highlight. `allowAll` adds "ทุกสาขา". */
-export function BranchChips({ value, onChange, allowAll, id }: { value: string | null; onChange: (b: string | null) => void; allowAll?: boolean; id: string }) {
-  const { branchList } = useStock();
-  const opts = [...(allowAll ? [{ id: null as string | null, name: 'ทุกสาขา' }] : []), ...branchList];
-  if (opts.length < 2) return null;
-  return (
-    <div role="radiogroup" aria-label="สาขา" className="no-scrollbar flex gap-1.5 overflow-x-auto">
-      {opts.map((b) => {
-        const on = b.id === value;
-        return (
-          <button key={b.id ?? 'all'} role="radio" aria-checked={on} onClick={() => onChange(b.id)}
-            className={`relative min-h-[40px] shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${on ? 'text-white' : 'bg-[var(--surface)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] hover:text-[var(--ink)]'}`}>
-            {on && <motion.span layoutId={`br-${id}`} className="absolute inset-0 rounded-full" style={{ background: 'var(--brand-grad)' }} transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
-            <span className="relative">{b.name}</span>
-          </button>
-        );
-      })}
     </div>
   );
 }
