@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, CalendarDays, Clock, LogIn, LogOut, PenLine } from 'lucide-react';
-import { Button, Modal } from '@/components/ui';
+import { ArrowRight, CalendarDays, Clock, LogIn, LogOut, PenLine, Search, UserRound } from 'lucide-react';
+import { Avatar, Button, Modal } from '@/components/ui';
+import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { toBangkokDate, formatDuration } from '@/lib/timezone';
-import type { Branch, Shift } from '@/lib/types';
+import type { Branch, Profile, Shift } from '@/lib/types';
 
 interface Rec { id: string; check_in_at: string | null; check_out_at: string | null; shift_id: string | null; branch_id: string | null; note: string | null }
 
@@ -28,7 +29,11 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
   userId: string; shifts: Shift[]; branches: Branch[]; defaultBranch: string | null; defaultShift: string | null;
   calc: TimeCalc; onClose: () => void; onSaved: () => void;
 }) {
+  const { profile } = useAuth();
   const today = toBangkokDate(new Date());
+  const [who, setWho] = useState(userId);
+  const [people, setPeople] = useState<Profile[]>([]);
+  const [q, setQ] = useState('');
   const [day, setDay] = useState(today);
   const [recs, setRecs] = useState<Rec[]>([]);
   const [tin, setTin] = useState('');
@@ -40,12 +45,22 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
+  // Everyone counted for check-in; managers fix times for any of them.
   useEffect(() => {
+    supabase.from('profiles').select('*').eq('status', 'active').order('full_name')
+      .then(({ data }) => setPeople(((data ?? []) as Profile[]).filter((p) => p.track_attendance !== false || p.id === userId)));
+  }, [userId]);
+
+  useEffect(() => {
+    setRecs([]);
     const since = shiftDay(today, -45);
-    supabase.from('attendance').select('id, check_in_at, check_out_at, shift_id, branch_id, note').eq('user_id', userId)
+    supabase.from('attendance').select('id, check_in_at, check_out_at, shift_id, branch_id, note').eq('user_id', who)
       .gte('check_in_at', `${since}T00:00:00+07:00`).order('check_in_at', { ascending: false })
       .then(({ data }) => setRecs((data ?? []) as Rec[]));
-  }, [userId, today]);
+  }, [who, today]);
+  const person = people.find((p) => p.id === who);
+  const nameOf = (p?: Profile) => (p ? (p.nickname ? `${p.nickname} · ${p.full_name}` : p.full_name) : '');
+  const shown = q.trim() ? people.filter((p) => `${p.full_name} ${p.nickname ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())) : people;
 
   const byDay = useMemo(() => {
     const m = new Map<string, Rec>();
@@ -83,7 +98,7 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
     if (future) return setErr('ใส่เวลาในอนาคตไม่ได้');
     if (!branch) return setErr('เลือกสาขา');
     setBusy(true); setErr('');
-    const stamp = `[แก้เวลาเอง ${new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short' })}${rec ? ` เดิม ${hm(rec.check_in_at)}–${hm(rec.check_out_at) || '?'}` : ''}]${reason.trim() ? ` ${reason.trim()}` : ''}`;
+    const stamp = `[แก้เวลาโดย ${profile?.nickname || profile?.full_name || 'ผู้ดูแล'} ${new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'short', timeStyle: 'short' })}${rec ? ` เดิม ${hm(rec.check_in_at)}–${hm(rec.check_out_at) || '?'}` : ''}]${reason.trim() ? ` ${reason.trim()}` : ''}`;
     const row = {
       shift_id: shift || null, branch_id: branch, check_in_at: inAt.toISOString(), check_out_at: outAt?.toISOString() ?? null,
       is_late: r.late > 0, late_minutes: r.late, is_early_leave: r.early > 0, early_leave_minutes: r.early,
@@ -92,22 +107,50 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
     };
     const { error } = rec
       ? await supabase.from('attendance').update(row).eq('id', rec.id)
-      : await supabase.from('attendance').insert({ ...row, user_id: userId, gps_lat_in: null, gps_lng_in: null });
+      : await supabase.from('attendance').insert({ ...row, user_id: who, gps_lat_in: null, gps_lng_in: null });
     setBusy(false);
     if (error) return setErr(error.message);
     onSaved(); onClose();
   };
 
   return (
-    <Modal open onClose={onClose} title="แก้ไข / เพิ่มเวลาย้อนหลัง" subtitle="เลือกวัน แล้วใส่เวลาเข้า-ออกที่ถูกต้อง" icon={<PenLine size={22} />} tone="warn" size="md"
+    <Modal open onClose={onClose} title="แก้ไข / เพิ่มเวลาย้อนหลัง" subtitle="เลือกคน เลือกวัน แล้วใส่เวลาเข้า-ออกที่ถูกต้อง" icon={<PenLine size={22} />} tone="warn" size="md"
       footer={<>
         <Button variant="tertiary" onClick={onClose}>ยกเลิก</Button>
         <Button onClick={save} loading={busy} disabled={!ok || !changed || !!future || !tin}>{rec ? 'บันทึกการแก้ไข' : 'เพิ่มเวลา'}</Button>
       </>}>
       <div className="space-y-4">
-        {/* 1. Day */}
+        {/* 1. Person */}
         <section>
-          <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><CalendarDays size={16} className="text-[var(--brand)]" />1. เลือกวัน</p>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><UserRound size={16} className="text-[var(--brand)]" />1. เลือกคน</p>
+            {people.length > 8 && (
+              <label className="flex h-9 min-w-0 max-w-[11rem] items-center gap-1.5 rounded-full bg-[var(--bg)] px-3">
+                <Search size={14} className="shrink-0 text-[var(--ink-3)]" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อ" aria-label="ค้นหาชื่อพนักงาน"
+                  className="min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-[var(--ink)] !shadow-none !outline-none focus:ring-0" />
+              </label>
+            )}
+          </div>
+          <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+            {shown.map((p) => {
+              const on = p.id === who;
+              return (
+                <button key={p.id} type="button" onClick={() => setWho(p.id)} aria-pressed={on} title={p.full_name}
+                  className={`relative flex w-[68px] shrink-0 flex-col items-center gap-1 rounded-2xl px-1 py-2 transition ${on ? 'bg-[var(--brand-50)] ring-2 ring-[var(--brand)]' : 'hover:bg-[var(--bg)]'}`}>
+                  <Avatar src={p.avatar_url} name={p.full_name} size={40} />
+                  <span className={`w-full truncate text-center text-[11px] leading-tight ${on ? 'font-bold text-[var(--brand-600)]' : 'text-[var(--ink-2)]'}`}>{p.id === userId ? 'ฉัน' : p.nickname || p.full_name.split(' ')[0]}</span>
+                </button>
+              );
+            })}
+            {!shown.length && <p className="py-3 text-sm text-[var(--ink-3)]">ไม่พบชื่อ</p>}
+          </div>
+          {person && person.id !== userId && <p className="mt-1 text-sm font-semibold text-[var(--ink)]">กำลังแก้เวลาของ <span className="text-[var(--brand)]">{nameOf(person)}</span></p>}
+        </section>
+
+        {/* 2. Day */}
+        <section>
+          <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><CalendarDays size={16} className="text-[var(--brand)]" />2. เลือกวัน</p>
           <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
             {days.map((d) => {
               const on = d === day;
@@ -144,7 +187,7 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
 
         {/* 3. New times */}
         <section>
-          <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><Clock size={16} className="text-[var(--brand)]" />2. เวลาที่ถูกต้อง</p>
+          <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><Clock size={16} className="text-[var(--brand)]" />3. เวลาที่ถูกต้อง</p>
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
             <TimeBox icon={<LogIn size={14} />} label="เข้างาน" value={tin} onChange={setTin} old={rec ? hm(rec.check_in_at) : ''} tone="var(--success)" />
             <ArrowRight size={18} className="text-[var(--ink-3)]" />
@@ -188,7 +231,7 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
 
         <label className={`flex cursor-pointer items-start gap-3 rounded-2xl p-3.5 transition-colors ${ok ? 'bg-[var(--brand-50)] ring-2 ring-[var(--brand)]' : 'bg-[var(--bg)]'}`}>
           <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[var(--brand)]" />
-          <span className="text-sm leading-relaxed text-[var(--ink)]">ยืนยันว่าเป็นเวลาจริง ระบบจะบันทึกว่าแก้เอง หัวหน้าเห็นได้</span>
+          <span className="text-sm leading-relaxed text-[var(--ink)]">ยืนยันว่าเป็นเวลาจริง ระบบจะบันทึกว่าใครแก้และเวลาเดิมไว้ในประวัติ</span>
         </label>
         {future && <p className="text-sm font-semibold text-[var(--danger)]">ใส่เวลาในอนาคตไม่ได้</p>}
         {rec && !changed && <p className="text-sm text-[var(--ink-3)]">ยังไม่ได้เปลี่ยนเวลา</p>}
