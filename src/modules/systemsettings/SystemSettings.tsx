@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { TabRail } from '@/components/ui';
-import { Settings, SlidersHorizontal, Download, Upload, Archive, AlertTriangle } from 'lucide-react';
+import { Settings, SlidersHorizontal, Download, Upload, Archive, AlertTriangle, PackageCheck } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { PlatformsTab } from './components/PlatformsTab';
@@ -9,15 +9,17 @@ import { ExportTab } from './components/ExportTab';
 import { ImportTab } from './components/ImportTab';
 import { BackupTab } from './components/BackupTab';
 import { ClearStockTab } from './components/ClearStockTab';
+import { MasterSetTab } from './components/MasterSetTab';
 import type { ModuleKey } from '@/lib/types';
 import { setHash } from '@/lib/hash';
 
-type TabKey = 'platforms' | 'export' | 'import' | 'backup' | 'clear_stock';
+type TabKey = 'platforms' | 'export' | 'import' | 'master_set' | 'backup' | 'clear_stock';
 
 const TABS: { key: TabKey; label: string; icon: typeof Settings; desc: string; adminOnly?: boolean }[] = [
   { key: 'platforms', label: 'แพลตฟอร์ม', icon: SlidersHorizontal, desc: 'เปิด-ปิดโมดูลและช่องทางขายของร้าน' },
   { key: 'export', label: 'ส่งออก', icon: Download, desc: 'ดาวน์โหลดข้อมูลเป็นไฟล์ Excel' },
   { key: 'import', label: 'นำเข้า', icon: Upload, desc: 'เพิ่มข้อมูลจำนวนมากจากไฟล์' },
+  { key: 'master_set', label: 'ชุดสินค้าใหม่', icon: PackageCheck, desc: 'แทนรายการสินค้าด้วยชุดใหม่ พร้อมรูปและราคาออนไลน์', adminOnly: true },
   { key: 'backup', label: 'สำรองข้อมูล', icon: Archive, desc: 'เก็บสำเนาข้อมูลทั้งระบบ', adminOnly: true },
   { key: 'clear_stock', label: 'ล้างสต๊อก', icon: AlertTriangle, desc: 'ลบข้อมูลสต๊อกทั้งหมด ใช้อย่างระวัง', adminOnly: true },
 ];
@@ -88,6 +90,7 @@ export function SystemSettings({ onNavigate }: Props) {
           {activeTab === 'platforms' && <PlatformsTab canEdit={canEdit} onNavigate={onNavigate} />}
           {activeTab === 'export' && <ExportTab />}
           {activeTab === 'import' && <ImportTab canEdit={canEdit} />}
+          {activeTab === 'master_set' && isAdmin && <MasterSetTab canEdit={canEdit} />}
           {activeTab === 'backup' && isAdmin && <BackupTab canEdit={canEdit} />}
           {activeTab === 'clear_stock' && isAdmin && <ClearStockTab canEdit={canEdit} />}
         </motion.div>
