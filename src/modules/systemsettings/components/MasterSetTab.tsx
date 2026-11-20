@@ -40,6 +40,7 @@ export function MasterSetTab({ canEdit }: { canEdit: boolean }) {
   const [total, setTotal] = useState(0);
   const [err, setErr] = useState('');
   const [result, setResult] = useState('');
+  const [partial, setPartial] = useState(false);
 
   const existing = async () => {
     const out: { id: string; sku: string | null; barcode: string | null }[] = [];
@@ -77,7 +78,7 @@ export function MasterSetTab({ canEdit }: { canEdit: boolean }) {
       for (const p of cur) { const k = p.sku ?? p.barcode; if (k && !bySku.has(k)) bySku.set(k, p.id); }
       const skus = new Set(set.rows.map((r) => r.sku));
       const row = (r: Row) => ({ name: r.name, brand: r.company, category: r.company, sku: r.sku, barcode: r.sku, image_url: r.image || null, min_stock_alert: r.min || 0, status: 'active' });
-      const prices = (r: Row) => ({ cost_price: r.cost, sell_price: r.store, price_storefront: r.store, price_shopee: r.shopee || null, price_lazada: r.lazada || null, price_tiktok: r.tiktok || null });
+      const prices = (r: Row) => ({ cost_price: r.cost, sell_price: r.store, price_storefront: r.store, price_shopee: r.shopee || 0, price_lazada: r.lazada || 0, price_tiktok: r.tiktok || 0 }); // lot prices are NOT NULL
 
       // 1) hide products that are not in the new set
       const hide = cur.filter((p) => !skus.has(p.sku ?? p.barcode ?? '')).map((p) => p.id);
@@ -111,7 +112,8 @@ export function MasterSetTab({ canEdit }: { canEdit: boolean }) {
         if (a.error || b.error) fails.push(`${r.sku}: ${(a.error ?? b.error)?.message}`);
       }, () => setDone((d) => d + 1));
 
-      setResult(`เสร็จแล้ว ✓ สินค้าในระบบ ${set.rows.length.toLocaleString()} รายการ · เพิ่มใหม่ ${fresh.length.toLocaleString()} · ซ่อนของเก่า ${hide.length.toLocaleString()}${fails.length ? ` · ไม่สำเร็จ ${fails.length} (${fails.slice(0, 3).join(', ')})` : ''}`);
+      setPartial(fails.length > 0);
+      setResult(`${fails.length ? 'เสร็จบางส่วน ⚠' : 'เสร็จแล้ว ✓'} สินค้าในระบบ ${set.rows.length.toLocaleString()} รายการ · เพิ่มใหม่ ${fresh.length.toLocaleString()} · ซ่อนของเก่า ${hide.length.toLocaleString()}${fails.length ? ` · ไม่สำเร็จ ${fails.length} (${fails.slice(0, 3).join(', ')})` : ''}`);
     } catch (e) { setErr(e instanceof Error ? e.message : 'ผิดพลาด'); } finally { setBusy(false); setStep(''); }
   };
 
@@ -154,7 +156,7 @@ export function MasterSetTab({ canEdit }: { canEdit: boolean }) {
         </CardBody></Card>
       )}
       {err && <p className="flex items-center gap-2 rounded-2xl bg-red-500/10 p-3 text-sm text-[var(--danger)]"><AlertTriangle className="h-4 w-4 shrink-0" />{err}</p>}
-      {result && <p className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4 shrink-0" />{result}</p>}
+      {result && <p className={`flex items-center gap-2 rounded-2xl p-3 text-sm font-semibold ${partial ? 'bg-amber-500/10 text-amber-800 dark:text-amber-200' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}`}>{partial ? <AlertTriangle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}<span>{result}{partial && <><br />กดเลือกไฟล์แล้วนำเข้าอีกครั้งได้เลย ตัวที่สำเร็จแล้วจะไม่ซ้ำ</>}</span></p>}
 
       <PurgeOld refreshKey={result} />
 
