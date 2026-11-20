@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { PackageCheck, AlertTriangle, CheckCircle2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { PackageCheck, AlertTriangle, CheckCircle2, Trash2, Upload } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Card, CardBody, Button, Modal } from '@/components/ui';
 
@@ -156,6 +156,8 @@ export function MasterSetTab({ canEdit }: { canEdit: boolean }) {
       {err && <p className="flex items-center gap-2 rounded-2xl bg-red-500/10 p-3 text-sm text-[var(--danger)]"><AlertTriangle className="h-4 w-4 shrink-0" />{err}</p>}
       {result && <p className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4 shrink-0" />{result}</p>}
 
+      <PurgeOld refreshKey={result} />
+
       {ask && info && (
         <Modal open onClose={() => setAsk(false)} title="ยืนยันใช้ชุดสินค้าใหม่" tone="warn" icon={<AlertTriangle size={20} />}
           footer={<><Button variant="tertiary" onClick={() => setAsk(false)}>ยกเลิก</Button><Button onClick={run} disabled={text !== CONFIRM}>เริ่มนำเข้า</Button></>}>
@@ -173,5 +175,84 @@ export function MasterSetTab({ canEdit }: { canEdit: boolean }) {
         </Modal>
       )}
     </div>
+  );
+}
+
+const PURGE = 'ลบถาวร';
+
+/**
+ * Permanently delete products hidden by the import (status inactive).
+ * Their lots, images and stock movements go with them (ON DELETE CASCADE); sale records stay, unlinked (SET NULL).
+ */
+function PurgeOld({ refreshKey }: { refreshKey: string }) {
+  const [ids, setIds] = useState<string[] | null>(null);
+  const [ask, setAsk] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(0);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const count = useCallback(async () => {
+    const out: string[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from('products').select('id').eq('status', 'inactive').range(from, from + 999);
+      if (error) { setMsg({ ok: false, text: error.message }); return; }
+      out.push(...(data ?? []).map((r) => r.id as string));
+      if (!data || data.length < 1000) break;
+    }
+    setIds(out);
+  }, []);
+  useEffect(() => { count(); }, [count, refreshKey]);
+
+  const run = async () => {
+    if (!ids?.length) return;
+    setAsk(false); setText(''); setBusy(true); setDone(0); setMsg(null);
+    let ok = 0; const failed: string[] = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      const { error } = await supabase.from('products').delete().in('id', chunk);
+      if (!error) ok += chunk.length;
+      else {
+        // One by one, so a single product still linked somewhere does not stop the rest.
+        for (const id of chunk) { const r = await supabase.from('products').delete().eq('id', id); if (r.error) failed.push(r.error.message); else ok++; }
+      }
+      setDone(Math.min(ids.length, i + 50));
+    }
+    setBusy(false);
+    setMsg(failed.length ? { ok: false, text: `ลบแล้ว ${ok.toLocaleString()} รายการ · ลบไม่ได้ ${failed.length} (${failed[0]})` } : { ok: true, text: `ลบสินค้าเก่าแล้ว ${ok.toLocaleString()} รายการ ✓` });
+    count();
+  };
+
+  const n = ids?.length ?? 0;
+  return (
+    <Card>
+      <CardBody>
+        <div className="flex items-start gap-3">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-red-500/10 text-[var(--danger)]"><Trash2 className="h-6 w-6" /></span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-bold text-[var(--ink)]">ลบสินค้าเก่าทิ้งถาวร</h3>
+            <p className="mt-1 text-sm text-[var(--ink-3)]">สินค้าที่ถูกซ่อนตอนนำเข้าชุดใหม่ (ไม่อยู่ในชุดใหม่) ตอนนี้มี <b className="text-[var(--ink)]">{ids === null ? '…' : n.toLocaleString()}</b> รายการ</p>
+            <ul className="mt-2 space-y-1 text-sm text-[var(--ink-2)]">
+              <li>• ลบตัวสินค้า ล็อต รูป และประวัติเคลื่อนไหวสต๊อกของสินค้าเหล่านี้</li>
+              <li>• บิลขาย/ออเดอร์เก่ายังอยู่ แค่ไม่ผูกกับสินค้าแล้ว</li>
+              <li>• สินค้าในชุดใหม่ไม่ถูกแตะ · ย้อนกลับไม่ได้</li>
+            </ul>
+            {busy && <p className="mt-3 text-sm font-semibold text-[var(--ink)]">กำลังลบ… {done.toLocaleString()} / {n.toLocaleString()}</p>}
+            {msg && <p className={`mt-3 rounded-xl p-2.5 text-sm font-semibold ${msg.ok ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-[var(--danger)]'}`}>{msg.text}</p>}
+            <div className="mt-4"><Button variant="danger" onClick={() => setAsk(true)} disabled={!n || busy} loading={busy}>ลบสินค้าเก่า {n ? n.toLocaleString() : ''} รายการ</Button></div>
+          </div>
+        </div>
+      </CardBody>
+      {ask && (
+        <Modal open onClose={() => setAsk(false)} title="ลบสินค้าเก่าถาวร?" tone="danger" icon={<Trash2 size={20} />}
+          footer={<><Button variant="tertiary" onClick={() => setAsk(false)}>ยกเลิก</Button><Button variant="danger" onClick={run} disabled={text !== PURGE}>ลบ {n.toLocaleString()} รายการ</Button></>}>
+          <p className="text-sm text-[var(--ink-2)]">จะลบสินค้าที่ซ่อนไว้ {n.toLocaleString()} รายการ พร้อมล็อตและประวัติสต๊อกของมัน ย้อนกลับไม่ได้</p>
+          <label className="mt-3 block">
+            <span className="mb-1 block text-sm font-semibold">พิมพ์ <code className="text-[var(--danger)]">{PURGE}</code> เพื่อยืนยัน</span>
+            <input value={text} onChange={(e) => setText(e.target.value)} className="input-field" placeholder={PURGE} />
+          </label>
+        </Modal>
+      )}
+    </Card>
   );
 }
