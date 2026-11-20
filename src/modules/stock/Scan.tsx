@@ -1,0 +1,469 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Check, FileSpreadsheet, Loader2, Minus, Plus, RotateCcw, ScanBarcode, Settings2, Trash2, Undo2, X } from 'lucide-react';
+import { Button, Modal } from '@/components/ui';
+import { useAuth } from '@/lib/auth';
+import { planWithdraw, qtyOf, receiveTarget, search, type SItem, type SLot } from './data';
+import { Thumb, baht, ease, num, useStock } from './parts';
+import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './scan/channels';
+import { applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
+
+interface Line {
+  key: string; ts: number; mode: Mode; branch: string; branchName: string; ch: Channel; item: SItem;
+  qty: number;          // what the screen shows
+  done: number;         // what is saved in the database
+  parts: Part[];
+  state: 'saving' | 'ok' | 'error' | 'cancelled'; err?: string;
+  sheet: 'off' | 'wait' | 'ok' | 'error'; sheetErr?: string; sheetQty: number;
+}
+
+const LS = { mode: 'aap:scan:mode', branch: 'aap:scan:branch', ch: (m: Mode) => `aap:scan:ch:${m}` };
+const ls = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
+
+/** Short beep: high = saved, low = problem. Like a shop till. */
+let audio: AudioContext | null = null;
+function beep(ok: boolean) {
+  try {
+    audio ??= new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = ok ? 1320 : 220; o.type = ok ? 'sine' : 'square';
+    g.gain.setValueAtTime(0.08, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + (ok ? 0.09 : 0.3));
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + (ok ? 0.1 : 0.32));
+  } catch { /* no audio */ }
+}
+
+let seq = 0;
+
+/**
+ * Scan station: scan → saved at once (web stock), then copied into the เบิกออก / รับเข้า Google Sheet.
+ * In the box: barcode = add · a number (≤ 4 digits) = quantity of the last item · 0 = undo the last item.
+ */
+export function Scan() {
+  const { items, branchList, demo, canEdit, mutate, userName } = useStock();
+  const { activeBranch, user } = useAuth();
+  const [mode, setModeState] = useState<Mode>(() => (ls.get(LS.mode) === 'in' ? 'in' : 'out'));
+  const [branch, setBranchState] = useState<string>(() => ls.get(LS.branch) || activeBranch?.id || branchList[0]?.id || '');
+  const chans = mode === 'out' ? OUT_CHANNELS : IN_CHANNELS;
+  const [chName, setChName] = useState<string>(() => ls.get(LS.ch(mode)) || chans[0].name);
+  const ch = chans.find((c) => c.name === chName) ?? chans[0];
+  const [lines, setLines] = useState<Line[]>([]);
+  const [text, setText] = useState('');
+  const [flash, setFlash] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [urls, setUrls] = useState<{ out: string; in: string }>({ out: '', in: '' });
+  const [setting, setSetting] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const linesRef = useRef<Line[]>([]);
+  const itemsRef = useRef(items);
+  const urlsRef = useRef(urls);
+  const dbQ = useRef(Promise.resolve());
+  const sheetQ = useRef(Promise.resolve());
+  const timers = useRef(new Map<string, number>());
+  itemsRef.current = items; urlsRef.current = urls;
+
+  useEffect(() => { if (!branchList.some((b) => b.id === branch) && branchList[0]) setBranchState(branchList[0].id); }, [branchList, branch]);
+  useEffect(() => { loadSheetUrls().then(setUrls).catch(() => {}); }, []);
+  useEffect(() => { input.current?.focus(); }, [mode, chName, branch]);
+
+  // A scanner types like a keyboard: whatever is focused, send keys to the scan box.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, [contenteditable], [role=dialog]') || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.length === 1) input.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const setMode = (m: Mode) => { setModeState(m); ls.set(LS.mode, m); setChName(ls.get(LS.ch(m)) || (m === 'out' ? OUT_CHANNELS : IN_CHANNELS)[0].name); };
+  const pickCh = (c: Channel) => { setChName(c.name); ls.set(LS.ch(mode), c.name); };
+  const setBranch = (b: string) => { setBranchState(b); ls.set(LS.branch, b); };
+
+  const byCode = useMemo(() => {
+    const m = new Map<string, SItem>();
+    for (const i of items) { if (i.barcode) m.set(i.barcode.trim(), i); if (i.sku) m.set(i.sku.trim(), i); }
+    return m;
+  }, [items]);
+  const hits = useMemo(() => (text.trim().length >= 2 && !/^\d+$/.test(text.trim()) ? search(items, text).slice(0, 6) : []), [items, text]);
+
+  const commit = (next: Line[]) => { linesRef.current = next; setLines(next); };
+  const patch = (key: string, p: Partial<Line>) => commit(linesRef.current.map((l) => (l.key === key ? { ...l, ...p } : l)));
+  const get = (key: string) => linesRef.current.find((l) => l.key === key);
+  const show = (ok: boolean, msg: string) => { beep(ok); setFlash({ ok, msg }); };
+
+  const editItems = (fn: (it: SItem[]) => SItem[]) => { itemsRef.current = fn(itemsRef.current); mutate(fn); };
+
+  /** Demo: same lot rules, in memory only. */
+  const demoParts = (l: Line, item: SItem, diff: number): Part[] => {
+    if (l.mode === 'out') return planWithdraw(item, l.branch, diff, null).map(({ lot, take }) => ({ lotId: lot.id, take, moveId: null }));
+    const t = receiveTarget(item, l.branch);
+    if (t) return [{ lotId: t.id, take: diff, moveId: null }];
+    const id = `local-${Date.now()}`;
+    const newLot: SLot = { id, branch_id: l.branch, name: 'ล็อตใหม่', qty: 0, cost: costOf(item), store: 0, online: { shopee: 0, tiktok: 0, lazada: 0, line: 0 }, expiry: null, created_at: new Date().toISOString() };
+    return [{ lotId: id, take: diff, moveId: null, newLot }];
+  };
+
+  // ---------- sheet: copy the saved quantity into the Google Sheet ----------
+  const syncSheet = useCallback((key: string) => {
+    sheetQ.current = sheetQ.current.then(async () => {
+      const l = get(key);
+      if (!l || l.state === 'saving' || l.state === 'error') return;
+      const url = l.mode === 'out' ? urlsRef.current.out : urlsRef.current.in;
+      if (!url || demo) { patch(key, { sheet: 'off' }); return; }
+      if (l.done === l.sheetQty) { patch(key, { sheet: l.done || l.sheetQty ? 'ok' : 'off' }); return; }
+      const qty = l.done;
+      try {
+        await postSheet(url, qty > 0
+          ? { act: 'set', ts: l.ts, branch: l.branchName, ch: l.ch.name, sku: l.item.sku || l.item.barcode, qty, user: userName }
+          : { act: 'cancel', ts: l.ts, branch: l.branchName, sku: l.item.sku || l.item.barcode });
+        patch(key, { sheet: 'ok', sheetQty: qty, sheetErr: undefined });
+      } catch (e) {
+        patch(key, { sheet: 'error', sheetErr: e instanceof Error ? e.message : 'ส่งชีตไม่สำเร็จ' });
+      }
+    }).catch(() => {});
+  }, [demo, userName]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const laterSheet = (key: string, ms = 1200) => {
+    const t = timers.current.get(key); if (t) window.clearTimeout(t);
+    timers.current.set(key, window.setTimeout(() => { timers.current.delete(key); syncSheet(key); }, ms));
+  };
+
+  // ---------- database: bring "done" up/down to "qty", one change at a time ----------
+  const syncDb = (key: string) => {
+    dbQ.current = dbQ.current.then(async () => {
+      const l = get(key);
+      if (!l) return;
+      const item = itemsRef.current.find((i) => i.id === l.item.id) ?? l.item;
+      const diff = l.qty - l.done;
+      if (diff === 0) { patch(key, { state: l.done ? 'ok' : 'cancelled' }); laterSheet(key); return; }
+      patch(key, { state: 'saving' });
+      try {
+        if (diff > 0) {
+          const parts = demo ? demoParts(l, item, diff)
+            : l.mode === 'out' ? await takeOut(item, l.branch, diff, l.ch, user?.id ?? null) : await putIn(item, l.branch, diff, l.ch, user?.id ?? null);
+          editItems((it) => applyParts(it, item.id, l.mode, parts, 1));
+          const cur = get(key)!;
+          patch(key, { done: cur.done + diff, parts: [...cur.parts, ...parts], state: 'ok', err: undefined });
+        } else {
+          const undone = demo ? (() => { const out: { lotId: string; take: number }[] = []; let left = -diff; for (let i = l.parts.length - 1; i >= 0 && left > 0; i--) { const b = Math.min(left, l.parts[i].take); out.push({ lotId: l.parts[i].lotId, take: b }); left -= b; } return out; })()
+            : await reverse(l.mode, l.parts, -diff);
+          editItems((it) => applyParts(it, item.id, l.mode, undone, -1));
+          // drop the reversed pieces from the end of the parts list
+          const parts = [...l.parts]; let left = -diff;
+          while (left > 0 && parts.length) { const p = parts[parts.length - 1]; if (p.take <= left) { left -= p.take; parts.pop(); } else { parts[parts.length - 1] = { ...p, take: p.take - left }; left = 0; } }
+          const cur = get(key)!;
+          const done = cur.done + diff;
+          patch(key, { done, parts, state: done ? 'ok' : 'cancelled', err: undefined });
+        }
+      } catch (e) {
+        const cur = get(key)!;
+        const msg = e instanceof Error ? e.message.replace(/^.*?: /, '') : 'บันทึกไม่สำเร็จ';
+        patch(key, { qty: cur.done, state: cur.done ? 'ok' : 'error', err: msg });
+        show(false, `${l.item.name}: ${msg}`);
+        return;
+      }
+      laterSheet(key);
+    }).catch(() => {});
+  };
+
+  const setQty = (key: string, qty: number) => {
+    const l = get(key); if (!l || qty < 0) return;
+    if (l.state === 'error' && l.done === 0) { commit(linesRef.current.filter((x) => x.key !== key)); return; }
+    patch(key, { qty, state: 'saving' });
+    syncDb(key);
+  };
+
+  const add = (item: SItem) => {
+    if (!branch) return show(false, 'เลือกสาขาก่อน');
+    const top = linesRef.current[0];
+    // Same item scanned again right away: +1 on the same line (like a till).
+    if (top && top.item.id === item.id && top.mode === mode && top.branch === branch && top.ch.name === ch.name && top.state !== 'cancelled' && !(top.state === 'error' && top.done === 0)) {
+      setQty(top.key, top.qty + 1); show(true, `${item.name} × ${top.qty + 1}`); return;
+    }
+    const key = `s${Date.now()}-${++seq}`;
+    const line: Line = {
+      key, ts: Date.now(), mode, branch, branchName: branchList.find((b) => b.id === branch)?.name ?? '', ch, item,
+      qty: 1, done: 0, parts: [], state: 'saving', sheet: 'wait', sheetQty: 0,
+    };
+    commit([line, ...linesRef.current]);
+    show(true, item.name);
+    syncDb(key);
+  };
+
+  const onEnter = () => {
+    const v = text.trim();
+    setText('');
+    if (!v) return;
+    const top = linesRef.current.find((l) => l.state !== 'cancelled' && !(l.state === 'error' && l.done === 0));
+    if (/^\d{1,4}$/.test(v)) {
+      if (!top) return show(false, 'ยังไม่มีรายการให้แก้จำนวน');
+      const n = Number(v);
+      setQty(top.key, n);
+      show(n > 0, n === 0 ? `ยกเลิก ${top.item.name}` : `${top.item.name} = ${n} ชิ้น`);
+      return;
+    }
+    const hit = byCode.get(v) ?? byCode.get(v.replace(/^0+/, ''));
+    if (hit) return add(hit);
+    const found = search(items, v);
+    if (found.length === 1) return add(found[0]);
+    show(false, found.length ? `เจอ ${found.length} ตัว เลือกจากรายการ` : `ไม่พบสินค้า "${v}"`);
+    if (found.length) setText(v);
+  };
+
+  const hero = lines.find((l) => l.state !== 'cancelled' && !(l.state === 'error' && l.done === 0)) ?? null;
+  const live = lines.filter((l) => l.done > 0);
+  const sum = live.reduce((t, l) => {
+    const unit = l.mode === 'out' ? unitPrice(l.item, l.ch) : costOf(l.item);
+    const sales = unit * l.done, fee = l.mode === 'out' ? (sales * (l.ch.fee ?? 0)) / 100 : 0;
+    return { pcs: t.pcs + l.done, sales: t.sales + sales, fee: t.fee + fee, cost: t.cost + costOf(l.item) * l.done };
+  }, { pcs: 0, sales: 0, fee: 0, cost: 0 });
+  const OUT = mode === 'out';
+  const accent = OUT ? '#DC2626' : '#16A34A';
+  const sheetOn = !!(OUT ? urls.out : urls.in);
+
+  return (
+    <div className="grid gap-4 pb-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="min-w-0 space-y-3">
+        {/* Mode + branch */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="grid flex-1 basis-64 grid-cols-2 gap-1 rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+            {(['out', 'in'] as const).map((m) => {
+              const on = m === mode, c = m === 'out' ? '#DC2626' : '#16A34A';
+              return (
+                <button key={m} onClick={() => setMode(m)} aria-pressed={on}
+                  className={`relative flex min-h-[48px] items-center justify-center gap-2 rounded-xl text-base font-bold transition-colors ${on ? 'text-white' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
+                  {on && <motion.span layoutId="scan-mode" className="absolute inset-0 rounded-xl" style={{ background: c }} transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+                  <span className="relative flex items-center gap-2">{m === 'out' ? <ArrowUpFromLine size={18} /> : <ArrowDownToLine size={18} />}{m === 'out' ? 'เบิกออก' : 'รับเข้า'}</span>
+                </button>
+              );
+            })}
+          </div>
+          <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="สาขา"
+            className="h-[56px] min-w-[150px] flex-1 basis-40 rounded-2xl border-0 bg-[var(--surface)] pl-4 pr-9 text-base font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] focus:ring-2 focus:ring-[var(--brand)] sm:flex-none">
+            {branchList.map((b) => <option key={b.id} value={b.id}>สาขา {b.name}</option>)}
+          </select>
+        </div>
+
+        {/* Channels (remembered until changed) */}
+        <div className="rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-inset ring-[var(--line)]">
+          <p className="mb-2 text-xs font-bold text-[var(--ink-3)]">{OUT ? 'ช่องทางเบิกออก' : 'ประเภทรับเข้า'} · ระบบจำไว้จนกว่าจะเปลี่ยน</p>
+          <div className="no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+            {chans.map((c) => {
+              const on = c.name === ch.name;
+              return (
+                <button key={c.name} onClick={() => pickCh(c)} aria-pressed={on}
+                  className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3 text-sm font-bold transition ${on ? 'scale-[1.04] shadow-md ring-2 ring-offset-2 ring-offset-[var(--surface)]' : 'opacity-75 hover:opacity-100'}`}
+                  style={{ background: c.bg, color: c.fg, ['--tw-ring-color' as string]: accent }}>
+                  {on && <Check size={14} className="-ml-0.5 mr-1 inline" />}{c.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Scan box */}
+        <div className="relative">
+          <div className="flex items-center gap-3 rounded-2xl bg-[var(--surface)] px-4 ring-2 transition-shadow focus-within:shadow-[0_0_0_6px_color-mix(in_srgb,var(--scan)_18%,transparent)]" style={{ ['--tw-ring-color' as string]: accent, ['--scan' as string]: accent }}>
+            <ScanBarcode size={28} style={{ color: accent }} className="shrink-0" />
+            <input ref={input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } if (e.key === 'Escape') setText(''); }}
+              autoFocus inputMode="search" autoComplete="off" spellCheck={false} aria-label="ยิงบาร์โค้ด"
+              placeholder="ยิงบาร์โค้ด หรือพิมพ์ชื่อสินค้า"
+              className="h-16 min-w-0 flex-1 !border-0 bg-transparent p-0 text-2xl [box-shadow:none!important] !outline-none font-bold text-[var(--ink)] placeholder:text-base placeholder:font-medium placeholder:text-[var(--ink-3)] focus:ring-0" />
+            <span className="hidden shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-white sm:block" style={{ background: ch.bg, color: ch.fg }}>{ch.name}</span>
+          </div>
+          <p className="mt-1.5 px-1 text-xs text-[var(--ink-3)]">ยิงซ้ำตัวเดิม = +1 · พิมพ์ตัวเลขแล้ว Enter = แก้จำนวนตัวล่าสุด · พิมพ์ <b>0</b> = ยกเลิกตัวล่าสุด</p>
+          <AnimatePresence>
+            {hits.length > 0 && (
+              <motion.ul initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                className="absolute inset-x-0 top-[68px] z-30 overflow-hidden rounded-2xl bg-[var(--surface)] shadow-xl ring-1 ring-[var(--line)]">
+                {hits.map((i) => (
+                  <li key={i.id}>
+                    <button onClick={() => { setText(''); add(i); input.current?.focus(); }} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[var(--bg)]">
+                      <Thumb item={i} size={40} className="!rounded-xl" />
+                      <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-[var(--ink)]">{i.name}</span><span className="num block text-xs text-[var(--ink-3)]">{i.sku} · มี {num(qtyOf(i, branch))}</span></span>
+                    </button>
+                  </li>
+                ))}
+              </motion.ul>
+            )}
+          </AnimatePresence>
+        </div>
+
+        <AnimatePresence>
+          {flash && (
+            <motion.p key={flash.msg + flash.ok} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} onAnimationComplete={() => window.setTimeout(() => setFlash((f) => (f === flash ? null : f)), 2200)}
+              className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${flash.ok ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-[var(--danger)]'}`}>
+              {flash.ok ? <Check size={16} /> : <AlertCircle size={16} />}<span className="truncate">{flash.msg}</span>
+            </motion.p>
+          )}
+        </AnimatePresence>
+
+        {/* Lines */}
+        <section className="overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
+          <header className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-4 py-2.5">
+            <p className="text-sm font-bold text-[var(--ink)]">รายการที่ยิง <span className="font-normal text-[var(--ink-3)]">({lines.filter((l) => l.done > 0).length})</span></p>
+            <div className="flex items-center gap-1">
+              <SheetBadge on={sheetOn} demo={demo} />
+              {canEdit && <button onClick={() => setSetting(true)} aria-label="ตั้งค่าเชื่อมชีต" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--bg)] hover:text-[var(--ink)]"><Settings2 size={17} /></button>}
+              {lines.some((l) => l.state === 'cancelled' || (l.state === 'error' && l.done === 0)) && (
+                <button onClick={() => commit(linesRef.current.filter((l) => l.done > 0 || l.state === 'saving'))} className="min-h-[36px] rounded-lg px-2 text-xs font-semibold text-[var(--ink-3)] hover:bg-[var(--bg)]">ล้างที่ยกเลิก</button>
+              )}
+            </div>
+          </header>
+          {lines.length === 0 ? (
+            <div className="grid place-items-center gap-2 px-6 py-14 text-center">
+              <span className="grid h-16 w-16 place-items-center rounded-2xl" style={{ background: `${accent}14`, color: accent }}><ScanBarcode size={30} /></span>
+              <p className="font-bold text-[var(--ink)]">พร้อมยิง</p>
+              <p className="text-sm text-[var(--ink-3)]">ยิงบาร์โค้ดได้เลย {OUT ? 'ตัดสต๊อก' : 'เพิ่มสต๊อก'}สาขา {branchList.find((b) => b.id === branch)?.name} ทันที</p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--line)]">
+              <AnimatePresence initial={false}>
+                {lines.map((l) => <Row key={l.key} l={l} onQty={(q) => setQty(l.key, q)} onRetrySheet={() => syncSheet(l.key)} />)}
+              </AnimatePresence>
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* Right: last scanned + totals */}
+      <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
+        <AnimatePresence mode="wait">
+          {hero ? <Hero key={hero.key + hero.qty} l={hero} stock={qtyOf(itemsRef.current.find((i) => i.id === hero.item.id) ?? hero.item, hero.branch)} /> : (
+            <motion.div key="none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="hidden rounded-3xl bg-[var(--surface)] p-6 text-center text-sm text-[var(--ink-3)] ring-1 ring-inset ring-[var(--line)] lg:block">สินค้าที่ยิงล่าสุดจะขึ้นตรงนี้</motion.div>
+          )}
+        </AnimatePresence>
+        <div className="rounded-3xl p-4 text-white shadow-lg" style={{ background: `linear-gradient(150deg, ${accent}, color-mix(in srgb, ${accent} 70%, #000))` }}>
+          <p className="text-sm font-semibold text-white/80">รวมรอบนี้ · {OUT ? 'เบิกออก' : 'รับเข้า'}</p>
+          <p className="num mt-1 text-4xl font-black">{num(sum.pcs)} <span className="text-lg font-bold text-white/80">ชิ้น</span></p>
+          <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+            {OUT ? (<>
+              <dt className="text-white/75">ยอดขาย</dt><dd className="num text-right font-bold">{baht(Math.round(sum.sales))}</dd>
+              <dt className="text-white/75">ค่าธรรมเนียม</dt><dd className="num text-right font-bold">−{baht(Math.round(sum.fee))}</dd>
+              <dt className="text-white/75">รับสุทธิ</dt><dd className="num text-right font-bold">{baht(Math.round(sum.sales - sum.fee))}</dd>
+              <dt className="text-white/75">กำไร</dt><dd className="num text-right text-base font-black">{baht(Math.round(sum.sales - sum.fee - sum.cost))}</dd>
+            </>) : (<>
+              <dt className="text-white/75">ทุนรวม</dt><dd className="num text-right text-base font-black">{baht(Math.round(sum.cost))}</dd>
+            </>)}
+          </dl>
+        </div>
+      </aside>
+
+      {setting && <SheetSettings urls={urls} onClose={() => setSetting(false)} onSaved={(v) => { setUrls(v); setSetting(false); }} />}
+    </div>
+  );
+}
+
+function SheetBadge({ on, demo }: { on: boolean; demo: boolean }) {
+  return (
+    <span title={on ? 'ส่งลงชีตอัตโนมัติ' : 'ยังไม่ได้เชื่อมชีต'} className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold ${on && !demo ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-[var(--bg)] text-[var(--ink-3)]'}`}>
+      <FileSpreadsheet size={13} />{demo ? 'ตัวอย่าง' : on ? 'ส่งลงชีต' : 'ไม่ได้เชื่อมชีต'}
+    </span>
+  );
+}
+
+function Row({ l, onQty, onRetrySheet }: { l: Line; onQty: (q: number) => void; onRetrySheet: () => void }) {
+  const dead = l.state === 'cancelled' || (l.state === 'error' && l.done === 0);
+  const unit = l.mode === 'out' ? unitPrice(l.item, l.ch) : costOf(l.item);
+  const time = new Date(l.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return (
+    <motion.li layout initial={{ opacity: 0, backgroundColor: 'color-mix(in srgb, var(--brand) 14%, transparent)' }} animate={{ opacity: 1, backgroundColor: 'rgba(0,0,0,0)' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.5, ease }}
+      className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4 ${dead ? 'opacity-50' : ''}`}>
+      <Thumb item={l.item} size={46} className="!rounded-xl" />
+      <div className="min-w-0 flex-1 basis-40">
+        <p className={`line-clamp-2 text-[15px] font-semibold leading-snug text-[var(--ink)] ${dead ? 'line-through' : ''}`}>{l.item.name}</p>
+        <p className="num mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-3)]">
+          <span>{time}</span><span>·</span><span>{l.item.sku || l.item.barcode}</span>
+          <span className="rounded px-1.5 py-px text-[10px] font-bold" style={{ background: l.ch.bg, color: l.ch.fg }}>{l.ch.name}</span>
+          {l.err && <span className="font-semibold text-[var(--danger)]">{l.err}</span>}
+        </p>
+      </div>
+      <div className="ml-auto flex items-center gap-2">
+        {!dead && (
+          <div className="flex items-center rounded-xl bg-[var(--bg)] ring-1 ring-inset ring-[var(--line)]">
+            <button onClick={() => onQty(l.qty - 1)} aria-label="ลด" className="grid h-10 w-9 place-items-center text-[var(--ink-2)] hover:text-[var(--ink)]"><Minus size={16} /></button>
+            <span className="num w-8 text-center text-lg font-black text-[var(--ink)]">{l.qty}</span>
+            <button onClick={() => onQty(l.qty + 1)} aria-label="เพิ่ม" className="grid h-10 w-9 place-items-center text-[var(--ink-2)] hover:text-[var(--ink)]"><Plus size={16} /></button>
+          </div>
+        )}
+        <span className="num w-20 text-right text-sm font-bold text-[var(--ink)]">{dead ? (l.state === 'cancelled' ? 'ยกเลิก' : 'ไม่สำเร็จ') : baht(unit * l.qty)}</span>
+        <span className="grid w-5 place-items-center" title={l.state === 'saving' ? 'กำลังบันทึก' : l.state === 'ok' ? 'บันทึกแล้ว' : l.err}>
+          {l.state === 'saving' ? <Loader2 size={16} className="animate-spin text-[var(--ink-3)]" /> : l.state === 'ok' ? <Check size={17} className="text-emerald-600" /> : l.state === 'error' ? <AlertCircle size={17} className="text-[var(--danger)]" /> : <Undo2 size={16} className="text-[var(--ink-3)]" />}
+        </span>
+        <span className="grid w-5 place-items-center">
+          {l.sheet === 'error' ? <button onClick={onRetrySheet} title={`ส่งชีตไม่สำเร็จ: ${l.sheetErr} · กดเพื่อส่งใหม่`}><RotateCcw size={15} className="text-[var(--danger)]" /></button>
+            : l.sheet === 'ok' ? <span title="ลงชีตแล้ว"><FileSpreadsheet size={15} className="text-emerald-600" /></span>
+            : l.sheet === 'wait' && !dead ? <span title="รอส่งลงชีต"><FileSpreadsheet size={15} className="text-[var(--ink-3)] opacity-50" /></span> : null}
+        </span>
+        {!dead && <button onClick={() => onQty(0)} aria-label="ยกเลิกรายการนี้" className="grid h-10 w-10 place-items-center rounded-xl text-[var(--ink-3)] hover:bg-red-500/10 hover:text-[var(--danger)]"><Trash2 size={17} /></button>}
+      </div>
+    </motion.li>
+  );
+}
+
+function Hero({ l, stock }: { l: Line; stock: number }) {
+  const OUT = l.mode === 'out';
+  const unit = OUT ? unitPrice(l.item, l.ch) : costOf(l.item);
+  const sales = unit * l.qty, fee = OUT ? (sales * (l.ch.fee ?? 0)) / 100 : 0, profit = sales - fee - costOf(l.item) * l.qty;
+  return (
+    <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22, ease }}
+      className="overflow-hidden rounded-3xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
+      <div className="grid place-items-center bg-white p-4"><Thumb item={l.item} size={150} className="!rounded-2xl !ring-0" /></div>
+      <div className="space-y-3 p-4">
+        <div>
+          <p className="line-clamp-2 text-lg font-bold leading-snug text-[var(--ink)]">{l.item.name}</p>
+          <p className="num text-xs text-[var(--ink-3)]">{l.item.sku || l.item.barcode} · {l.item.brand}</p>
+        </div>
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold text-[var(--ink-3)]">{OUT ? `ราคา ${l.ch.name}` : 'ทุน/ชิ้น'}</p>
+            <p className="num text-3xl font-black text-[var(--ink)]">{baht(unit, unit % 1 ? 2 : 0)}</p>
+          </div>
+          <p className="num text-right text-sm text-[var(--ink-3)]">× <b className="text-2xl text-[var(--ink)]">{l.qty}</b></p>
+        </div>
+        <dl className="grid grid-cols-2 gap-1.5 text-sm">
+          {OUT && <><dt className="text-[var(--ink-3)]">ค่าธรรมเนียม {l.ch.fee}%</dt><dd className="num text-right font-semibold">−{baht(Math.round(fee))}</dd>
+            <dt className="text-[var(--ink-3)]">กำไร</dt><dd className={`num text-right font-bold ${profit < 0 ? 'text-[var(--danger)]' : 'text-emerald-600'}`}>{baht(Math.round(profit))}</dd></>}
+          <dt className="text-[var(--ink-3)]">คงเหลือสาขา {l.branchName}</dt><dd className={`num text-right text-base font-black ${stock <= 0 ? 'text-[var(--danger)]' : 'text-[var(--ink)]'}`}>{num(stock)}</dd>
+        </dl>
+      </div>
+    </motion.div>
+  );
+}
+
+function SheetSettings({ urls, onClose, onSaved }: { urls: { out: string; in: string }; onClose: () => void; onSaved: (v: { out: string; in: string }) => void }) {
+  const [v, setV] = useState(urls);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const save = async () => {
+    setBusy(true); setMsg('');
+    try {
+      for (const [k, label] of [['out', 'เบิกออก'], ['in', 'รับเข้า']] as const) {
+        if (!v[k].trim()) continue;
+        if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(v[k].trim())) throw new Error(`ลิงก์${label}ต้องขึ้นต้น https://script.google.com และลงท้าย /exec`);
+        const r = await postSheet(v[k].trim(), { act: 'ping' });
+        if (!r.ok) throw new Error(`${label}: ${r.error}`);
+      }
+      await saveSheetUrls(v);
+      onSaved(v);
+    } catch (e) { setMsg(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} title="เชื่อมหน้ายิงกับ Google Sheet" subtitle="ยิงในเว็บแล้วบันทึกลงไฟล์เบิกออก / รับเข้าให้ด้วย" icon={<FileSpreadsheet size={20} />} size="md"
+      footer={<><Button variant="tertiary" onClick={onClose}>ปิด</Button><Button onClick={save} loading={busy}>ทดสอบแล้วบันทึก</Button></>}>
+      <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-[var(--ink-2)]">
+        <li>เปิดไฟล์ 2-เบิกออก → ส่วนขยาย → Apps Script (โค้ดเวอร์ชันล่าสุด)</li>
+        <li>กด <b>ทำให้ใช้งานได้ → การทำให้ใช้งานได้รายการใหม่</b> → เลือกประเภท <b>เว็บแอป</b></li>
+        <li>เรียกใช้ในฐานะ <b>ฉัน</b> · ผู้ที่มีสิทธิ์เข้าถึง <b>ทุกคน</b> → ทำให้ใช้งานได้ → คัดลอก URL มาวางด้านล่าง</li>
+        <li>ทำแบบเดียวกันกับไฟล์ 3-รับเข้า</li>
+      </ol>
+      {(['out', 'in'] as const).map((k) => (
+        <label key={k} className="mb-3 block">
+          <span className="mb-1 block text-sm font-semibold text-[var(--ink-2)]">ลิงก์เว็บแอป ไฟล์{k === 'out' ? 'เบิกออก' : 'รับเข้า'}</span>
+          <input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} placeholder="https://script.google.com/macros/s/…/exec" className="input-field" />
+        </label>
+      ))}
+      {msg && <p className="flex items-center gap-2 rounded-xl bg-red-500/10 p-2.5 text-sm text-[var(--danger)]"><X size={15} />{msg}</p>}
+    </Modal>
+  );
+}

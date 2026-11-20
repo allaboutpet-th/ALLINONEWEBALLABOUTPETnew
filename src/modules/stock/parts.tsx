@@ -25,6 +25,10 @@ export interface StockApi {
   withdraw: (branch: string, channel: WithdrawType, lines: WithdrawLine[]) => Promise<void>;
   saveProduct: (id: string | null, p: ProductInput) => Promise<void>;
   quickEdit: (ids: string[], v: { min?: number; brand?: string; category?: string; store?: number; online?: Partial<Online> }) => Promise<void>;
+  /** Change items in memory (after a write that is already saved), no reload. */
+  mutate: (fn: (items: SItem[]) => SItem[]) => void;
+  /** Shown in the sheet history as who scanned. */
+  userName: string;
   open: (item: SItem) => void;
   edit: (item: SItem | null) => void;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpFromLine, FlaskConical, LayoutDashboard, Package, RefreshCw } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, FlaskConical, LayoutDashboard, Package, RefreshCw, ScanBarcode } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { setHash } from '@/lib/hash';
@@ -16,9 +16,11 @@ import { Products, type Filter } from './Products';
 import { ProductSheet } from './ProductSheet';
 import { ProductForm } from './ProductForm';
 import { Desk } from './Desk';
+import { Scan } from './Scan';
 
-type Tab = 'overview' | 'products' | 'receive' | 'withdraw';
+type Tab = 'scan' | 'overview' | 'products' | 'receive' | 'withdraw';
 const TABS: { key: Tab; label: string; icon: typeof Package }[] = [
+  { key: 'scan', label: 'ยิงสินค้า', icon: ScanBarcode },
   { key: 'overview', label: 'ภาพรวม', icon: LayoutDashboard },
   { key: 'products', label: 'สินค้า', icon: Package },
   { key: 'receive', label: 'รับเข้า', icon: ArrowDownToLine },
@@ -26,7 +28,7 @@ const TABS: { key: Tab; label: string; icon: typeof Package }[] = [
 ];
 
 export function Stock() {
-  const { access, branches, user } = useAuth();
+  const { access, branches, user, profile } = useAuth();
   const [tab, setTab] = useState<Tab>(() => {
     const h = window.location.hash.replace('#stk-', '') as Tab;
     return TABS.some((t) => t.key === h) ? h : 'overview';
@@ -92,6 +94,8 @@ export function Stock() {
       }
       await quickEditDb(ids, v); await reload();
     },
+    mutate: (fn) => setItems(fn),
+    userName: 'เว็บ:' + (profile?.nickname || profile?.full_name || user?.email?.split('@')[0] || ''),
     open: (i) => setOpenId(i.id),
     edit: (i) => setEditing(i),
   };
@@ -111,7 +115,7 @@ export function Stock() {
           </header>
 
           {/* Tabs */}
-          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-5 gap-1 rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
             {TABS.map((t) => {
               const on = t.key === tab;
               return (
@@ -137,6 +141,7 @@ export function Stock() {
           ) : (
             <AnimatePresence mode="wait">
               <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.28, ease }}>
+                {tab === 'scan' && <Scan />}
                 {tab === 'overview' && <Overview onFilter={(f) => { setFilter(f); go('products'); }} />}
                 {tab === 'products' && <Products filter={filter} setFilter={setFilter} />}
                 {(tab === 'receive' || tab === 'withdraw') && <Desk key={tab} mode={tab} seed={seed} onSeedUsed={() => setSeed(null)} />}
