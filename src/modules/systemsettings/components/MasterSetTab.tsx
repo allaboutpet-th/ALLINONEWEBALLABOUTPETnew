@@ -180,6 +180,18 @@ export function MasterSetTab({ canEdit }: { canEdit: boolean }) {
 
 const PURGE = 'ลบถาวร';
 
+/** Records that point at a product. Daily sales totals (sales_records) do not, so they are never touched. */
+const LINKED: { table: string; label: string }[] = [
+  { table: 'partner_bills', label: 'บิลขายรอวางบิล / บัดดี้' },
+  { table: 'online_order_items', label: 'รายการในออเดอร์ออนไลน์' },
+  { table: 'returns', label: 'คืนสินค้า (หน้าร้าน)' },
+  { table: 'cs_returns', label: 'คืนสินค้า (บริการลูกค้า)' },
+  { table: 'cs_claims', label: 'เคลมสินค้า' },
+  { table: 'purchase_request_items', label: 'รายการขอซื้อ' },
+  { table: 'purchase_order_items', label: 'รายการสั่งซื้อ' },
+];
+const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+
 /**
  * Permanently delete products hidden by the import (status inactive).
  * Their lots, images and stock movements go with them (ON DELETE CASCADE); sale records stay, unlinked (SET NULL).
@@ -191,6 +203,22 @@ function PurgeOld({ refreshKey }: { refreshKey: string }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(0);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [linked, setLinked] = useState<Record<string, number | null>>({});
+  const [pick, setPick] = useState<Record<string, boolean>>(() => Object.fromEntries(LINKED.map((l) => [l.table, true])));
+
+  /** How many linked records each table holds for the hidden products. */
+  const countLinked = async (list: string[]) => {
+    setLinked(Object.fromEntries(LINKED.map((l) => [l.table, null])));
+    for (const l of LINKED) {
+      let n = 0;
+      for (const c of chunks(list, 100)) {
+        const { count: k, error } = await supabase.from(l.table).select('id', { count: 'exact', head: true }).in('product_id', c);
+        if (error) { n = -1; break; }
+        n += k ?? 0;
+      }
+      setLinked((x) => ({ ...x, [l.table]: n }));
+    }
+  };
 
   const count = useCallback(async () => {
     const out: string[] = [];
@@ -208,6 +236,21 @@ function PurgeOld({ refreshKey }: { refreshKey: string }) {
     if (!ids?.length) return;
     setAsk(false); setText(''); setBusy(true); setDone(0); setMsg(null);
     let ok = 0; const failed: string[] = [];
+    let gone = 0; const linkFail: string[] = [];
+    for (const l of LINKED) {
+      if (!pick[l.table] || !linked[l.table]) continue;
+      let left = 0, err = '';
+      for (const c of chunks(ids, 100)) {
+        const { error } = await supabase.from(l.table).delete().in('product_id', c);
+        if (error) { err = error.message; break; }
+        // Row security can skip rows without an error: count what is still there.
+        const { count: k } = await supabase.from(l.table).select('id', { count: 'exact', head: true }).in('product_id', c);
+        left += k ?? 0;
+      }
+      if (err) linkFail.push(`${l.label}: ${err}`);
+      else if (left) linkFail.push(`${l.label}: ลบไม่ได้ ${left} รายการ (ไม่มีสิทธิ์ลบ)`);
+      gone += Math.max(0, (linked[l.table] ?? 0) - left);
+    }
     for (let i = 0; i < ids.length; i += 50) {
       const chunk = ids.slice(i, i + 50);
       const { error } = await supabase.from('products').delete().in('id', chunk);
@@ -219,7 +262,9 @@ function PurgeOld({ refreshKey }: { refreshKey: string }) {
       setDone(Math.min(ids.length, i + 50));
     }
     setBusy(false);
-    setMsg(failed.length ? { ok: false, text: `ลบแล้ว ${ok.toLocaleString()} รายการ · ลบไม่ได้ ${failed.length} (${failed[0]})` } : { ok: true, text: `ลบสินค้าเก่าแล้ว ${ok.toLocaleString()} รายการ ✓` });
+    const extra = gone ? ` · ลบรายการที่ผูกไว้ ${gone.toLocaleString()} รายการ` : '';
+    const bad = [...failed.length ? [`สินค้าลบไม่ได้ ${failed.length} (${failed[0]})`] : [], ...linkFail];
+    setMsg(bad.length ? { ok: false, text: `ลบสินค้าแล้ว ${ok.toLocaleString()} รายการ${extra} · ${bad.join(' · ')}` } : { ok: true, text: `ลบสินค้าเก่าแล้ว ${ok.toLocaleString()} รายการ${extra} ✓ (บันทึกยอดขายยังอยู่ครบ)` });
     count();
   };
 
@@ -234,12 +279,13 @@ function PurgeOld({ refreshKey }: { refreshKey: string }) {
             <p className="mt-1 text-sm text-[var(--ink-3)]">สินค้าที่ถูกซ่อนตอนนำเข้าชุดใหม่ (ไม่อยู่ในชุดใหม่) ตอนนี้มี <b className="text-[var(--ink)]">{ids === null ? '…' : n.toLocaleString()}</b> รายการ</p>
             <ul className="mt-2 space-y-1 text-sm text-[var(--ink-2)]">
               <li>• ลบตัวสินค้า ล็อต รูป และประวัติเคลื่อนไหวสต๊อกของสินค้าเหล่านี้</li>
-              <li>• บิลขาย/ออเดอร์เก่ายังอยู่ แค่ไม่ผูกกับสินค้าแล้ว</li>
+              <li>• เลือกได้ว่าจะลบบิล/ออเดอร์/เคลม ที่ผูกกับสินค้าเก่าไปด้วยไหม</li>
+              <li>• <b>บันทึกยอดขายรายวันที่พนักงานกรอก ไม่ถูกลบ</b></li>
               <li>• สินค้าในชุดใหม่ไม่ถูกแตะ · ย้อนกลับไม่ได้</li>
             </ul>
             {busy && <p className="mt-3 text-sm font-semibold text-[var(--ink)]">กำลังลบ… {done.toLocaleString()} / {n.toLocaleString()}</p>}
             {msg && <p className={`mt-3 rounded-xl p-2.5 text-sm font-semibold ${msg.ok ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-[var(--danger)]'}`}>{msg.text}</p>}
-            <div className="mt-4"><Button variant="danger" onClick={() => setAsk(true)} disabled={!n || busy} loading={busy}>ลบสินค้าเก่า {n ? n.toLocaleString() : ''} รายการ</Button></div>
+            <div className="mt-4"><Button variant="danger" onClick={() => { setAsk(true); if (ids) countLinked(ids); }} disabled={!n || busy} loading={busy}>ลบสินค้าเก่า {n ? n.toLocaleString() : ''} รายการ</Button></div>
           </div>
         </div>
       </CardBody>
@@ -247,6 +293,22 @@ function PurgeOld({ refreshKey }: { refreshKey: string }) {
         <Modal open onClose={() => setAsk(false)} title="ลบสินค้าเก่าถาวร?" tone="danger" icon={<Trash2 size={20} />}
           footer={<><Button variant="tertiary" onClick={() => setAsk(false)}>ยกเลิก</Button><Button variant="danger" onClick={run} disabled={text !== PURGE}>ลบ {n.toLocaleString()} รายการ</Button></>}>
           <p className="text-sm text-[var(--ink-2)]">จะลบสินค้าที่ซ่อนไว้ {n.toLocaleString()} รายการ พร้อมล็อตและประวัติสต๊อกของมัน ย้อนกลับไม่ได้</p>
+          <p className="mt-3 text-sm font-semibold text-[var(--ink)]">ลบรายการที่ผูกกับสินค้าเก่าด้วย:</p>
+          <ul className="mt-1.5 divide-y divide-[var(--line)] rounded-xl ring-1 ring-inset ring-[var(--line)]">
+            {LINKED.map((l) => {
+              const k = linked[l.table];
+              return (
+                <li key={l.table}>
+                  <label className="flex min-h-[44px] cursor-pointer items-center gap-3 px-3">
+                    <input type="checkbox" checked={!!pick[l.table]} disabled={!k} onChange={(e) => setPick({ ...pick, [l.table]: e.target.checked })} className="h-5 w-5 rounded" />
+                    <span className="flex-1 text-sm text-[var(--ink-2)]">{l.label}</span>
+                    <span className={`num text-sm font-bold ${k ? 'text-[var(--danger)]' : 'text-[var(--ink-3)]'}`}>{k === null || k === undefined ? '…' : k < 0 ? 'ไม่มีสิทธิ์อ่าน' : `${k.toLocaleString()} รายการ`}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">บันทึกยอดขายรายวัน (หน้าบันทึกยอดขาย) ไม่ผูกกับสินค้า จะไม่ถูกลบ</p>
           <label className="mt-3 block">
             <span className="mb-1 block text-sm font-semibold">พิมพ์ <code className="text-[var(--danger)]">{PURGE}</code> เพื่อยืนยัน</span>
             <input value={text} onChange={(e) => setText(e.target.value)} className="input-field" placeholder={PURGE} />
