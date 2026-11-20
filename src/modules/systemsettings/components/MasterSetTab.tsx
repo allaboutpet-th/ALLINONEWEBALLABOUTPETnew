@@ -77,7 +77,7 @@ export function MasterSetTab({ canEdit }: { canEdit: boolean }) {
       const bySku = new Map<string, string>();
       for (const p of cur) { const k = p.sku ?? p.barcode; if (k && !bySku.has(k)) bySku.set(k, p.id); }
       const skus = new Set(set.rows.map((r) => r.sku));
-      const row = (r: Row) => ({ name: r.name, brand: r.company, category: r.company, sku: r.sku, barcode: r.sku, image_url: r.image || null, min_stock_alert: r.min || 0, status: 'active' });
+      const row = (r: Row) => ({ name: r.name, brand: r.company, category: r.company, sku: r.sku, barcode: r.sku, ...(r.image ? { image_url: r.image } : {}), min_stock_alert: r.min || 0, status: 'active' });
       const prices = (r: Row) => ({ cost_price: r.cost, sell_price: r.store, price_storefront: r.store, price_shopee: r.shopee || 0, price_lazada: r.lazada || 0, price_tiktok: r.tiktok || 0 }); // lot prices are NOT NULL
 
       // 1) hide products that are not in the new set
