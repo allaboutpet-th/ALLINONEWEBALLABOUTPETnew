@@ -90,7 +90,18 @@ export function Scan() {
     for (const i of items) { if (i.barcode) m.set(i.barcode.trim(), i); if (i.sku) m.set(i.sku.trim(), i); }
     return m;
   }, [items]);
-  const hits = useMemo(() => (text.trim().length >= 2 && !/^\d+$/.test(text.trim()) ? search(items, text).slice(0, 6) : []), [items, text]);
+  const isDigits = /^\d+$/.test(text.trim());
+  // While typing: digits → products whose barcode/SKU contains them (starts with first), words → name search.
+  const hits = useMemo(() => {
+    const t = text.trim();
+    if (t.length < 2) return [];
+    if (!/^\d+$/.test(t)) return search(items, t).slice(0, 6);
+    const rank = (c: string) => (c.startsWith(t) ? 3 : c.endsWith(t) ? 2 : c.includes(t) ? 1 : 0);
+    return items.map((i) => ({ i, r: Math.max(rank(i.barcode || ''), rank(i.sku || '')) })).filter((x) => x.r > 0)
+      .sort((a, b) => b.r - a.r || (a.i.barcode || a.i.sku).length - (b.i.barcode || b.i.sku).length).slice(0, 6).map((x) => x.i);
+  }, [items, text]);
+  const [hi, setHi] = useState(-1);
+  useEffect(() => setHi(-1), [text]);
 
   const commit = (next: Line[]) => { linesRef.current = next; setLines(next); };
   const patch = (key: string, p: Partial<Line>) => commit(linesRef.current.map((l) => (l.key === key ? { ...l, ...p } : l)));
@@ -210,7 +221,7 @@ export function Scan() {
     }
     const hit = byCode.get(v) ?? byCode.get(v.replace(/^0+/, ''));
     if (hit) return add(hit);
-    const found = search(items, v);
+    const found = /^\d+$/.test(v) ? items.filter((i) => (i.barcode || '').includes(v) || (i.sku || '').includes(v)) : search(items, v);
     if (found.length === 1) return add(found[0]);
     show(false, found.length ? `เจอ ${found.length} ตัว เลือกจากรายการ` : `ไม่พบสินค้า "${v}"`);
     if (found.length) setText(v);
@@ -291,7 +302,12 @@ export function Scan() {
         <div className="relative">
           <div className="flex items-center gap-3 rounded-2xl bg-[var(--surface)] px-4 ring-2 transition-shadow focus-within:shadow-[0_0_0_6px_color-mix(in_srgb,var(--scan)_18%,transparent)]" style={{ ['--tw-ring-color' as string]: accent, ['--scan' as string]: accent }}>
             <ScanBarcode size={28} style={{ color: accent }} className="shrink-0" />
-            <input ref={input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } if (e.key === 'Escape') setText(''); }}
+            <input ref={input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
+                if (e.key === 'ArrowDown' && hits.length) { e.preventDefault(); setHi((h) => Math.min(hits.length - 1, h + 1)); }
+                if (e.key === 'ArrowUp' && hits.length) { e.preventDefault(); setHi((h) => Math.max(-1, h - 1)); }
+                if (e.key === 'Enter') { e.preventDefault(); if (hi >= 0 && hits[hi]) { setText(''); add(hits[hi]); } else onEnter(); }
+                if (e.key === 'Escape') setText('');
+              }}
               autoFocus inputMode="search" autoComplete="off" spellCheck={false} aria-label="ยิงบาร์โค้ด"
               placeholder="ยิงบาร์โค้ด หรือพิมพ์ชื่อสินค้า"
               className="h-16 min-w-0 flex-1 !border-0 bg-transparent p-0 text-2xl [box-shadow:none!important] !outline-none font-bold text-[var(--ink)] placeholder:text-base placeholder:font-medium placeholder:text-[var(--ink-3)] focus:ring-0" />
@@ -302,11 +318,15 @@ export function Scan() {
             {hits.length > 0 && (
               <motion.ul initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
                 className="absolute inset-x-0 top-[68px] z-30 overflow-hidden rounded-2xl bg-[var(--surface)] shadow-xl ring-1 ring-[var(--line)]">
-                {hits.map((i) => (
+                {isDigits && text.trim().length <= 4 && lines.some((l) => l.done > 0) && (
+                  <li className="border-b border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--ink-3)]">กด Enter = ตั้งจำนวนตัวล่าสุดเป็น <b className="text-[var(--ink)]">{Number(text.trim())}</b> · หรือแตะเลือกสินค้าด้านล่าง</li>
+                )}
+                {hits.map((i, n) => (
                   <li key={i.id}>
-                    <button onClick={() => { setText(''); add(i); input.current?.focus(); }} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[var(--bg)]">
+                    <button onMouseDown={(e) => e.preventDefault()} onClick={() => { setText(''); add(i); input.current?.focus(); }}
+                      className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[var(--bg)] ${n === hi ? 'bg-[var(--brand-50)]' : ''}`}>
                       <Thumb item={i} size={40} className="!rounded-xl" />
-                      <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-[var(--ink)]">{i.name}</span><span className="num block text-xs text-[var(--ink-3)]">{i.sku} · มี {num(qtyOf(i, branch))}</span></span>
+                      <span className="min-w-0 flex-1"><span className="block truncate font-semibold text-[var(--ink)]">{i.name}</span><span className="num block text-xs text-[var(--ink-3)]"><Mark code={i.barcode || i.sku} q={isDigits ? text.trim() : ''} /> · มี {num(qtyOf(i, branch))}</span></span>
                     </button>
                   </li>
                 ))}
@@ -378,6 +398,13 @@ export function Scan() {
       {setting && <SheetSettings urls={urls} onClose={() => setSetting(false)} onSaved={(v) => { setUrls(v); setSetting(false); }} />}
     </div>
   );
+}
+
+/** Barcode with the typed digits highlighted. */
+function Mark({ code, q }: { code: string; q: string }) {
+  const at = q ? code.indexOf(q) : -1;
+  if (at < 0) return <>{code}</>;
+  return <>{code.slice(0, at)}<mark className="rounded bg-amber-300/60 px-0.5 font-bold text-[var(--ink)]">{code.slice(at, at + q.length)}</mark>{code.slice(at + q.length)}</>;
 }
 
 function SheetBadge({ on, demo }: { on: boolean; demo: boolean }) {
