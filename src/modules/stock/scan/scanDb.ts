@@ -21,7 +21,7 @@ const reread = async (lotId: string, fallback: number) => {
 };
 
 /** Take `qty` out of a branch (soonest expiry first). Throws before writing when there is not enough. */
-export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, userId: string | null): Promise<Part[]> {
+export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null): Promise<Part[]> {
   const plan = planWithdraw(item, branch, qty, null);
   const unit = unitPrice(item, ch);
   const parts: Part[] = [];
@@ -32,7 +32,7 @@ export async function takeOut(item: SItem, branch: string, qty: number, ch: Chan
     if (error) throw new Error(error.message);
     const { data } = await supabase.from('stock_movements').insert({
       product_id: item.id, lot_id: lot.id, branch_id: branch, movement_type: 'withdraw', quantity: take, unit_cost: lot.cost,
-      withdraw_type: ch.wt ?? 'adjust', unit_price: unit, total_amount: unit * take, reason: `ยิงเบิก · ${ch.name}`, created_by: userId,
+      withdraw_type: ch.wt ?? 'adjust', unit_price: unit, total_amount: unit * take, reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}`, created_by: userId,
     }).select('id').single();
     parts.push({ lotId: lot.id, take, moveId: (data as { id: string } | null)?.id ?? null });
   }
@@ -40,7 +40,7 @@ export async function takeOut(item: SItem, branch: string, qty: number, ch: Chan
 }
 
 /** Put `qty` into a branch: newest lot there, or a new lot named for this month with the latest prices. */
-export async function putIn(item: SItem, branch: string, qty: number, ch: Channel, userId: string | null): Promise<Part[]> {
+export async function putIn(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null): Promise<Part[]> {
   const target = receiveTarget(item, branch);
   let lotId: string, cost: number, newLot: SLot | undefined;
   if (target) {
@@ -60,7 +60,7 @@ export async function putIn(item: SItem, branch: string, qty: number, ch: Channe
     newLot = { id: row.id, branch_id: branch, name, qty: 0, cost: p.cost, store: p.store, online: p.online, expiry: null, created_at: row.created_at };
   }
   const { data } = await supabase.from('stock_movements').insert({
-    product_id: item.id, lot_id: lotId, branch_id: branch, movement_type: 'receive', quantity: qty, unit_cost: cost, reason: `ยิงรับ · ${ch.name}`, created_by: userId,
+    product_id: item.id, lot_id: lotId, branch_id: branch, movement_type: 'receive', quantity: qty, unit_cost: cost, reason: `ยิงรับ · ${ch.name} · ล็อต${lot}`, created_by: userId,
   }).select('id').single();
   return [{ lotId, take: qty, moveId: (data as { id: string } | null)?.id ?? null, newLot }];
 }
@@ -120,7 +120,7 @@ export async function saveSheetUrls(v: { out: string; in: string }) {
   if (error) throw new Error(error.message.includes('app_settings') ? 'ฐานข้อมูลยังไม่มีตาราง app_settings' : error.message);
 }
 
-export interface SheetMsg { act: 'set' | 'cancel' | 'ping'; ts?: number; branch?: string; ch?: string; sku?: string; qty?: number; user?: string }
+export interface SheetMsg { act: 'set' | 'cancel' | 'ping'; ts?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string }
 
 /** Post to the sheet's Apps Script. text/plain keeps it a simple request (Apps Script cannot answer a CORS preflight). */
 export async function postSheet(url: string, msg: SheetMsg): Promise<{ ok: boolean; error?: string; after?: number; sheet?: string }> {

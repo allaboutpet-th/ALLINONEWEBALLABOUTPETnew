@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Check, FileSpreadsheet, Loader2, Minus, Plus, RotateCcw, ScanBarcode, Settings2, Trash2, Undo2, X } from 'lucide-react';
+import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, FileSpreadsheet, Loader2, Minus, Plus, RotateCcw, ScanBarcode, Settings2, Trash2, Undo2, X } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { planWithdraw, qtyOf, receiveTarget, search, type SItem, type SLot } from './data';
@@ -9,7 +9,7 @@ import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './scan/channels';
 import { applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
 
 interface Line {
-  key: string; ts: number; mode: Mode; branch: string; branchName: string; ch: Channel; item: SItem;
+  key: string; ts: number; mode: Mode; branch: string; branchName: string; ch: Channel; lot: Lot; item: SItem;
   qty: number;          // what the screen shows
   done: number;         // what is saved in the database
   parts: Part[];
@@ -17,7 +17,9 @@ interface Line {
   sheet: 'off' | 'wait' | 'ok' | 'error'; sheetErr?: string; sheetQty: number;
 }
 
-const LS = { mode: 'aap:scan:mode', branch: 'aap:scan:branch', ch: (m: Mode) => `aap:scan:ch:${m}` };
+const LS = { mode: 'aap:scan:mode', branch: 'aap:scan:branch', ch: (m: Mode) => `aap:scan:ch:${m}`, lot: (m: Mode) => `aap:scan:lot:${m}` };
+const LOTS = ['ใหม่', 'เก่า'] as const;
+type Lot = (typeof LOTS)[number];
 const ls = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 /** Short beep: high = saved, low = problem. Like a shop till. */
@@ -46,6 +48,9 @@ export function Scan() {
   const chans = mode === 'out' ? OUT_CHANNELS : IN_CHANNELS;
   const [chName, setChName] = useState<string>(() => ls.get(LS.ch(mode)) || chans[0].name);
   const ch = chans.find((c) => c.name === chName) ?? chans[0];
+  const lotOf = (m: Mode): Lot => (ls.get(LS.lot(m)) === 'เก่า' ? 'เก่า' : 'ใหม่');
+  const [lot, setLot] = useState<Lot>(() => lotOf(mode));
+  const [picking, setPicking] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState('');
   const [flash, setFlash] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -75,8 +80,9 @@ export function Scan() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const setMode = (m: Mode) => { setModeState(m); ls.set(LS.mode, m); setChName(ls.get(LS.ch(m)) || (m === 'out' ? OUT_CHANNELS : IN_CHANNELS)[0].name); };
-  const pickCh = (c: Channel) => { setChName(c.name); ls.set(LS.ch(mode), c.name); };
+  const setMode = (m: Mode) => { setModeState(m); ls.set(LS.mode, m); setChName(ls.get(LS.ch(m)) || (m === 'out' ? OUT_CHANNELS : IN_CHANNELS)[0].name); setLot(lotOf(m)); setPicking(false); };
+  const pickCh = (c: Channel) => { setChName(c.name); ls.set(LS.ch(mode), c.name); setPicking(false); input.current?.focus(); };
+  const pickLot = (x: Lot) => { setLot(x); ls.set(LS.lot(mode), x); input.current?.focus(); };
   const setBranch = (b: string) => { setBranchState(b); ls.set(LS.branch, b); };
 
   const byCode = useMemo(() => {
@@ -114,7 +120,7 @@ export function Scan() {
       const qty = l.done;
       try {
         await postSheet(url, qty > 0
-          ? { act: 'set', ts: l.ts, branch: l.branchName, ch: l.ch.name, sku: l.item.sku || l.item.barcode, qty, user: userName }
+          ? { act: 'set', ts: l.ts, branch: l.branchName, ch: l.ch.name, lot: l.lot, sku: l.item.sku || l.item.barcode, qty, user: userName }
           : { act: 'cancel', ts: l.ts, branch: l.branchName, sku: l.item.sku || l.item.barcode });
         patch(key, { sheet: 'ok', sheetQty: qty, sheetErr: undefined });
       } catch (e) {
@@ -140,7 +146,7 @@ export function Scan() {
       try {
         if (diff > 0) {
           const parts = demo ? demoParts(l, item, diff)
-            : l.mode === 'out' ? await takeOut(item, l.branch, diff, l.ch, user?.id ?? null) : await putIn(item, l.branch, diff, l.ch, user?.id ?? null);
+            : l.mode === 'out' ? await takeOut(item, l.branch, diff, l.ch, l.lot, user?.id ?? null) : await putIn(item, l.branch, diff, l.ch, l.lot, user?.id ?? null);
           editItems((it) => applyParts(it, item.id, l.mode, parts, 1));
           const cur = get(key)!;
           patch(key, { done: cur.done + diff, parts: [...cur.parts, ...parts], state: 'ok', err: undefined });
@@ -177,12 +183,12 @@ export function Scan() {
     if (!branch) return show(false, 'เลือกสาขาก่อน');
     const top = linesRef.current[0];
     // Same item scanned again right away: +1 on the same line (like a till).
-    if (top && top.item.id === item.id && top.mode === mode && top.branch === branch && top.ch.name === ch.name && top.state !== 'cancelled' && !(top.state === 'error' && top.done === 0)) {
+    if (top && top.item.id === item.id && top.mode === mode && top.branch === branch && top.ch.name === ch.name && top.lot === lot && top.state !== 'cancelled' && !(top.state === 'error' && top.done === 0)) {
       setQty(top.key, top.qty + 1); show(true, `${item.name} × ${top.qty + 1}`); return;
     }
     const key = `s${Date.now()}-${++seq}`;
     const line: Line = {
-      key, ts: Date.now(), mode, branch, branchName: branchList.find((b) => b.id === branch)?.name ?? '', ch, item,
+      key, ts: Date.now(), mode, branch, branchName: branchList.find((b) => b.id === branch)?.name ?? '', ch, lot, item,
       qty: 1, done: 0, parts: [], state: 'saving', sheet: 'wait', sheetQty: 0,
     };
     commit([line, ...linesRef.current]);
@@ -244,21 +250,41 @@ export function Scan() {
           </select>
         </div>
 
-        {/* Channels (remembered until changed) */}
-        <div className="rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-inset ring-[var(--line)]">
-          <p className="mb-2 text-xs font-bold text-[var(--ink-3)]">{OUT ? 'ช่องทางเบิกออก' : 'ประเภทรับเข้า'} · ระบบจำไว้จนกว่าจะเปลี่ยน</p>
-          <div className="no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-            {chans.map((c) => {
-              const on = c.name === ch.name;
-              return (
-                <button key={c.name} onClick={() => pickCh(c)} aria-pressed={on}
-                  className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3 text-sm font-bold transition ${on ? 'scale-[1.04] shadow-md ring-2 ring-offset-2 ring-offset-[var(--surface)]' : 'opacity-75 hover:opacity-100'}`}
-                  style={{ background: c.bg, color: c.fg, ['--tw-ring-color' as string]: accent }}>
-                  {on && <Check size={14} className="-ml-0.5 mr-1 inline" />}{c.name}
-                </button>
-              );
-            })}
+        {/* Channel + lot: one compact bar, remembered until changed */}
+        <div className="rounded-2xl bg-[var(--surface)] p-2 ring-1 ring-inset ring-[var(--line)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={() => setPicking((v) => !v)} aria-expanded={picking}
+              className="flex min-h-[48px] min-w-0 flex-1 basis-56 items-center gap-3 rounded-xl px-2 text-left hover:bg-[var(--bg)]">
+              <span className="shrink-0 text-xs font-bold text-[var(--ink-3)]">{OUT ? 'ช่องทาง' : 'ประเภท'}</span>
+              <span className="truncate rounded-lg px-3 py-1.5 text-base font-black shadow-sm" style={{ background: ch.bg, color: ch.fg }}>{ch.name}</span>
+              <span className="ml-auto flex shrink-0 items-center gap-1 text-sm font-semibold text-[var(--brand-600)]">เปลี่ยน<ChevronDown size={16} className={`transition-transform ${picking ? 'rotate-180' : ''}`} /></span>
+            </button>
+            <div className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[var(--bg)] p-1" role="radiogroup" aria-label="ล็อต">
+              <span className="px-1.5 text-xs font-bold text-[var(--ink-3)]">ล็อต</span>
+              {LOTS.map((x) => (
+                <button key={x} role="radio" aria-checked={lot === x} onClick={() => pickLot(x)}
+                  className={`min-h-[40px] rounded-lg px-4 text-sm font-bold transition ${lot === x ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm ring-1 ring-inset ring-[var(--line)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>{x}</button>
+              ))}
+            </div>
           </div>
+          <AnimatePresence initial={false}>
+            {picking && (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease }} className="overflow-hidden">
+                <div className="grid grid-cols-2 gap-1.5 p-1 pt-2 sm:grid-cols-4">
+                  {chans.map((c) => {
+                    const on = c.name === ch.name;
+                    return (
+                      <button key={c.name} onClick={() => pickCh(c)} aria-pressed={on}
+                        className={`flex min-h-[40px] items-center justify-center gap-1 truncate rounded-lg px-2 text-sm font-bold transition ${on ? 'ring-2 ring-offset-2 ring-offset-[var(--surface)]' : 'opacity-80 hover:opacity-100'}`}
+                        style={{ background: c.bg, color: c.fg, ['--tw-ring-color' as string]: accent }}>
+                        {on && <Check size={14} className="shrink-0" />}<span className="truncate">{c.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Scan box */}
@@ -375,6 +401,7 @@ function Row({ l, onQty, onRetrySheet }: { l: Line; onQty: (q: number) => void; 
         <p className="num mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-3)]">
           <span>{time}</span><span>·</span><span>{l.item.sku || l.item.barcode}</span>
           <span className="rounded px-1.5 py-px text-[10px] font-bold" style={{ background: l.ch.bg, color: l.ch.fg }}>{l.ch.name}</span>
+          <span className="rounded bg-[var(--bg)] px-1.5 py-px text-[10px] font-bold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]">ล็อต{l.lot}</span>
           {l.err && <span className="font-semibold text-[var(--danger)]">{l.err}</span>}
         </p>
       </div>

@@ -31,7 +31,11 @@ export function Stock() {
   const { access, branches, user, profile } = useAuth();
   const [tab, setTab] = useState<Tab>(() => {
     const h = window.location.hash.replace('#stk-', '') as Tab;
-    return TABS.some((t) => t.key === h) ? h : 'overview';
+    if (TABS.some((t) => t.key === h)) return h;
+    // Open where you were last time (scan station by default).
+    let last: string | null = null;
+    try { last = localStorage.getItem('aap:stock:tab'); } catch { /* private mode */ }
+    return TABS.some((t) => t.key === last) ? (last as Tab) : 'scan';
   });
   const [items, setItems] = useState<SItem[]>([]);
   const [demo, setDemo] = useState(false);
@@ -61,7 +65,7 @@ export function Stock() {
   }, [branchList]);
   useEffect(() => { reload(); }, [reload]);
 
-  const go = (t: Tab) => { setTab(t); setHash(`stk-${t}`); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const go = (t: Tab) => { setTab(t); setHash(`stk-${t}`); try { localStorage.setItem('aap:stock:tab', t); } catch { /* private mode */ } window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   const api: StockApi = {
     items, demo, loading, error, branch, setBranch, branchList,
