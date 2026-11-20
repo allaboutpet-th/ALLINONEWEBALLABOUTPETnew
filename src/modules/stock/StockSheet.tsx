@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
 import { Thumb, baht, num, useStock } from './parts';
 import { NegCallout } from './scan/NegCallout';
+import { ProductDetail } from './ProductDetail';
 import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet } from './scan/scanDb';
 
 type Status = 'all' | 'neg' | 'out' | 'low' | 'ok';
@@ -46,6 +47,8 @@ export function StockSheet() {
   const [limit, setLimit] = useState(120);
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null);
   const [negBlocked, setNegBlocked] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const opened = items.find((x) => x.id === openId) ?? null;
   const urls = useRef({ out: '', in: '' });
   const { userName } = useStock();
   const more = useRef<HTMLDivElement>(null);
@@ -217,7 +220,7 @@ export function StockSheet() {
                 {rows.length > 0 && (
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                     {rows.map((i) => <Card key={i.id} i={i} prices={prices} branches={branchList} view={view} canEdit={canEdit}
-                      onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} />)}
+                      onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} />)}
                   </div>
                 )}
               </section>
@@ -262,7 +265,7 @@ export function StockSheet() {
                     </td>
                   </tr>,
                   ...rows.map((i, n) => <Row key={i.id} i={i} zebra={n % 2 === 1} prices={prices} branches={branchList} view={view} canEdit={canEdit}
-                    onAudit={(b, v) => run(audit(i, b, v))} onPrice={(k, v) => run(setPrice(i, k, v))} onMin={(v) => run(setMin(i, v))} onEdit={() => edit(i)} />),
+                    onAudit={(b, v) => run(audit(i, b, v))} onPrice={(k, v) => run(setPrice(i, k, v))} onMin={(v) => run(setMin(i, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} />),
                 ];
               })}
             </tbody>
@@ -271,6 +274,8 @@ export function StockSheet() {
         </div>
       </div>
       )}
+
+      {opened && <ProductDetail item={opened} onClose={() => setOpenId(null)} onEdit={canEdit ? () => { setOpenId(null); edit(opened); } : undefined} />}
 
       <AnimatePresence>
         {toast && (
@@ -286,9 +291,9 @@ export function StockSheet() {
 
 type PriceKey = 'cost' | 'store' | 'shopee' | 'lazada' | 'tiktok';
 
-function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMin, onEdit }: {
+function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMin, onEdit, onOpen }: {
   i: SItem; zebra: boolean; prices: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
-  onAudit: (b: string, v: number) => Promise<unknown>; onPrice: (k: PriceKey, v: number) => Promise<unknown>; onMin: (v: number) => Promise<unknown>; onEdit: () => void;
+  onAudit: (b: string, v: number) => Promise<unknown>; onPrice: (k: PriceKey, v: number) => Promise<unknown>; onMin: (v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void;
 }) {
   const p = priceOf(i);
   const total = qtyOf(i, null);
@@ -298,10 +303,10 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
   const td = `border-b border-r border-[var(--line)] ${bg}`;
   return (
     <tr className="group">
-      <td className={`sticky left-0 z-[5] w-[52px] ${td} border-r-0 px-1.5 py-1`}><Thumb item={i} size={40} className="!rounded-lg" /></td>
+      <td className={`sticky left-0 z-[5] w-[52px] ${td} border-r-0 px-1.5 py-1`}><button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`}><Thumb item={i} size={40} className="!rounded-lg" /></button></td>
       <td className={`sticky left-[52px] z-[5] ${td} w-[150px] max-w-[150px] px-2 py-1 sm:w-auto sm:max-w-[300px]`}>
         <div className="flex items-center gap-1">
-          <span className="min-w-0 sm:min-w-[150px]"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span><span className="num block truncate text-[10px] text-[var(--ink-3)] sm:hidden">{i.sku || i.barcode}</span></span>
+          <button onClick={onOpen} className="min-w-0 text-left hover:underline sm:min-w-[150px]"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span><span className="num block truncate text-[10px] text-[var(--ink-3)] sm:hidden">{i.sku || i.barcode}</span></button>
           {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="ml-auto shrink-0 rounded-md p-1 text-[var(--ink-3)] opacity-0 hover:bg-[var(--bg)] hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100"><Pencil size={13} /></button>}
         </div>
       </td>
@@ -324,9 +329,9 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
 }
 
 /** Big-picture card: large photo, prices, one box per branch (tap a number to audit). */
-function Card({ i, prices, branches, view, canEdit, onAudit, onEdit }: {
+function Card({ i, prices, branches, view, canEdit, onAudit, onEdit, onOpen }: {
   i: SItem; prices: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
-  onAudit: (b: string, v: number) => Promise<unknown>; onEdit: () => void;
+  onAudit: (b: string, v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void;
 }) {
   const p = priceOf(i);
   const total = qtyOf(i, null);
@@ -335,13 +340,13 @@ function Card({ i, prices, branches, view, canEdit, onAudit, onEdit }: {
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:shadow-md">
       <div className="relative aspect-square bg-white p-2">
-        <Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" />
+        <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="block h-full w-full"><Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" /></button>
         <span className="absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-bold text-white shadow" style={{ background: stUi.color }}>{stUi.label}</span>
         {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-[var(--ink-2)] shadow ring-1 ring-black/5 hover:text-[var(--ink)]"><Pencil size={14} /></button>}
       </div>
       <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">
         <div>
-          <h3 className="line-clamp-2 min-h-[2.5em] text-[14px] font-bold leading-tight text-[var(--ink)] sm:text-[15px]">{i.name}</h3>
+          <button onClick={onOpen} className="text-left"><h3 className="line-clamp-2 min-h-[2.5em] text-[14px] font-bold leading-tight text-[var(--ink)] hover:underline sm:text-[15px]">{i.name}</h3></button>
           <p className="num truncate text-[11px] text-[var(--ink-3)]">{i.sku || i.barcode}</p>
         </div>
         {prices && (
@@ -350,7 +355,7 @@ function Card({ i, prices, branches, view, canEdit, onAudit, onEdit }: {
             <p className="flex justify-between gap-1"><span style={{ color: '#EE4D2D' }}>S {m(p.online.shopee)}</span><span style={{ color: '#1A3DD8' }}>L {m(p.online.lazada)}</span><span>T {m(p.online.tiktok)}</span></p>
           </div>
         )}
-        <div className="mt-auto grid grid-cols-4 gap-1">
+        <div className="mt-auto grid gap-1" style={{ gridTemplateColumns: `repeat(${branches.length}, minmax(0, 1fr))` }}>
           {branches.map((b) => (
             <div key={b.id} className={`overflow-hidden rounded-lg text-center ring-1 ring-inset ${view === b.id ? 'bg-teal-500/10 ring-teal-500/40' : 'bg-[var(--bg)] ring-[var(--line)]'}`}>
               <p className="truncate px-0.5 pt-1 text-[10px] font-bold text-[var(--ink-3)]">{b.name}</p>
