@@ -1,0 +1,320 @@
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ChevronDown, Download, Eye, EyeOff, FileSpreadsheet, Loader2, PackagePlus, Pencil, Search, X } from 'lucide-react';
+import { utils, writeFile } from 'xlsx';
+import { useAuth } from '@/lib/auth';
+import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
+import { Thumb, baht, num, useStock } from './parts';
+import { NegCallout } from './scan/NegCallout';
+import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet } from './scan/scanDb';
+
+type Status = 'all' | 'neg' | 'out' | 'low' | 'ok';
+type Sort = 'name' | 'low' | 'high';
+const STATUS: { key: Status; label: string; color: string }[] = [
+  { key: 'all', label: 'ทั้งหมด', color: 'var(--ink-2)' },
+  { key: 'neg', label: 'ติดลบ', color: '#B91C1C' },
+  { key: 'out', label: 'หมด', color: '#DC2626' },
+  { key: 'low', label: 'ใกล้หมด', color: '#D97706' },
+  { key: 'ok', label: 'มีของ', color: '#15803D' },
+];
+const LS = 'aap:stocksheet';
+const load = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') as Partial<{ status: Status; company: string; view: string; prices: boolean; sort: Sort }>; } catch { return {}; } };
+
+const statusOf = (i: SItem, b: string | null): Exclude<Status, 'all'> => {
+  const q = qtyOf(i, b);
+  return q < 0 ? 'neg' : q === 0 ? 'out' : i.min > 0 && q <= i.min ? 'low' : 'ok';
+};
+
+/**
+ * Stock as a spreadsheet: one row per product, grouped by company, a column per branch.
+ * Click a number to change it: branch count = audit (also sent to the Google Sheet), prices and minimum save at once.
+ */
+export function StockSheet() {
+  const { items, branchList, demo, canEdit, mutate, edit, quickEdit } = useStock();
+  const { user } = useAuth();
+  const saved = useRef(load()).current;
+  const [q, setQ] = useState('');
+  const dq = useDeferredValue(q);
+  const [status, setStatus] = useState<Status>(saved.status ?? 'all');
+  const [company, setCompany] = useState(saved.company ?? '');
+  const [view, setView] = useState(saved.view ?? ''); // '' = every branch
+  const [prices, setPrices] = useState(saved.prices ?? window.innerWidth >= 640);
+  const [sort, setSort] = useState<Sort>(saved.sort ?? 'name');
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [limit, setLimit] = useState(120);
+  const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [negBlocked, setNegBlocked] = useState(false);
+  const urls = useRef({ out: '', in: '' });
+  const { userName } = useStock();
+  const more = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ status, company, view, prices, sort })); } catch { /* private mode */ } }, [status, company, view, prices, sort]);
+  useEffect(() => { loadSheetUrls().then((u) => { urls.current = u; }).catch(() => {}); }, []);
+  useEffect(() => { setLimit(120); }, [dq, status, company, view, sort]);
+  useEffect(() => { if (toast) { const t = window.setTimeout(() => setToast(null), 3500); return () => window.clearTimeout(t); } }, [toast]);
+
+  const vb = view || null;
+  const companies = useMemo(() => [...new Set(items.map((i) => i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => a.localeCompare(b, 'th')), [items]);
+  const base = useMemo(() => (dq.trim() ? search(items, dq) : items).filter((i) => !company || (i.brand || 'ไม่ระบุบริษัท') === company), [items, dq, company]);
+  const counts = useMemo(() => {
+    const c: Record<Status, number> = { all: base.length, neg: 0, out: 0, low: 0, ok: 0 };
+    for (const i of base) c[statusOf(i, vb)]++;
+    return c;
+  }, [base, vb]);
+  const shown = useMemo(() => {
+    const list = base.filter((i) => status === 'all' || statusOf(i, vb) === status);
+    if (sort !== 'name') list.sort((a, b) => (sort === 'low' ? qtyOf(a, vb) - qtyOf(b, vb) : qtyOf(b, vb) - qtyOf(a, vb)));
+    return list;
+  }, [base, status, sort, vb]);
+  // Group by company (searching keeps best matches first inside each group).
+  const groups = useMemo(() => {
+    const m = new Map<string, SItem[]>();
+    for (const i of shown) { const k = i.brand || 'ไม่ระบุบริษัท'; (m.get(k) ?? m.set(k, []).get(k)!).push(i); }
+    const keys = [...m.keys()];
+    if (!dq.trim() && sort === 'name') keys.sort((a, b) => a.localeCompare(b, 'th'));
+    return keys.map((k) => ({ name: k, rows: m.get(k)! }));
+  }, [shown, dq, sort]);
+  const totals = useMemo(() => ({ qty: shown.reduce((s, i) => s + qtyOf(i, vb), 0), value: shown.reduce((s, i) => s + valueOf(i, vb), 0) }), [shown, vb]);
+
+  // Render rows a batch at a time; more appear while scrolling.
+  useEffect(() => {
+    const el = more.current; if (!el) return;
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) setLimit((l) => l + 150); }, { rootMargin: '600px' });
+    io.observe(el); return () => io.disconnect();
+  });
+
+  // ---------- saving ----------
+  const audit = async (item: SItem, branch: string, target: number) => {
+    const before = qtyOf(item, branch);
+    if (target === before) return;
+    const bname = branchList.find((b) => b.id === branch)?.name ?? '';
+    if (demo) {
+      mutate((it) => it.map((x) => x.id !== item.id ? x : { ...x, lots: (() => { const ls = [...x.lots]; const k = ls.findIndex((l) => l.branch_id === branch); if (k >= 0) ls[k] = { ...ls[k], qty: ls[k].qty + target - before }; else if (ls[0]) ls.push({ ...ls[0], id: `local-${Date.now()}`, branch_id: branch, qty: target }); return ls; })() }));
+      return setToast({ ok: true, msg: `ออดิต ${bname}: ${before} → ${target} (ตัวอย่าง)` });
+    }
+    const { diff, parts } = await auditSet(item, branch, target, user?.id ?? null);
+    mutate((it) => applyParts(it, item.id, diff > 0 ? 'in' : 'out', parts, 1));
+    setToast({ ok: true, msg: `ออดิต ${item.name} · ${bname}: ${before} → ${target} (${diff > 0 ? '+' : ''}${diff})` });
+    const url = diff > 0 ? urls.current.in : urls.current.out;
+    if (url) {
+      postSheet(url, { act: 'set', ts: Date.now(), branch: bname, ch: diff > 0 ? 'ออดิตปรับสต๊อก' : 'ปรับสต๊อก', lot: '', sku: item.sku || item.barcode, qty: Math.abs(diff), user: userName })
+        .catch((e) => setToast({ ok: false, msg: `บันทึกในเว็บแล้ว แต่ส่งชีตไม่สำเร็จ: ${e instanceof Error ? e.message : ''}` }));
+    }
+  };
+  const setPrice = async (item: SItem, key: 'cost' | 'store' | 'shopee' | 'lazada' | 'tiktok', v: number) => {
+    if (key === 'store' || key === 'cost') {
+      if (!demo) await setPricesDb([item.id], key === 'store' ? { store: v } : { cost: v });
+      mutate((it) => it.map((x) => x.id !== item.id ? x : { ...x, lots: x.lots.map((l) => ({ ...l, [key]: v })) }));
+    } else {
+      if (!demo) await setPricesDb([item.id], { online: { [key]: v } });
+      mutate((it) => it.map((x) => x.id !== item.id ? x : { ...x, lots: x.lots.map((l) => ({ ...l, online: { ...l.online, [key]: v } })) }));
+    }
+  };
+  const setMin = (item: SItem, v: number) => quickEdit([item.id], { min: v });
+  const run = (p: Promise<unknown>) => p.catch((e) => {
+    const m = e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ';
+    if (m === NEG_BLOCKED) setNegBlocked(true);
+    setToast({ ok: false, msg: m });
+    throw e;
+  });
+
+  const exportXlsx = () => {
+    const rows = shown.map((i) => {
+      const p = priceOf(i);
+      return {
+        บริษัท: i.brand, SKU: i.sku || i.barcode, ชื่อสินค้า: i.name, ทุน: p.cost, หน้าร้าน: p.store, Shopee: p.online.shopee, Lazada: p.online.lazada, TikTok: p.online.tiktok,
+        ...Object.fromEntries(branchList.map((b) => [b.name, qtyOf(i, b.id)])), รวม: qtyOf(i, null), ขั้นต่ำ: i.min, มูลค่าทุน: Math.round(valueOf(i, null)),
+      };
+    });
+    const ws = utils.json_to_sheet(rows), wb = utils.book_new();
+    utils.book_append_sheet(wb, ws, 'สต๊อก');
+    writeFile(wb, `สต๊อก-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  let budget = limit;
+  const cols = 3 + (prices ? 5 : 0) + branchList.length + 3;
+
+  return (
+    <div className="space-y-3 pb-8">
+      {/* Toolbar */}
+      <div className="space-y-2 rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-inset ring-[var(--line)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl bg-[var(--bg)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
+            <Search size={18} className="shrink-0 text-[var(--ink-3)]" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหา ชื่อ / SKU / บาร์โค้ด / บริษัท" aria-label="ค้นหาสินค้า"
+              className="h-11 min-w-0 flex-1 border-0 bg-transparent p-0 text-[15px] text-[var(--ink)] [box-shadow:none!important] focus:ring-0" />
+            {q && <button onClick={() => setQ('')} aria-label="ล้างคำค้น" className="text-[var(--ink-3)]"><X size={16} /></button>}
+          </label>
+          <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="บริษัท" className="h-11 max-w-[220px] flex-1 basis-40 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]">
+            <option value="">ทุกบริษัท ({companies.length})</option>
+            {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select value={view} onChange={(e) => setView(e.target.value)} aria-label="ดูสาขา" className="h-11 flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
+            <option value="">ดูทุกสาขา</option>
+            {branchList.map((b) => <option key={b.id} value={b.id}>สาขา {b.name}</option>)}
+          </select>
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="เรียง" className="h-11 flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
+            <option value="name">เรียงตามบริษัท</option><option value="low">คงเหลือน้อย → มาก</option><option value="high">คงเหลือมาก → น้อย</option>
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {STATUS.map((s) => (
+            <button key={s.key} onClick={() => setStatus(s.key)} aria-pressed={status === s.key}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition ${status === s.key ? 'text-white shadow-sm' : 'bg-[var(--bg)] text-[var(--ink-2)] hover:text-[var(--ink)]'}`}
+              style={status === s.key ? { background: s.key === 'all' ? 'var(--ink)' : s.color } : undefined}>
+              {s.label}<span className={`num rounded-full px-1.5 text-xs ${status === s.key ? 'bg-white/25' : 'bg-[var(--surface)]'}`}>{num(counts[s.key])}</span>
+            </button>
+          ))}
+          <span className="ml-auto flex items-center gap-1">
+            <button onClick={() => setPrices((v) => !v)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]">
+              {prices ? <EyeOff size={15} /> : <Eye size={15} />}{prices ? 'ซ่อนราคา' : 'แสดงราคา'}
+            </button>
+            <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
+            {canEdit && <button onClick={() => edit(null)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-semibold text-white"><PackagePlus size={15} />เพิ่มสินค้า</button>}
+          </span>
+        </div>
+      </div>
+
+      {negBlocked && <NegCallout onClose={() => setNegBlocked(false)} />}
+
+      {/* Summary */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {[['รายการ', num(shown.length)], ['คงเหลือรวม', `${num(totals.qty)} ชิ้น`], ['มูลค่าทุน', baht(Math.round(totals.value))], ['ติดลบ / หมด', `${num(counts.neg)} / ${num(counts.out)}`]].map(([k, v]) => (
+          <div key={k} className="rounded-2xl bg-[var(--surface)] px-3 py-2 ring-1 ring-inset ring-[var(--line)]">
+            <p className="text-xs font-semibold text-[var(--ink-3)]">{k}</p><p className="num truncate text-lg font-black text-[var(--ink)]">{v}</p>
+          </div>
+        ))}
+      </div>
+
+      {canEdit && <p className="flex items-center gap-1.5 px-1 text-xs text-[var(--ink-3)]"><Pencil size={12} />แตะตัวเลขเพื่อแก้ · ช่องสาขา = ออดิตยอดจริง (ส่งลงชีตด้วย{urls.current.in ? '' : ' เมื่อเชื่อมชีตแล้ว'}) · Enter บันทึก · Esc ยกเลิก</p>}
+
+      {/* Sheet */}
+      <div className="overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
+        <div className="max-h-[calc(100dvh-210px)] overflow-auto overscroll-contain">
+          <table className="w-full min-w-max border-separate border-spacing-0 text-sm">
+            <thead className="sticky top-0 z-20">
+              <tr className="text-xs font-bold text-white">
+                <th className="sticky left-0 z-10 bg-[#F97316] px-2 py-2.5 text-left" colSpan={2}>สินค้า</th>
+                <th className="hidden bg-[#F97316] px-2 text-left sm:table-cell">SKU</th>
+                {prices && <>
+                  <th className="bg-[#7C3AED] px-2 text-right">ทุน</th>
+                  <th className="bg-[#7C3AED] px-2 text-right">หน้าร้าน</th>
+                  {(['shopee', 'lazada', 'tiktok'] as const).map((k) => { const p = PLATS.find((x) => x.key === k)!; return <th key={k} className="px-2 text-right" style={{ background: p.color }}>{p.label}</th>; })}
+                </>}
+                {branchList.map((b) => <th key={b.id} className={`px-2 text-center ${view === b.id ? 'bg-[#0F766E]' : 'bg-[#334155]'}`}>{b.name}</th>)}
+                <th className="bg-[#111827] px-2 text-center">รวม</th>
+                <th className="bg-[#111827] px-2 text-center">ขั้นต่ำ</th>
+                <th className="bg-[#111827] px-2 text-center">สถานะ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.length === 0 && <tr><td colSpan={cols} className="px-4 py-14 text-center text-[var(--ink-3)]">ไม่พบสินค้าที่ตรงกับตัวกรอง</td></tr>}
+              {groups.map((g) => {
+                if (budget <= 0) return null;
+                const isClosed = closed.has(g.name);
+                const rows = isClosed ? [] : g.rows.slice(0, Math.max(0, budget));
+                budget -= rows.length + 1;
+                return [
+                  <tr key={`g-${g.name}`}>
+                    <td colSpan={cols} className="border-b border-[var(--line)] bg-[#EDE9FE] p-0 dark:bg-[#2E1065]">
+                      <button onClick={() => setClosed((s) => { const n = new Set(s); if (n.has(g.name)) n.delete(g.name); else n.add(g.name); return n; })}
+                        className="sticky left-0 flex items-center gap-2 px-3 py-2 text-left text-sm font-black text-[#4C1D95] dark:text-[#DDD6FE]">
+                        <ChevronDown size={16} className={`transition-transform ${isClosed ? '-rotate-90' : ''}`} />บริษัท {g.name}
+                        <span className="num font-semibold opacity-70">· {g.rows.length} รายการ · {num(g.rows.reduce((s, i) => s + qtyOf(i, vb), 0))} ชิ้น</span>
+                      </button>
+                    </td>
+                  </tr>,
+                  ...rows.map((i, n) => <Row key={i.id} i={i} zebra={n % 2 === 1} prices={prices} branches={branchList} view={view} canEdit={canEdit}
+                    onAudit={(b, v) => run(audit(i, b, v))} onPrice={(k, v) => run(setPrice(i, k, v))} onMin={(v) => run(setMin(i, v))} onEdit={() => edit(i)} />),
+                ];
+              })}
+            </tbody>
+          </table>
+          {shown.length > limit && <div ref={more} className="flex items-center justify-center gap-2 py-6 text-sm text-[var(--ink-3)]"><Loader2 size={16} className="animate-spin" />กำลังโหลดเพิ่ม…</div>}
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {toast && (
+          <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
+            className={`fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-50 mx-auto flex max-w-lg items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold text-white shadow-xl lg:bottom-6 ${toast.ok ? 'bg-[#15803D]' : 'bg-[#B91C1C]'}`}>
+            {toast.ok ? <FileSpreadsheet size={17} className="shrink-0" /> : <X size={17} className="shrink-0" />}<span className="min-w-0 flex-1">{toast.msg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+type PriceKey = 'cost' | 'store' | 'shopee' | 'lazada' | 'tiktok';
+
+function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMin, onEdit }: {
+  i: SItem; zebra: boolean; prices: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
+  onAudit: (b: string, v: number) => Promise<unknown>; onPrice: (k: PriceKey, v: number) => Promise<unknown>; onMin: (v: number) => Promise<unknown>; onEdit: () => void;
+}) {
+  const p = priceOf(i);
+  const total = qtyOf(i, null);
+  const st = statusOf(i, view || null);
+  const stUi = STATUS.find((s) => s.key === st)!;
+  const bg = zebra ? 'bg-[var(--bg)]' : 'bg-[var(--surface)]';
+  const td = `border-b border-r border-[var(--line)] ${bg}`;
+  return (
+    <tr className="group">
+      <td className={`sticky left-0 z-[5] w-[52px] ${td} border-r-0 px-1.5 py-1`}><Thumb item={i} size={40} className="!rounded-lg" /></td>
+      <td className={`sticky left-[52px] z-[5] ${td} w-[150px] max-w-[150px] px-2 py-1 sm:w-auto sm:max-w-[300px]`}>
+        <div className="flex items-center gap-1">
+          <span className="min-w-0 sm:min-w-[150px]"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span><span className="num block truncate text-[10px] text-[var(--ink-3)] sm:hidden">{i.sku || i.barcode}</span></span>
+          {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="ml-auto shrink-0 rounded-md p-1 text-[var(--ink-3)] opacity-0 hover:bg-[var(--bg)] hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100"><Pencil size={13} /></button>}
+        </div>
+      </td>
+      <td className={`${td} num hidden whitespace-nowrap px-2 text-xs text-[var(--ink-3)] sm:table-cell`}>{i.sku || i.barcode}</td>
+      {prices && <>
+        <Cell td={td} value={p.cost} money canEdit={canEdit} onSave={(v) => onPrice('cost', v)} />
+        <Cell td={td} value={p.store} money canEdit={canEdit} onSave={(v) => onPrice('store', v)} bold />
+        <Cell td={td} value={p.online.shopee} money canEdit={canEdit} onSave={(v) => onPrice('shopee', v)} />
+        <Cell td={td} value={p.online.lazada} money canEdit={canEdit} onSave={(v) => onPrice('lazada', v)} />
+        <Cell td={td} value={p.online.tiktok} money canEdit={canEdit} onSave={(v) => onPrice('tiktok', v)} />
+      </>}
+      {branches.map((b) => <Cell key={b.id} td={`${td} ${view === b.id ? '!bg-teal-500/10' : ''}`} value={qtyOf(i, b.id)} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} />)}
+      <td className={`${td} num px-2 text-center text-[15px] font-black ${total < 0 ? 'text-[#B91C1C]' : total === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]'}`}>{num(total)}</td>
+      <Cell td={td} value={i.min} canEdit={canEdit} onSave={onMin} small />
+      <td className={`${td} border-r-0 px-2 text-center`}>
+        <span className="inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ color: stUi.color, background: `color-mix(in srgb, ${stUi.color} 12%, transparent)` }}>{stUi.label}</span>
+      </td>
+    </tr>
+  );
+}
+
+/** A number cell that turns into an input on click. Enter saves, Esc cancels. */
+function Cell({ td, value, onSave, canEdit, money, qty, bold, small, allowNeg }: {
+  td: string; value: number; onSave: (v: number) => Promise<unknown>; canEdit: boolean; money?: boolean; qty?: boolean; bold?: boolean; small?: boolean; allowNeg?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<'ok' | 'err' | null>(null);
+  useEffect(() => { if (flash) { const t = window.setTimeout(() => setFlash(null), 900); return () => window.clearTimeout(t); } }, [flash]);
+  const save = async () => {
+    setEditing(false);
+    const n = Number(v);
+    if (v.trim() === '' || !Number.isFinite(n) || n === value || (!allowNeg && n < 0)) return;
+    setBusy(true);
+    try { await onSave(qty ? Math.round(n) : n); setFlash('ok'); } catch { setFlash('err'); } finally { setBusy(false); }
+  };
+  const color = qty ? (value < 0 ? 'text-[#B91C1C]' : value === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]') : value ? 'text-[var(--ink)]' : 'text-[var(--ink-3)]';
+  const text = money ? (value ? value.toLocaleString('th-TH', { maximumFractionDigits: 2 }) : '—') : num(value);
+  return (
+    <td className={`${td} p-0 ${flash === 'ok' ? '!bg-emerald-500/15' : flash === 'err' ? '!bg-red-500/15' : ''} transition-colors`}>
+      {editing ? (
+        <input autoFocus type="number" inputMode={allowNeg ? 'text' : 'decimal'} value={v} onChange={(e) => setV(e.target.value)} onBlur={save}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } if (e.key === 'Escape') { setV(String(value)); setEditing(false); } }}
+          className="num h-10 w-[84px] border-0 bg-white px-2 text-right text-sm font-bold text-[var(--ink)] [box-shadow:inset_0_0_0_2px_var(--brand)!important] dark:bg-black/30" />
+      ) : (
+        <button disabled={!canEdit || busy} onClick={() => { setV(String(value)); setEditing(true); }}
+          className={`num flex h-10 w-full min-w-[64px] items-center ${qty ? 'justify-center text-[15px] font-black' : 'justify-end px-2'} ${bold ? 'font-bold' : ''} ${small ? 'text-xs' : ''} ${color} enabled:hover:bg-[var(--brand-50)] disabled:cursor-default`}>
+          {busy ? <Loader2 size={14} className="animate-spin text-[var(--ink-3)]" /> : text}
+        </button>
+      )}
+    </td>
+  );
+}

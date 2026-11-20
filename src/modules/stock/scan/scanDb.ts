@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { latestLot, planWithdraw, priceOf, receiveTarget, suggestLotName, type SItem, type SLot } from '../data';
+import { fifo, latestLot, lotsIn, priceOf, qtyOf, receiveTarget, suggestLotName, type SItem, type SLot } from '../data';
 import type { Channel } from './channels';
 
 export type Mode = 'out' | 'in';
@@ -20,52 +20,84 @@ const reread = async (lotId: string, fallback: number) => {
   return Number((data as { quantity: number } | null)?.quantity ?? fallback);
 };
 
-/** Take `qty` out of a branch (soonest expiry first). Throws before writing when there is not enough. */
-export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null): Promise<Part[]> {
-  const plan = planWithdraw(item, branch, qty, null);
-  const unit = unitPrice(item, ch);
+/** Shown when the database still refuses negative stock (migration not run yet). */
+export const NEG_SQL = `DO $$ DECLARE c record; BEGIN
+  FOR c IN SELECT con.conname FROM pg_constraint con JOIN pg_class rel ON rel.oid = con.conrelid
+    WHERE rel.relname = 'lots' AND con.contype = 'c' AND pg_get_constraintdef(con.oid) ILIKE '%quantity%'
+  LOOP EXECUTE format('ALTER TABLE public.lots DROP CONSTRAINT %I', c.conname); END LOOP;
+END $$;`;
+export const NEG_BLOCKED = 'ฐานข้อมูลยังไม่เปิดให้สต๊อกติดลบ';
+const lotErr = (m: string) => new Error(/check constraint|quantity_check|violates check/i.test(m) ? NEG_BLOCKED : m);
+
+const setLot = async (id: string, qty: number) => {
+  const { error } = await supabase.from('lots').update({ quantity: qty }).eq('id', id);
+  if (error) throw lotErr(error.message);
+};
+
+/** New lot in a branch, priced like the newest lot. Used when a branch has no lot for the item yet. */
+async function newLotFor(item: SItem, branch: string, qty: number): Promise<SLot> {
+  const p = priceOf(item), name = suggestLotName();
+  const { data, error } = await supabase.from('lots').insert({
+    product_id: item.id, branch_id: branch, lot_number: name, lot_type: 'new', quantity: qty, is_active: true,
+    cost_price: p.cost, sell_price: p.store, price_storefront: p.store, price_shopee: p.online.shopee, price_tiktok: p.online.tiktok, price_lazada: p.online.lazada, price_line: p.online.line,
+  }).select('id, created_at').single();
+  if (error) throw lotErr(error.message);
+  const row = data as { id: string; created_at: string };
+  return { id: row.id, branch_id: branch, name, qty: 0, cost: p.cost, store: p.store, online: p.online, expiry: null, created_at: row.created_at };
+}
+
+export interface MoveMeta { type: 'withdraw' | 'receive' | 'adjust'; reason: string; wt?: string | null; unit?: number }
+
+/**
+ * Remove `qty` from a branch. Lots with stock go first (soonest expiry); whatever is left
+ * comes off the newest lot, which may go below zero (scan now, audit later).
+ */
+export async function take(item: SItem, branch: string, qty: number, meta: MoveMeta, userId: string | null): Promise<Part[]> {
   const parts: Part[] = [];
-  for (const { lot, take } of plan) {
+  let left = qty;
+  for (const lot of fifo(lotsIn(item, branch))) {
+    if (left <= 0) break;
     const now = await reread(lot.id, lot.qty);
-    if (now < take) throw new Error(`เหลือ ${now} ไม่พอ (มีคนเบิกไปก่อน)`);
-    const { error } = await supabase.from('lots').update({ quantity: now - take }).eq('id', lot.id);
-    if (error) throw new Error(error.message);
-    const { data } = await supabase.from('stock_movements').insert({
-      product_id: item.id, lot_id: lot.id, branch_id: branch, movement_type: 'withdraw', quantity: take, unit_cost: lot.cost,
-      withdraw_type: ch.wt ?? 'adjust', unit_price: unit, total_amount: unit * take, reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}`, created_by: userId,
-    }).select('id').single();
-    parts.push({ lotId: lot.id, take, moveId: (data as { id: string } | null)?.id ?? null });
+    const t = Math.min(left, Math.max(0, now));
+    if (t <= 0) continue;
+    await setLot(lot.id, now - t);
+    parts.push({ lotId: lot.id, take: t, moveId: await move(item, branch, lot.id, lot.cost, t, meta, userId) });
+    left -= t;
+  }
+  if (left > 0) {
+    let lot = receiveTarget(item, branch), newLot: SLot | undefined;
+    if (lot) await setLot(lot.id, (await reread(lot.id, lot.qty)) - left);
+    else { newLot = await newLotFor(item, branch, -left); lot = newLot; }
+    parts.push({ lotId: lot.id, take: left, newLot, moveId: await move(item, branch, lot.id, lot.cost, left, meta, userId) });
   }
   return parts;
 }
 
-/** Put `qty` into a branch: newest lot there, or a new lot named for this month with the latest prices. */
-export async function putIn(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null): Promise<Part[]> {
+/** Add `qty` to a branch: newest lot there, or a new lot named for this month with the latest prices. */
+export async function put(item: SItem, branch: string, qty: number, meta: MoveMeta, userId: string | null): Promise<Part[]> {
   const target = receiveTarget(item, branch);
-  let lotId: string, cost: number, newLot: SLot | undefined;
   if (target) {
-    const now = await reread(target.id, target.qty);
-    const { error } = await supabase.from('lots').update({ quantity: now + qty }).eq('id', target.id);
-    if (error) throw new Error(error.message);
-    lotId = target.id; cost = target.cost;
-  } else {
-    const p = priceOf(item), name = suggestLotName();
-    const { data, error } = await supabase.from('lots').insert({
-      product_id: item.id, branch_id: branch, lot_number: name, lot_type: 'new', quantity: qty, is_active: true,
-      cost_price: p.cost, sell_price: p.store, price_storefront: p.store, price_shopee: p.online.shopee, price_tiktok: p.online.tiktok, price_lazada: p.online.lazada, price_line: p.online.line,
-    }).select('id, created_at').single();
-    if (error) throw new Error(error.message);
-    const row = data as { id: string; created_at: string };
-    lotId = row.id; cost = p.cost;
-    newLot = { id: row.id, branch_id: branch, name, qty: 0, cost: p.cost, store: p.store, online: p.online, expiry: null, created_at: row.created_at };
+    await setLot(target.id, (await reread(target.id, target.qty)) + qty);
+    return [{ lotId: target.id, take: qty, moveId: await move(item, branch, target.id, target.cost, qty, meta, userId) }];
   }
-  const { data } = await supabase.from('stock_movements').insert({
-    product_id: item.id, lot_id: lotId, branch_id: branch, movement_type: 'receive', quantity: qty, unit_cost: cost, reason: `ยิงรับ · ${ch.name} · ล็อต${lot}`, created_by: userId,
-  }).select('id').single();
-  return [{ lotId, take: qty, moveId: (data as { id: string } | null)?.id ?? null, newLot }];
+  const newLot = await newLotFor(item, branch, qty);
+  return [{ lotId: newLot.id, take: qty, newLot, moveId: await move(item, branch, newLot.id, newLot.cost, qty, meta, userId) }];
 }
 
-/** Undo parts (newest first) up to `qty` pieces. Returns the parts actually undone (whole or split). */
+async function move(item: SItem, branch: string, lotId: string, cost: number, qty: number, m: MoveMeta, userId: string | null) {
+  const { data } = await supabase.from('stock_movements').insert({
+    product_id: item.id, lot_id: lotId, branch_id: branch, movement_type: m.type, quantity: qty, unit_cost: cost, reason: m.reason, created_by: userId,
+    ...(m.type === 'withdraw' ? { withdraw_type: m.wt ?? 'adjust', unit_price: m.unit ?? 0, total_amount: (m.unit ?? 0) * qty } : {}),
+  }).select('id').single();
+  return (data as { id: string } | null)?.id ?? null;
+}
+
+export const takeOut = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) =>
+  take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit: unitPrice(item, ch), reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}` }, userId);
+export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) =>
+  put(item, branch, qty, { type: 'receive', reason: `ยิงรับ · ${ch.name} · ล็อต${lot}` }, userId);
+
+/** Undo parts (newest first) up to `qty` pieces. Returns the parts actually undone (whole or split). Stock may go negative. */
 export async function reverse(mode: Mode, parts: Part[], qty: number): Promise<{ lotId: string; take: number }[]> {
   const done: { lotId: string; take: number }[] = [];
   let left = qty;
@@ -73,10 +105,7 @@ export async function reverse(mode: Mode, parts: Part[], qty: number): Promise<{
     const p = parts[i];
     const back = Math.min(left, p.take);
     const now = await reread(p.lotId, 0);
-    const next = mode === 'out' ? now + back : now - back;
-    if (next < 0) throw new Error('ของในล็อตถูกเบิกไปแล้ว ยกเลิกไม่ได้');
-    const { error } = await supabase.from('lots').update({ quantity: next }).eq('id', p.lotId);
-    if (error) throw new Error(error.message);
+    await setLot(p.lotId, mode === 'out' ? now + back : now - back);
     if (p.moveId) {
       if (back === p.take) await supabase.from('stock_movements').delete().eq('id', p.moveId);
       else await supabase.from('stock_movements').update({ quantity: p.take - back }).eq('id', p.moveId);
@@ -85,6 +114,15 @@ export async function reverse(mode: Mode, parts: Part[], qty: number): Promise<{
     left -= back;
   }
   return done;
+}
+
+/** Audit: set a branch's count to `target`. Returns the change made (+ in, − out). */
+export async function auditSet(item: SItem, branch: string, target: number, userId: string | null): Promise<{ diff: number; parts: Part[] }> {
+  const diff = target - qtyOf(item, branch);
+  if (!diff) return { diff, parts: [] };
+  const meta: MoveMeta = { type: 'adjust', reason: `ออดิตปรับสต๊อก (${qtyOf(item, branch)} → ${target})` };
+  const parts = diff > 0 ? await put(item, branch, diff, meta, userId) : await take(item, branch, -diff, meta, userId);
+  return { diff, parts };
 }
 
 /** Apply lot changes to the in-memory list so the screen updates without a reload. */

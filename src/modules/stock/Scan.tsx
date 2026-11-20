@@ -3,10 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, FileSpreadsheet, Loader2, Minus, Plus, RotateCcw, ScanBarcode, Settings2, Trash2, Undo2, X } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { planWithdraw, qtyOf, receiveTarget, search, type SItem, type SLot } from './data';
+import { fifo, lotsIn, qtyOf, receiveTarget, search, type SItem, type SLot } from './data';
 import { Thumb, baht, ease, num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './scan/channels';
-import { applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
+import { NegCallout } from './scan/NegCallout';
+import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
 
 interface Line {
   key: string; ts: number; mode: Mode; branch: string; branchName: string; ch: Channel; lot: Lot; item: SItem;
@@ -51,6 +52,7 @@ export function Scan() {
   const lotOf = (m: Mode): Lot => (ls.get(LS.lot(m)) === 'เก่า' ? 'เก่า' : 'ใหม่');
   const [lot, setLot] = useState<Lot>(() => lotOf(mode));
   const [picking, setPicking] = useState(false);
+  const [negBlocked, setNegBlocked] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState('');
   const [flash, setFlash] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -112,7 +114,13 @@ export function Scan() {
 
   /** Demo: same lot rules, in memory only. */
   const demoParts = (l: Line, item: SItem, diff: number): Part[] => {
-    if (l.mode === 'out') return planWithdraw(item, l.branch, diff, null).map(({ lot, take }) => ({ lotId: lot.id, take, moveId: null }));
+    if (l.mode === 'out') {
+      const parts: Part[] = []; let left = diff;
+      for (const lot of fifo(lotsIn(item, l.branch))) { if (left <= 0) break; const t = Math.min(left, lot.qty); parts.push({ lotId: lot.id, take: t, moveId: null }); left -= t; }
+      const t = receiveTarget(item, l.branch);
+      if (left > 0 && t) parts.push({ lotId: t.id, take: left, moveId: null });
+      return parts;
+    }
     const t = receiveTarget(item, l.branch);
     if (t) return [{ lotId: t.id, take: diff, moveId: null }];
     const id = `local-${Date.now()}`;
@@ -176,6 +184,7 @@ export function Scan() {
         const cur = get(key)!;
         const msg = e instanceof Error ? e.message.replace(/^.*?: /, '') : 'บันทึกไม่สำเร็จ';
         patch(key, { qty: cur.done, state: cur.done ? 'ok' : 'error', err: msg });
+        if (msg === NEG_BLOCKED) setNegBlocked(true);
         show(false, `${l.item.name}: ${msg}`);
         return;
       }
@@ -343,6 +352,8 @@ export function Scan() {
             </motion.p>
           )}
         </AnimatePresence>
+
+        {negBlocked && <NegCallout onClose={() => setNegBlocked(false)} />}
 
         {/* Lines */}
         <section className="overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">

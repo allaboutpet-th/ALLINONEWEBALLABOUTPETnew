@@ -1,10 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarClock, Minus, Plus, Search, X } from 'lucide-react';
-import type { WithdrawType } from '@/lib/types';
 import {
   PLATS, STATUS_UI, daysTo, onlineRange, priceOf, qtyOf, search, statusOf, unitOf,
-  type Online, type ProductInput, type ReceiveLine, type SItem, type WithdrawLine,
+  type Online, type ProductInput, type SItem,
 } from './data';
 
 export const ease = [0.22, 1, 0.36, 1] as const;
@@ -21,15 +20,12 @@ export interface StockApi {
   branchName: (id: string | null) => string;
   branchList: { id: string; name: string }[];
   reload: () => Promise<void>;
-  receive: (branch: string, lines: ReceiveLine[]) => Promise<void>;
-  withdraw: (branch: string, channel: WithdrawType, lines: WithdrawLine[]) => Promise<void>;
   saveProduct: (id: string | null, p: ProductInput) => Promise<void>;
   quickEdit: (ids: string[], v: { min?: number; brand?: string; category?: string; store?: number; online?: Partial<Online> }) => Promise<void>;
   /** Change items in memory (after a write that is already saved), no reload. */
   mutate: (fn: (items: SItem[]) => SItem[]) => void;
   /** Shown in the sheet history as who scanned. */
   userName: string;
-  open: (item: SItem) => void;
   edit: (item: SItem | null) => void;
 }
 export const StockCtx = createContext<StockApi | null>(null);
