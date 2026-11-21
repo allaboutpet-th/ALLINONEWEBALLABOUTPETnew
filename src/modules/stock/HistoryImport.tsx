@@ -34,19 +34,29 @@ interface SheetPlan { name: string; on: boolean; mode: Mode; head: string[]; bod
 const clean = (s: unknown) => String(s ?? '').replace(/\s|\./g, '').toLowerCase();
 const skuOf = (v: unknown) => (typeof v === 'number' ? Math.round(v).toString() : String(v ?? '').trim().replace(/^'/, '').replace(/\s/g, ''));
 
-/** Excel date, or "dd/mm/yyyy [hh:mm[:ss]]" (Buddhist years are converted), or ISO. */
+/** Excel date, or "dd/mm/yyyy [hh:mm[:ss]]" (Buddhist years are converted), or ISO.
+ *  Anything that does not land on a sane year (1990–2200) is rejected, so a stray number
+ *  or text in the date column is counted as a bad row instead of crashing the import. */
 function toDate(v: unknown): Date | null {
-  if (v instanceof Date && !isNaN(v.getTime())) return v;
-  if (typeof v === 'number') return new Date(Math.round((v - 25569) * 864e5));
+  const ok = (d: Date): Date | null => {
+    if (isNaN(d.getTime())) return null;
+    let y = d.getFullYear();
+    if (y > 2400 && y < 2800) { d = new Date(d); d.setFullYear(y - 543); y -= 543; }
+    return y >= 1990 && y <= 2200 ? d : null;
+  };
+  if (v instanceof Date) return ok(v);
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 && v < 2958466 ? ok(new Date(Math.round((v - 25569) * 864e5))) : null;
   const s = String(v ?? '').trim();
+  if (!s) return null;
   const m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if (m) {
     let y = Number(m[3]); if (y < 100) y += 2000; if (y > 2400) y -= 543;
-    const d = new Date(y, Number(m[2]) - 1, Number(m[1]), Number(m[4] ?? 12), Number(m[5] ?? 0), Number(m[6] ?? 0));
-    return isNaN(d.getTime()) ? null : d;
+    const mo = Number(m[2]), dd = Number(m[1]);
+    if (mo < 1 || mo > 12 || dd < 1 || dd > 31) return null;
+    return ok(new Date(y, mo - 1, dd, Number(m[4] ?? 12), Number(m[5] ?? 0), Number(m[6] ?? 0)));
   }
-  const d = new Date(s);
-  return isNaN(d.getTime()) ? null : d;
+  if (/^\d+(\.\d+)?$/.test(s)) return toDate(Number(s));
+  return ok(new Date(s));
 }
 
 /** Find the header row (first of 40 rows naming date, SKU and quantity) and guess the columns. */
