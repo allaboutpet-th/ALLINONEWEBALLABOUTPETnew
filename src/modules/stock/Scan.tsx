@@ -7,8 +7,8 @@ import { fifo, lotsIn, qtyOf, receiveTarget, search, type SItem, type SLot } fro
 import { Thumb, baht, ease, num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor, type Channel } from './scan/channels';
 import { NegCallout } from './scan/NegCallout';
-import { ScanHistory } from './scan/ScanHistory';
-import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, pullSheetCancels, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part, type SheetSync } from './scan/scanDb';
+import { ScanHistory, type SyncState } from './scan/ScanHistory';
+import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, pullSheetCancels, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
 
 interface Line {
   key: string; ts: number; mode: Mode; branch: string; branchName: string; ch: Channel; lot: Lot; item: SItem;
@@ -75,7 +75,7 @@ export function Scan() {
 
   // Rows cancelled in the scan sheets (tick "ยกเลิก" / type 0 there) → cancel the same scans here: every minute and on return to the tab.
   const [pulled, setPulled] = useState(0);
-  const [sync, setSync] = useState<{ at: number; status: Partial<Record<Mode, SheetSync>> } | null>(null);
+  const [sync, setSync] = useState<SyncState | null>(null);
   const pullNow = useRef<() => void>(() => {});
   const itemsRef = useRef(items); itemsRef.current = items;
   const branchesRef = useRef(branchList); branchesRef.current = branchList;
@@ -84,16 +84,20 @@ export function Scan() {
     if (demo) return;
     let busy = false;
     const run = async () => {
-      if (busy || document.hidden || !itemsRef.current.length) return;
+      if (busy || document.hidden) return;
+      if (!itemsRef.current.length) { setSync((o) => ({ at: o?.at ?? 0, status: o?.status ?? {}, checking: false, error: 'รอโหลดสินค้า…' })); return; }
       busy = true;
+      setSync((o) => ({ at: o?.at ?? 0, status: o?.status ?? {}, checking: true }));
       try {
         const { changes: res, status } = await pullSheetCancels(await loadSheetUrls(), itemsRef.current, branchesRef.current);
-        setSync({ at: Date.now(), status });
+        setSync({ at: Date.now(), status, checking: false });
         if (!res.length) return;
         mutateRef.current((it) => res.reduce((acc, c) => (c.lotId ? applyParts(acc, c.productId, c.mode, [{ lotId: c.lotId, take: c.qty }], -1) : acc), it));
         window.dispatchEvent(new CustomEvent(SHEET_CANCEL, { detail: res }));
         setPulled((n) => n + res.length);
-      } catch { /* sheet unreachable: try next time */ } finally { busy = false; }
+      } catch (e) {
+        setSync((o) => ({ at: Date.now(), status: o?.status ?? {}, checking: false, error: e instanceof Error ? e.message : 'เช็กชีตไม่สำเร็จ' }));
+      } finally { busy = false; }
     };
     pullNow.current = run;
     const first = window.setTimeout(run, 3000), every = window.setInterval(run, 60000);

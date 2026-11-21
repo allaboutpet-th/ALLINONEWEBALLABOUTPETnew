@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { History, Loader2, RefreshCw, Search } from 'lucide-react';
+import { History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from '../parts';
 import { IN_CHANNELS, OUT_CHANNELS } from './channels';
-import type { Mode, SheetSync } from './scanDb';
+import { applyParts, cancelMove, loadSheetUrls, postSheet, type Mode, type SheetSync } from './scanDb';
 
 interface Move { id: string; created_at: string; created_by: string | null; product_id: string; quantity: number; unit_price: number | null; total_amount: number | null; reason: string | null; withdraw_type: string | null }
 
 const PAGE = 100;
+
+/** Last check of the scan sheets for rows cancelled there (checking = running now, error = why it failed). */
+export interface SyncState { at: number; status: Partial<Record<Mode, SheetSync>>; checking?: boolean; error?: string }
 const when = (d: string) => new Date(d).toLocaleString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** "ยิงเบิก · Shopee · ล็อตใหม่ · นิด · นำเข้า[file.xlsx]" → channel, lot, who, imported file. */
@@ -27,9 +30,25 @@ function parse(reason: string | null) {
 export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
   mode: Mode; branch: string; refresh: number;
   /** Last check of the scan sheets for rows cancelled there. */
-  sync?: { at: number; status: Partial<Record<Mode, SheetSync>> } | null; onCheck?: () => void;
+  sync?: SyncState | null; onCheck?: () => void;
 }) {
-  const { items, branchName, demo } = useStock();
+  const { items, branchName, branchList, demo, canEdit, mutate, userName } = useStock();
+  const [undoing, setUndoing] = useState('');
+  /** Cancel one scan from the history: stock back to its lot, row struck through, and the scan sheet told too. */
+  const undo = async (m: Move) => {
+    const i = byId.get(m.product_id);
+    if (!window.confirm(`ยกเลิกรายการนี้? ${i?.name ?? ''} ${mode === 'out' ? '−' : '+'}${m.quantity}\nสต๊อกจะ${mode === 'out' ? 'คืนกลับ' : 'ถูกหักออก'} ${m.quantity} ชิ้น`)) return;
+    setUndoing(m.id);
+    try {
+      const who = userName.replace(/^เว็บ:/, '');
+      const c = await cancelMove(m.id, who);
+      if (c?.lotId) mutate((it) => applyParts(it, c.productId, c.mode, [{ lotId: c.lotId!, take: c.qty }], -1));
+      const tag = (m.reason ?? '').match(/#(\d+)/);
+      const url = (await loadSheetUrls())[mode].trim();
+      if (url && i) postSheet(url, { act: 'cancel', ts: tag ? Number(tag[1]) * 1000 : +new Date(m.created_at), branch: branchList.find((b) => b.id === branch)?.name ?? '', sku: i.sku || i.barcode, user: userName }).catch(() => {});
+      await load(0);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'ยกเลิกไม่สำเร็จ'); } finally { setUndoing(''); }
+  };
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const [rows, setRows] = useState<Move[]>([]);
   const [more, setMore] = useState(false);
@@ -83,11 +102,14 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
       </header>
       {sync && (() => {
         const st = sync.status[mode];
-        const t = new Date(sync.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-        if (!st) return <p className="border-b border-[var(--line)] px-4 py-1.5 text-xs text-[var(--ink-3)]">ยังไม่ได้เชื่อมชีต{mode === 'out' ? 'เบิกออก' : 'รับเข้า'} · ยกเลิกในชีตจะไม่ถึงเว็บ</p>;
+        const t = sync.at ? new Date(sync.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : '';
+        const line = 'border-b border-[var(--line)] px-4 py-1.5 text-xs';
+        if (sync.checking) return <p className={`${line} flex items-center gap-1.5 text-[var(--ink-3)]`}><Loader2 size={12} className="animate-spin" />กำลังเช็กแถวที่ยกเลิกในชีต…{t && ` (ครั้งก่อน ${t})`}</p>;
+        if (sync.error) return <p className={`${line} bg-red-500/5 font-semibold text-[var(--danger)]`}>เช็กชีตไม่สำเร็จ: {sync.error}</p>;
+        if (!st) return <p className={`${line} text-[var(--ink-3)]`}>ยังไม่ได้เชื่อมชีต{mode === 'out' ? 'เบิกออก' : 'รับเข้า'} · ยกเลิกในชีตจะไม่ถึงเว็บ (กดยกเลิกที่แถวในเว็บแทนได้)</p>;
         return st.ok
-          ? <p className="border-b border-[var(--line)] px-4 py-1.5 text-xs text-[var(--ink-3)]">เช็กการยกเลิกในชีตล่าสุด {t} · ชีตมีแถวยกเลิก {num(st.rows ?? 0)} แถว (14 วัน){st.matched ? ` · ยกเลิกตามในเว็บ ${num(st.matched)} รายการ` : ''}{st.missed ? ` · หาในเว็บไม่เจอ ${num(st.missed)} แถว (ยิงในชีตโดยตรง หรือเวลาไม่ตรง)` : ''}</p>
-          : <p className="border-b border-[var(--line)] bg-red-500/5 px-4 py-1.5 text-xs font-semibold text-[var(--danger)]">ยกเลิกในชีตยังไม่ถึงเว็บ: {st.msg}</p>;
+          ? <p className={`${line} text-[var(--ink-3)]`}>เช็กการยกเลิกในชีตล่าสุด {t} · ชีตมีแถวยกเลิก {num(st.rows ?? 0)} แถว (14 วัน){st.matched ? ` · ยกเลิกตามในเว็บ ${num(st.matched)} รายการ` : ''}{st.missed ? ` · หาในเว็บไม่เจอ ${num(st.missed)} แถว (ยิงในชีตโดยตรง หรือเวลาไม่ตรง)` : ''}</p>
+          : <p className={`${line} bg-red-500/5 font-semibold text-[var(--danger)]`}>ยกเลิกในชีตยังไม่ถึงเว็บ: {st.msg}</p>;
       })()}
       {err && <p className="px-4 py-3 text-sm text-[var(--danger)]">{err}</p>}
       {!err && !busy && rows.length === 0 && <p className="px-4 py-8 text-center text-sm text-[var(--ink-3)]">{demo ? 'โหมดตัวอย่างไม่มีประวัติ' : 'ยังไม่มีประวัติ'}</p>}
@@ -111,6 +133,12 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
                   {!p.scan && !p.file && m.reason && <span className="truncate">· {m.reason}</span>}
                 </p>
               </div>
+              {canEdit && !off && !demo && m.quantity > 0 && (
+                <button onClick={() => undo(m)} disabled={!!undoing} title="ยกเลิกรายการนี้ (คืนสต๊อก)" aria-label={`ยกเลิก ${i?.name ?? ''}`}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--ink-3)] hover:bg-red-500/10 hover:text-[var(--danger)] disabled:opacity-50">
+                  {undoing === m.id ? <Loader2 size={14} className="animate-spin" /> : <Undo2 size={14} />}<span className="hidden sm:inline">ยกเลิก</span>
+                </button>
+              )}
               <div className="shrink-0 text-right">
                 <p className={`num text-base font-bold text-[var(--ink)] ${off ? 'line-through' : ''}`}>{mode === 'out' ? '−' : '+'}{num(qty)}</p>
                 {mode === 'out' && !!amount && <p className={`num text-xs text-[var(--ink-3)] ${off ? 'line-through' : ''}`}>{baht(amount)}</p>}
