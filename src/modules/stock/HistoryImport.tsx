@@ -115,18 +115,25 @@ function downloadTemplate(branches: { name: string }[]) {
   writeFile(wb, 'แม่แบบ-นำเข้าประวัติ-เบิกออก-รับเข้า.xlsx');
 }
 
-/** Remove everything an earlier import of the same file wrote (history rows and their Buddy bills). Stock counts are not touched by those rows. */
-async function clearImport(tag: string) {
+/** Remove everything an earlier import of the same file wrote (history rows and their Buddy bills). Stock counts are not touched by those rows.
+ *  Only Buddy rows have bills, so only their ids are fetched; the history rows then go in one filtered delete. */
+async function clearImport(tag: string, step: (text: string) => void) {
+  step('กำลังลบบิลบัดดี้ของเดิม…');
+  let after = '';
   for (;;) {
-    const { data, error } = await supabase.from('stock_movements').select('id').like('reason', `%${tag}%`).limit(200); // ids go in the URL: keep it short
+    let q = supabase.from('stock_movements').select('id').like('reason', `%${tag}%`).eq('withdraw_type', 'buddy_credit').order('id').limit(200); // ids go in the URL: keep it short
+    if (after) q = q.gt('id', after);
+    const { data, error } = await q;
     if (error) throw new Error(error.message);
     const ids = (data ?? []).map((r) => (r as { id: string }).id);
-    if (!ids.length) return;
+    if (!ids.length) break;
     const b = await supabase.from('partner_bills').delete().in('stock_movement_id', ids);
     if (b.error) throw new Error(`ลบบิลบัดดี้เดิม: ${b.error.message}`);
-    const m = await supabase.from('stock_movements').delete().in('id', ids);
-    if (m.error) throw new Error(`ลบประวัติเดิม: ${m.error.message}`);
+    after = ids[ids.length - 1];
   }
+  step('กำลังลบประวัติของเดิม…');
+  const m = await supabase.from('stock_movements').delete().like('reason', `%${tag}%`);
+  if (m.error) throw new Error(`ลบประวัติเดิม: ${m.error.message}`);
 }
 
 interface Row { sheet: string; mode: Mode; item: SItem; date: Date; qty: number; ch: Channel | null; chName: string; branch: string; price: number | null; lot: string; who: string }
@@ -141,6 +148,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
   const [buddyBills, setBuddyBills] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(0);
+  const [step, setStep] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [negBlocked, setNegBlocked] = useState(false);
 
@@ -184,15 +192,16 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
 
   const run = async () => {
     if (!parsed.ok.length || demo) return;
-    setBusy(true); setDone(0); setMsg(null); setNegBlocked(false);
+    setBusy(true); setDone(0); setMsg(null); setNegBlocked(false); setStep('กำลังตรวจว่าเคยนำเข้าไฟล์นี้หรือยัง…');
     let saved = 0;
     try {
       const tag = `นำเข้า[${file}]`;
       const { count } = await supabase.from('stock_movements').select('id', { count: 'exact', head: true }).like('reason', `%${tag}%`);
       if (count) {
         if (!window.confirm(`ไฟล์ "${file}" เคยนำเข้าแล้ว ${num(count)} รายการ (อาจค้างครึ่งทางจากครั้งก่อน)\n\nกด OK = ลบของเดิมจากไฟล์นี้ทั้งหมด (รวมบิลบัดดี้ที่สร้างจากไฟล์นี้) แล้วนำเข้าใหม่ ไม่ซ้ำ\nกด Cancel = ยกเลิก`)) { setBusy(false); return; }
-        await clearImport(tag);
+        await clearImport(tag, setStep);
       }
+      setStep('');
       const pid = buddyBills && buddyCount ? await buddyId() : null;
       let bills = 0;
       for (let i = 0; i < parsed.ok.length; i += 200) {
@@ -223,11 +232,12 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
           }]);
           if (billRows.length) { const r = await supabase.from('partner_bills').insert(billRows); if (r.error) throw new Error(`บิลบัดดี้: ${r.error.message}`); bills += billRows.length; }
         }
-        setDone(saved);
+        setDone(saved); setStep('');
       }
       // Optional: move stock by the net amount per product and branch (one adjust each).
       let moved = 0;
       if (moveStock) {
+        setStep('กำลังปรับยอดสต๊อก…');
         const net = new Map<string, { item: SItem; branch: string; qty: number }>();
         for (const x of parsed.ok) { const k = `${x.item.id}|${x.branch}`; const v = net.get(k) ?? { item: x.item, branch: x.branch, qty: 0 }; v.qty += x.mode === 'in' ? x.qty : -x.qty; net.set(k, v); }
         for (const v of net.values()) {
@@ -347,7 +357,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {busy && <p className="flex items-center gap-2 font-semibold"><Loader2 size={16} className="animate-spin" />กำลังนำเข้า… {num(done)} / {num(parsed.ok.length)}</p>}
+        {busy && <p className="flex items-center gap-2 font-semibold"><Loader2 size={16} className="animate-spin" />{step || `กำลังนำเข้า… ${num(done)} / ${num(parsed.ok.length)}`}</p>}
         {negBlocked && <NegCallout onClose={() => setNegBlocked(false)} />}
         {msg && <p className={`rounded-xl p-2.5 font-semibold ${msg.ok ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-[var(--danger)]'}`}>{msg.text}</p>}
         {demo && <p className="text-xs text-[var(--ink-3)]">โหมดตัวอย่าง: นำเข้าจริงไม่ได้ จนกว่าจะนำเข้าชุดสินค้า</p>}
