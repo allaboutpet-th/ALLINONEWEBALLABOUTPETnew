@@ -18,7 +18,13 @@ interface Line {
   sheet: 'off' | 'wait' | 'ok' | 'error'; sheetErr?: string; sheetQty: number;
 }
 
-const LS = { mode: 'aap:scan:mode', branch: 'aap:scan:branch', ch: (m: Mode) => `aap:scan:ch:${m}`, lot: (m: Mode) => `aap:scan:lot:${m}` };
+/** Saved choices per counter. Counter 1 keeps the old keys so nothing changes for people already using it. */
+const lsKeys = (n: number) => {
+  const p = n === 1 ? 'aap:scan' : `aap:scan:c${n}`;
+  return { mode: `${p}:mode`, branch: `${p}:branch`, ch: (m: Mode) => `${p}:ch:${m}`, lot: (m: Mode) => `${p}:lot:${m}` };
+};
+const COUNTERS = [1, 2, 3, 4] as const;
+const LS_COUNTER = 'aap:scan:counter';
 const LOTS = ['ใหม่', 'เก่า'] as const;
 type Lot = (typeof LOTS)[number];
 const ls = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
@@ -38,10 +44,43 @@ function beep(ok: boolean) {
 let seq = 0;
 
 /**
+ * Several people can scan on one screen at once, like checkout counters: each counter has its own
+ * type (เบิกออก / รับเข้า), branch, channel, lot and list. All counters stay mounted so a counter
+ * keeps saving in the background while another one is in front.
+ */
+export function Scan() {
+  const [cur, setCurState] = useState<number>(() => { const n = Number(ls.get(LS_COUNTER)); return COUNTERS.includes(n as 1) ? n : 1; });
+  const [info, setInfo] = useState<Record<number, { count: number; mode: Mode }>>({});
+  const setCur = (n: number) => { setCurState(n); ls.set(LS_COUNTER, String(n)); };
+  const report = useCallback((n: number, v: { count: number; mode: Mode }) => setInfo((o) => (o[n]?.count === v.count && o[n]?.mode === v.mode ? o : { ...o, [n]: v })), []);
+  return (
+    <div>
+      <div role="tablist" aria-label="เคาต์เตอร์" className="mb-3 grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+        {COUNTERS.map((n) => {
+          const on = n === cur, i = info[n];
+          return (
+            <button key={n} role="tab" aria-selected={on} onClick={() => setCur(n)}
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-1 text-sm font-bold transition ${on ? 'bg-[var(--ink)] text-[var(--surface)]' : 'text-[var(--ink-3)] hover:bg-[var(--bg)] hover:text-[var(--ink)]'}`}>
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: (i?.mode ?? 'out') === 'out' ? '#DC2626' : '#16A34A' }} />
+              <span className="truncate"><span className="hidden sm:inline">เคาต์เตอร์ </span>{n}</span>
+              {!!i?.count && <span className={`num rounded-full px-1.5 text-[11px] ${on ? 'bg-white/20' : 'bg-[var(--bg)]'}`}>{i.count}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {COUNTERS.map((n) => (
+        <div key={n} hidden={n !== cur}><Counter n={n} active={n === cur} report={report} /></div>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Scan station: scan → saved at once (web stock), then copied into the เบิกออก / รับเข้า Google Sheet.
  * In the box: barcode = add · a number (≤ 4 digits) = quantity of the last item · 0 = undo the last item.
  */
-export function Scan() {
+function Counter({ n, active, report }: { n: number; active: boolean; report: (n: number, v: { count: number; mode: Mode }) => void }) {
+  const LS = useMemo(() => lsKeys(n), [n]);
   const { items, branchList, demo, canEdit, mutate, userName } = useStock();
   const { activeBranch, user } = useAuth();
   const [mode, setModeState] = useState<Mode>(() => (ls.get(LS.mode) === 'in' ? 'in' : 'out'));
@@ -69,11 +108,16 @@ export function Scan() {
 
   useEffect(() => { if (!branchList.some((b) => b.id === branch) && branchList[0]) setBranchState(branchList[0].id); }, [branchList, branch]);
   useEffect(() => { loadSheetUrls().then(setUrls).catch(() => {}); }, []);
-  useEffect(() => { input.current?.focus(); }, [mode, chName, branch]);
+  useEffect(() => { if (active) input.current?.focus(); }, [mode, chName, branch, active]);
+  const scanned = lines.filter((l) => l.done > 0).length;
+  useEffect(() => { report(n, { count: scanned, mode }); }, [n, scanned, mode, report]);
 
+  const activeRef = useRef(active);
+  activeRef.current = active;
   // A scanner types like a keyboard: whatever is focused, send keys to the scan box.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select, [contenteditable], [role=dialog]') || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key.length === 1) input.current?.focus();
@@ -139,8 +183,8 @@ export function Scan() {
       const qty = l.done;
       try {
         await postSheet(url, qty > 0
-          ? { act: 'set', ts: l.ts, branch: l.branchName, ch: l.ch.name, lot: l.lot, sku: l.item.sku || l.item.barcode, qty, user: userName }
-          : { act: 'cancel', ts: l.ts, branch: l.branchName, sku: l.item.sku || l.item.barcode });
+          ? { act: 'set', ts: l.ts, counter: n, branch: l.branchName, ch: l.ch.name, lot: l.lot, sku: l.item.sku || l.item.barcode, qty, user: userName }
+          : { act: 'cancel', ts: l.ts, counter: n, branch: l.branchName, sku: l.item.sku || l.item.barcode });
         patch(key, { sheet: 'ok', sheetQty: qty, sheetErr: undefined });
       } catch (e) {
         patch(key, { sheet: 'error', sheetErr: e instanceof Error ? e.message : 'ส่งชีตไม่สำเร็จ' });
@@ -258,7 +302,7 @@ export function Scan() {
               return (
                 <button key={m} onClick={() => setMode(m)} aria-pressed={on}
                   className={`relative flex min-h-[48px] items-center justify-center gap-2 rounded-xl text-base font-bold transition-colors ${on ? 'text-white' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
-                  {on && <motion.span layoutId="scan-mode" className="absolute inset-0 rounded-xl" style={{ background: c }} transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+                  {on && <motion.span layoutId={`scan-mode-${n}`} className="absolute inset-0 rounded-xl" style={{ background: c }} transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
                   <span className="relative flex items-center gap-2">{m === 'out' ? <ArrowUpFromLine size={18} /> : <ArrowDownToLine size={18} />}{m === 'out' ? 'เบิกออก' : 'รับเข้า'}</span>
                 </button>
               );

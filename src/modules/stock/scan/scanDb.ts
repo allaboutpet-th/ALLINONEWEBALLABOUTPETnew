@@ -194,7 +194,7 @@ export async function saveSheetUrls(v: { out: string; in: string }) {
   if (error) throw new Error(error.message.includes('app_settings') ? 'ฐานข้อมูลยังไม่มีตาราง app_settings' : error.message);
 }
 
-export interface SheetMsg { act: 'set' | 'cancel' | 'ping'; ts?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string }
+export interface SheetMsg { act: 'set' | 'cancel' | 'ping'; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string }
 
 /** Post to the sheet's Apps Script. text/plain keeps it a simple request (Apps Script cannot answer a CORS preflight). */
 export async function postSheet(url: string, msg: SheetMsg): Promise<{ ok: boolean; error?: string; after?: number; sheet?: string }> {
