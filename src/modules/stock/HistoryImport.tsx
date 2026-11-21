@@ -118,7 +118,7 @@ function downloadTemplate(branches: { name: string }[]) {
 /** Remove everything an earlier import of the same file wrote (history rows and their Buddy bills). Stock counts are not touched by those rows. */
 async function clearImport(tag: string) {
   for (;;) {
-    const { data, error } = await supabase.from('stock_movements').select('id').like('reason', `%${tag}%`).limit(500);
+    const { data, error } = await supabase.from('stock_movements').select('id').like('reason', `%${tag}%`).limit(200); // ids go in the URL: keep it short
     if (error) throw new Error(error.message);
     const ids = (data ?? []).map((r) => (r as { id: string }).id);
     if (!ids.length) return;
