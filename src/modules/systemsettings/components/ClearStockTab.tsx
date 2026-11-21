@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AlertTriangle, Zap, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import { Card, CardBody, Button, Badge, Modal } from '@/components/ui';
+import { Card, CardBody, Button, Modal } from '@/components/ui';
 
 export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
   const { activeBranch, branches, user } = useAuth();
@@ -16,9 +16,11 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
 
   const CONFIRM_PHRASE = 'CLEAR ALL STOCK';
 
+  /** Lots that are not 0 yet (in scope). */
+  const scoped = <T,>(q: T): T => (scope === 'single' && selectedBranchId ? (q as unknown as { eq: (c: string, v: string) => T }).eq('branch_id', selectedBranchId) : q);
+
   const checkAffected = async () => {
-    const q = supabase.from('products').select('id', { count: 'exact', head: true });
-    const { count } = await q;
+    const { count } = await scoped(supabase.from('lots').select('id', { count: 'exact', head: true }).neq('quantity', 0));
     setAffectedCount(count ?? 0);
   };
 
@@ -27,42 +29,28 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
     setShowConfirm(true);
   };
 
+  /**
+   * One filtered update (no id list in the URL, which broke with thousands of lots):
+   * every lot in scope that is not 0 (including negative) becomes 0. Products, prices and history stay.
+   */
   const doClear = async () => {
     if (confirmText !== CONFIRM_PHRASE) return;
     setClearing(true);
     try {
-      // Get all products in scope
-      const q = supabase.from('products').select('id');
-      const { data: products } = await q;
-      const productIds = (products ?? []).map((p) => p.id);
-
-      if (productIds.length === 0) {
-        setResult({ affected: 0 });
-        setClearing(false);
-        setShowConfirm(false);
-        return;
-      }
-
-      // Set all lot quantities to 0
-      const { data: lots } = await supabase.from('lots').select('id').in('product_id', productIds);
-      const lotIds = (lots ?? []).map((l) => l.id);
-      if (lotIds.length > 0) {
-        await supabase.from('lots').update({ quantity: 0 }).in('id', lotIds);
-      }
-
-      // Log audit
+      const { data, error } = await scoped(supabase.from('lots').update({ quantity: 0 }).neq('quantity', 0)).select('id');
+      if (error) throw error;
+      const n = data?.length ?? 0;
       await supabase.rpc('log_audit', {
-        p_table_name: 'products',
+        p_table_name: 'lots',
         p_record_id: null,
         p_action: 'clear_stock',
-        p_old_value: JSON.stringify({ scope, branch_id: scope === 'single' ? selectedBranchId : null, product_count: productIds.length }),
+        p_old_value: JSON.stringify({ scope, branch_id: scope === 'single' ? selectedBranchId : null, lots_cleared: n }),
         p_new_value: JSON.stringify({ cleared_at: new Date().toISOString(), cleared_by: user?.id }),
       });
-
-      setResult({ affected: productIds.length });
+      setResult({ affected: n });
       setShowConfirm(false);
       setConfirmText('');
-    } catch (e) {
+    } catch {
       setResult({ affected: -1 });
     }
     setClearing(false);
@@ -83,7 +71,7 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
             <div>
               <h3 className="font-display text-lg text-error-700">Danger Zone — ล้างสต๊อก</h3>
               <p className="text-sm text-surface-500 mt-1">
-                การดำเนินการนี้จะตั้งจำนวนสินค้าทุกรายการเป็นศูนย์ ไม่สามารถย้อนกลับได้
+                ตั้งคงเหลือทุกสินค้าเป็น 0 (รวมตัวที่ติดลบ) · สินค้า ราคา รูป และประวัติยังอยู่ครบ · ย้อนกลับไม่ได้
               </p>
             </div>
           </div>
@@ -118,7 +106,7 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
 
             {affectedCount !== null && (
               <div className="rounded-card bg-error-50 p-3 text-sm text-error-700">
-                จะมีผลกระทบ <span className="font-bold">{affectedCount}</span> รายการสินค้า
+                จะล้าง <span className="font-bold">{affectedCount}</span> ล็อตที่ยังไม่เป็น 0 (รวมติดลบ)
               </div>
             )}
 
@@ -136,7 +124,7 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
               <ShieldCheck className="h-6 w-6 text-success-500" />
               <div>
                 <p className="font-display text-lg text-primary-900">
-                  {result.affected >= 0 ? `ล้างสต๊อกเรียบร้อย — ${result.affected} รายการ` : 'เกิดข้อผิดพลาด'}
+                  {result.affected >= 0 ? `ล้างสต๊อกเรียบร้อย — ตั้งเป็น 0 แล้ว ${result.affected} ล็อต` : 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'}
                 </p>
                 <p className="text-sm text-surface-400">บันทึก audit log แล้ว</p>
               </div>
@@ -157,7 +145,7 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
             <div className="flex items-center gap-2 rounded-card bg-error-50 p-3">
               <AlertTriangle className="h-5 w-5 text-error-600 shrink-0" />
               <p className="text-sm text-error-700">
-                จะตั้งจำนวนสินค้า <strong>{affectedCount}</strong> รายการเป็นศูนย์ ({scope === 'all' ? 'ทุกสาขา' : branches.find((b) => b.id === selectedBranchId)?.name})
+                จะตั้งจำนวน <strong>{affectedCount}</strong> ล็อตเป็นศูนย์ ({scope === 'all' ? 'ทุกสาขา' : branches.find((b) => b.id === selectedBranchId)?.name})
               </p>
             </div>
             <div>
