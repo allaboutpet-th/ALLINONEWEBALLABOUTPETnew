@@ -9,7 +9,7 @@ import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
 import { HistoryImport } from './HistoryImport';
-import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet } from './scan/scanDb';
+import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet, type StockRow } from './scan/scanDb';
 
 type Status = 'all' | 'neg' | 'out' | 'low' | 'ok';
 type Sort = 'name' | 'low' | 'high';
@@ -52,6 +52,7 @@ export function StockSheet() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const noImg = useMemo(() => items.filter((i) => !i.image).length, [items]);
   const opened = items.find((x) => x.id === openId) ?? null;
   const urls = useRef({ out: '', in: '' });
@@ -110,6 +111,24 @@ export function StockSheet() {
       postSheet(url, { act: 'set', ts: Date.now(), branch: bname, ch: diff > 0 ? 'ออดิตปรับสต๊อก' : 'ปรับสต๊อก', lot: '', sku: item.sku || item.barcode, qty: Math.abs(diff), user: userName })
         .catch((e) => setToast({ ok: false, msg: `บันทึกในเว็บแล้ว แต่ส่งชีตไม่สำเร็จ: ${e instanceof Error ? e.message : ''}` }));
     }
+  };
+  /** Write every product's web count, per branch, over the stock file's ยอดคงเหลือ (Apps Script v8). */
+  const syncSheet = async () => {
+    const url = (urls.current.out || urls.current.in).trim();
+    if (!url) return setToast({ ok: false, msg: 'ยังไม่ได้เชื่อมชีต (หน้า ยิงสินค้า → ⚙)' });
+    if (!window.confirm('เขียนยอดคงเหลือทุกสินค้า ทุกสาขา จากเว็บ ทับชีต "ยอดคงเหลือ" ในไฟล์สต๊อก?\nยอดในชีตจะเท่ากับในเว็บตอนนี้')) return;
+    setSyncing(true);
+    try {
+      const ping = await postSheet(url, { act: 'ping' });
+      if (!((ping.version ?? 0) >= 8)) throw new Error('ชีตยังใช้โค้ด Apps Script เก่า: วางโค้ด v8 → ตั้งค่าครั้งแรก → ทำให้ใช้งานได้เวอร์ชันใหม่');
+      const rows: StockRow[] = items.filter((i) => i.sku || i.barcode).map((i) => ({
+        sku: i.sku || i.barcode, alt: i.sku && i.barcode && i.barcode !== i.sku ? i.barcode : '',
+        qty: Object.fromEntries(branchList.map((b) => [b.name, qtyOf(i, b.id)])),
+      }));
+      const r = await postSheet(url, { act: 'syncStock', rows });
+      const extra = [r.missing ? `ไม่มีในชีต สินค้า ${num(r.missing)} ตัว (เช่น ${(r.missingSample ?? []).slice(0, 3).join(', ')})` : '', r.unknownBranch?.length ? `สาขาที่ไฟล์สต๊อกไม่มี: ${r.unknownBranch.join(', ')}` : ''].filter(Boolean).join(' · ');
+      setToast({ ok: !extra, msg: `ส่งยอดลงชีตแล้ว ${num(r.updated ?? 0)} สินค้า (เปลี่ยน ${num(r.changed ?? 0)} ช่อง)${extra ? ` · ${extra}` : ''}` });
+    } catch (e) { setToast({ ok: false, msg: e instanceof Error ? e.message : 'ส่งยอดไม่สำเร็จ' }); } finally { setSyncing(false); }
   };
   const setPrice = async (item: SItem, key: 'cost' | 'store' | 'shopee' | 'lazada' | 'tiktok', v: number) => {
     if (key === 'store' || key === 'cost') {
@@ -188,6 +207,7 @@ export function StockSheet() {
               {prices ? <EyeOff size={15} /> : <Eye size={15} />}{prices ? 'ซ่อนราคา' : 'แสดงราคา'}
             </button>
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
+            {canEdit && !demo && <button onClick={syncSheet} disabled={syncing} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)] disabled:opacity-60">{syncing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}ส่งยอดลงชีต</button>}
             {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
             {canEdit && <button onClick={() => edit(null)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-semibold text-white"><PackagePlus size={15} />เพิ่มสินค้า</button>}

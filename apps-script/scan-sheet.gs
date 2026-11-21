@@ -1,5 +1,5 @@
 /**
- * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v7: + 4 เคาต์เตอร์ต่อสาขา · + รับประวัติที่นำเข้าจากเว็บทีละชุด)
+ * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
  * ใช้โค้ดชุดเดียวกันทั้งไฟล์ "2-เบิกออก" และ "3-รับเข้า" (ไฟล์รู้เองว่าเป็นโหมดไหนจากชีต ตั้งค่า!B2)
  * แต่ละสาขามีชีตยิงของตัวเอง ชื่อขึ้นต้นว่า "ยิงบาร์โค้ด" (ช่อง C4 = ชื่อสาขาของชีตนั้น)
  *
@@ -16,6 +16,8 @@
  * ประวัติที่นำเข้าจากเว็บ (v7): สถานะขึ้นว่า "นำเข้า · <ชื่อไฟล์>" · ไม่แตะยอดคงเหลือ และไม่ลงไฟล์ Buddy
  *   ยกเลิกแถวนำเข้า = ขีดฆ่าอย่างเดียว ไม่คืนสต๊อก · นำเข้าไฟล์เดิมซ้ำ = ลบของเดิมจากไฟล์นั้นก่อน ไม่ซ้ำ
  *
+ * ยอดสต๊อกตรงกับเว็บ (v8): หน้าสต๊อกในเว็บ → ปุ่ม "ส่งยอดลงชีต" = เขียนยอดคงเหลือทุกสินค้าทุกสาขาจากเว็บ ทับชีต ยอดคงเหลือ ในไฟล์สต๊อก
+ *
  * ไฟล์ Buddy (ไฟล์ที่ 4): ทุกครั้งที่เบิกช่องทาง "ขายบัดดี้รอวางบิล" จะขึ้นแถวในไฟล์ "4-Buddy" ให้ติ๊ก ✓ เมื่อวางบิลแล้ว
  *   ลิงก์ไฟล์ Buddy อยู่ที่ชีต ตั้งค่า ช่อง B4 ของไฟล์เบิกออก (ถ้าว่าง จะสร้างชีต Buddy ในไฟล์เบิกออกแทน)
  *
@@ -24,7 +26,7 @@
  * ยิงจากเว็บ: ดูส่วน "รับรายการที่ยิงจากเว็บ" ท้ายไฟล์ (ถ้าเคยทำเว็บแอปไว้แล้ว: ทำให้ใช้งานได้ → จัดการ → แก้ไข ✏ → เวอร์ชัน "ใหม่" → ทำให้ใช้งานได้)
  */
 
-const VERSION = 7;
+const VERSION = 8;
 const SCAN = 'ยิงบาร์โค้ด', CFG = 'ตั้งค่า', CH = 'ช่องทาง';
 const COUNTERS = 4, CNT = ' · เคาต์เตอร์ '; // จำนวนเคาต์เตอร์ต่อสาขา · ชื่อชีต "ยิงบาร์โค้ด กม.9 · เคาต์เตอร์ 2"
 const STOCK_PRODUCTS = 'สินค้า', STOCK_BAL = 'ยอดคงเหลือ', STOCK_CFG = 'ตั้งค่า';
@@ -429,6 +431,7 @@ function doPost(e) {
     try {
       if (body.act === 'bulk') return json_(bulk_(body, cf));
       if (body.act === 'bulkClear') return json_(bulkClear_(body, cf));
+      if (body.act === 'syncStock') return json_(syncStock_(body, cf));
       const sh = branchSheet_(String(body.branch || ''), body.counter);
       if (!sh) throw new Error('ไม่พบชีตยิงของสาขา "' + body.branch + '" (ชื่อสาขาในเว็บกับในชีตต้องตรงกัน)');
       const sku = norm_(body.sku), ts = Number(body.ts) || Date.now();
@@ -597,6 +600,43 @@ function bulkClear_(body, cf) {
     }
   });
   return { ok: true, removed: removed };
+}
+
+// ================= ยอดสต๊อกจากเว็บ =================
+/**
+ * body.rows = [{ sku, alt (บาร์โค้ด), qty: { "<ชื่อสาขา>": จำนวน } }] · เขียนทับชีต ยอดคงเหลือ (คอลัมน์ D–G ตามสาขาในไฟล์สต๊อก) ทีเดียวทั้งก้อน
+ * สินค้าที่เว็บไม่ได้ส่งมา = ไม่แตะ · SKU ที่ไม่มีในชีต สินค้า / สาขาที่ไม่มีในไฟล์สต๊อก = แจ้งกลับ
+ */
+function syncStock_(body, cf) {
+  const st = stock_(cf), ps = st.getSheetByName(STOCK_PRODUCTS), bs = st.getSheetByName(STOCK_BAL);
+  const n = ps.getLastRow() - 1;
+  if (n < 1) return { ok: true, updated: 0, changed: 0, missing: 0, missingSample: [], unknownBranch: [] };
+  const clean = s => String(s).replace(/[\s.]/g, '').toLowerCase();
+  const col = {};
+  cf.branches.forEach((b, i) => { if (b) col[clean(b)] = i; });
+  const want = {};
+  (body.rows || []).forEach(r => { const k = norm_(r.sku); if (k) want[k] = r.qty || {}; });
+  (body.rows || []).forEach(r => { const a = norm_(r.alt); if (a && !(a in want)) want[a] = r.qty || {}; }); // ชีตบางแถวใช้บาร์โค้ดแทน SKU
+  const skus = ps.getRange(2, 1, n, 1).getDisplayValues().map(r => norm_(r[0]));
+  const cur = bs.getRange(2, BAL_COL, n, 4).getValues();
+  const unknown = {};
+  let updated = 0, changed = 0;
+  skus.forEach((s, i) => {
+    const q = want[s];
+    if (!q) return;
+    updated++;
+    Object.keys(q).forEach(bn => {
+      const c = col[clean(bn)];
+      if (c == null) { if (Number(q[bn])) unknown[bn] = 1; return; }
+      const v = Number(q[bn]) || 0;
+      if (Number(cur[i][c]) !== v || cur[i][c] === '') { cur[i][c] = v; changed++; }
+    });
+  });
+  bs.getRange(2, BAL_COL, n, 4).setValues(cur);
+  const have = {};
+  skus.forEach(s => { have[s] = 1; });
+  const missing = (body.rows || []).filter(r => !have[norm_(r.sku)] && !(r.alt && have[norm_(r.alt)])).map(r => norm_(r.sku));
+  return { ok: true, updated: updated, changed: changed, missing: missing.length, missingSample: missing.slice(0, 10), unknownBranch: Object.keys(unknown) };
 }
 
 // ================= ชีต Buddy (ขายบัดดี้รอวางบิล) =================
