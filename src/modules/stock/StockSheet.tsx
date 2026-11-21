@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
@@ -165,8 +165,8 @@ export function StockSheet() {
 
   return (
     <div className="space-y-3 pb-8">
-      {/* Toolbar */}
-      <div className="space-y-2 rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-inset ring-[var(--line)]">
+      {/* Toolbar: the search row stays under the page header while scrolling */}
+      <div className="sticky top-[calc(env(safe-area-inset-top)+57px)] z-30 -mx-1 rounded-2xl bg-[var(--surface)]/95 p-3 px-4 shadow-sm ring-1 ring-inset ring-[var(--line)] backdrop-blur">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl bg-[var(--bg)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
             <Search size={18} className="shrink-0 text-[var(--ink-3)]" />
@@ -186,6 +186,8 @@ export function StockSheet() {
             <option value="name">เรียงตามบริษัท</option><option value="low">คงเหลือน้อย → มาก</option><option value="high">คงเหลือมาก → น้อย</option>
           </select>
         </div>
+      </div>
+      <div className="rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-inset ring-[var(--line)]">
         <div className="flex flex-wrap items-center gap-1.5">
           {STATUS.map((s) => (
             <button key={s.key} onClick={() => setStatus(s.key)} aria-pressed={status === s.key}
@@ -320,6 +322,24 @@ export function StockSheet() {
 
 type PriceKey = 'cost' | 'store' | 'shopee' | 'lazada' | 'tiktok';
 
+/** SKU you can tap to copy (shows "คัดลอกแล้ว" for a moment). */
+function CopySku({ code, className = '' }: { code: string; className?: string }) {
+  const [done, setDone] = useState(false);
+  if (!code) return null;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(code); } catch {
+      const t = document.createElement('textarea'); t.value = code; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    setDone(true); window.setTimeout(() => setDone(false), 1200);
+  };
+  return (
+    <button type="button" onClick={copy} title="กดเพื่อคัดลอก SKU" aria-label={`คัดลอก SKU ${code}`}
+      className={`num group/sku inline-flex max-w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left hover:bg-[var(--bg)] ${done ? 'text-emerald-600' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'} ${className}`}>
+      {done ? <><Check size={12} className="shrink-0" />คัดลอกแล้ว</> : <><span className="truncate">{code}</span><Copy size={11} className="shrink-0 opacity-0 group-hover/sku:opacity-100" /></>}
+    </button>
+  );
+}
+
 function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMin, onEdit, onOpen }: {
   i: SItem; zebra: boolean; prices: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
   onAudit: (b: string, v: number) => Promise<unknown>; onPrice: (k: PriceKey, v: number) => Promise<unknown>; onMin: (v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void;
@@ -335,11 +355,11 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
       <td className={`sticky left-0 z-[5] w-[52px] ${td} border-r-0 px-1.5 py-1`}><button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`}><Thumb item={i} size={40} className="!rounded-lg" /></button></td>
       <td className={`sticky left-[52px] z-[5] ${td} w-[150px] max-w-[150px] px-2 py-1 sm:w-auto sm:max-w-[300px]`}>
         <div className="flex items-center gap-1">
-          <button onClick={onOpen} className="min-w-0 text-left hover:underline sm:min-w-[150px]"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span><span className="num block truncate text-[10px] text-[var(--ink-3)] sm:hidden">{i.sku || i.barcode}</span></button>
+          <div className="min-w-0 sm:min-w-[150px]"><button onClick={onOpen} className="text-left hover:underline"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span></button><CopySku code={i.sku || i.barcode} className="text-[10px] sm:hidden" /></div>
           {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="ml-auto shrink-0 rounded-md p-1 text-[var(--ink-3)] opacity-0 hover:bg-[var(--bg)] hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100"><Pencil size={13} /></button>}
         </div>
       </td>
-      <td className={`${td} num hidden whitespace-nowrap px-2 text-xs text-[var(--ink-3)] sm:table-cell`}>{i.sku || i.barcode}</td>
+      <td className={`${td} hidden whitespace-nowrap px-1 sm:table-cell`}><CopySku code={i.sku || i.barcode} className="text-xs" /></td>
       {prices && <>
         <Cell td={td} value={p.cost} money canEdit={canEdit} onSave={(v) => onPrice('cost', v)} />
         <Cell td={td} value={p.store} money canEdit={canEdit} onSave={(v) => onPrice('store', v)} bold />
@@ -376,7 +396,7 @@ function Card({ i, prices, branches, view, canEdit, onAudit, onEdit, onOpen }: {
       <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">
         <div>
           <button onClick={onOpen} className="text-left"><h3 className="line-clamp-2 min-h-[2.5em] text-[14px] font-bold leading-tight text-[var(--ink)] hover:underline sm:text-[15px]">{i.name}</h3></button>
-          <p className="num truncate text-[11px] text-[var(--ink-3)]">{i.sku || i.barcode}</p>
+          <CopySku code={i.sku || i.barcode} className="text-[11px]" />
         </div>
         {prices && (
           <div className="num space-y-0.5 rounded-xl bg-[var(--bg)] px-2 py-1.5 text-[11px] leading-snug text-[var(--ink-2)]">
