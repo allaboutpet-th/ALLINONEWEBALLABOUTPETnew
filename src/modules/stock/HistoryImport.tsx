@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, FileUp, History, Loader2 } from 'lucide-react';
-import { read, utils, type WorkBook } from 'xlsx';
+import { ChevronDown, Download, FileUp, History, Info, Loader2 } from 'lucide-react';
+import { read, utils, writeFile, type WorkBook } from 'xlsx';
 import { Button, Modal } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -64,6 +64,42 @@ function planSheet(book: WorkBook, name: string, branches: { id: string; name: s
     return { name, on: body.length > 0, mode: isIn ? 'in' : 'out', head, body, map, branch: b?.id ?? fallbackBranch };
   }
   return { name, on: false, mode: /รับ/.test(name) ? 'in' : 'out', head: [], body: [], map: {}, branch: fallbackBranch };
+}
+
+/** Template: one sheet per type, header + example rows, plus a sheet explaining every column. */
+function downloadTemplate(branches: { name: string }[]) {
+  const b1 = branches[0]?.name ?? 'กม.9', b2 = branches[1]?.name ?? b1;
+  const out = [
+    ['วันที่', 'สาขา', 'SKU', 'ชื่อสินค้า', 'ช่องทาง', 'จำนวน', 'ราคา/ชิ้น', 'ล็อต', 'ผู้ยิง', 'สถานะ'],
+    ['01/11/2026 10:30', b1, '8858987255034', 'BokBok กระดูกปลา 150g', 'Shopee', 2, 149, 'ใหม่', 'นิด', ''],
+    ['01/11/2026', b2, '3182550908436', '(ใส่หรือไม่ใส่ก็ได้)', 'ขายหน้าร้าน', 1, '', 'เก่า', '', ''],
+    ['02/11/2569 14:00', b1, '8858987255034', 'แถวนี้จะถูกข้าม', 'Tiktok', 1, '', '', '', 'ยกเลิกแล้ว'],
+  ];
+  const inn = [
+    ['วันที่', 'สาขา', 'SKU', 'ชื่อสินค้า', 'ประเภทรับเข้า', 'จำนวน', 'ทุน/ชิ้น', 'ล็อต', 'ผู้ยิง', 'สถานะ'],
+    ['01/11/2026 09:00', b1, '8858987255034', 'BokBok กระดูกปลา 150g', 'ซื้อเข้าจากซัพ', 24, 97, 'ใหม่', 'กอย', ''],
+    ['03/11/2026', b2, '3182550908436', '', 'ออดิตปรับสต๊อก', 5, '', '', '', ''],
+  ];
+  const help = [
+    ['คอลัมน์', 'จำเป็น', 'ใส่อะไร'],
+    ['วันที่', 'ใช่', 'วัน/เดือน/ปี เช่น 01/11/2026 หรือ 01/11/2569 (พ.ศ. ได้) ใส่เวลาด้วยก็ได้ เช่น 01/11/2026 10:30'],
+    ['SKU', 'ใช่', 'บาร์โค้ด / SKU ต้องตรงกับสินค้าในระบบ (ตัวที่ไม่ตรงจะถูกข้าม และบอกให้รู้ก่อนกดนำเข้า)'],
+    ['จำนวน', 'ใช่', 'ตัวเลขชิ้น (ใส่ติดลบก็ได้ ระบบใช้ค่าบวก)'],
+    ['สาขา', 'ไม่', `ชื่อสาขาให้ตรงกับในเว็บ: ${branches.map((b) => b.name).join(', ')} · ถ้าไม่มีคอลัมน์นี้ เลือกสาขาตอนนำเข้า หรือตั้งชื่อชีตเป็นชื่อสาขา`],
+    ['ช่องทาง (เบิกออก)', 'ไม่', OUT_CHANNELS.map((c) => c.name).join(', ')],
+    ['ประเภทรับเข้า (รับเข้า)', 'ไม่', IN_CHANNELS.map((c) => c.name).join(', ')],
+    ['ราคา/ชิ้น · ทุน/ชิ้น', 'ไม่', 'ว่างไว้ = ใช้ราคาปัจจุบันของช่องทางนั้น (เบิกออก) / ไม่ใส่ทุน (รับเข้า)'],
+    ['ล็อต · ผู้ยิง', 'ไม่', 'ล็อต: ใหม่ / เก่า · ผู้ยิง: ชื่อคนยิง (เก็บไว้ในรายละเอียด)'],
+    ['สถานะ', 'ไม่', 'แถวที่มีคำว่า "ยกเลิก" จะถูกข้าม'],
+    ['', '', ''],
+    ['หมายเหตุ', '', 'แถวแรกของตารางต้องเป็นหัวคอลัมน์ (อยู่แถวไหนก็ได้ภายใน 40 แถวแรก) · ชีตชื่อมีคำว่า "รับ" หรือมีคอลัมน์ ประเภทรับเข้า / ทุน/ชิ้น = รับเข้า นอกนั้น = เบิกออก · ไฟล์จากชีตยิง (2-เบิกออก / 3-รับเข้า) นำเข้าได้เลยไม่ต้องแก้'],
+  ];
+  const wb = utils.book_new();
+  const add = (rows: unknown[][], name: string, widths: number[]) => { const ws = utils.aoa_to_sheet(rows); ws['!cols'] = widths.map((w) => ({ wch: w })); utils.book_append_sheet(wb, ws, name); };
+  add(out, 'เบิกออก', [18, 10, 16, 30, 18, 8, 10, 8, 10, 12]);
+  add(inn, 'รับเข้า', [18, 10, 16, 30, 22, 8, 10, 8, 10, 12]);
+  add(help, 'วิธีกรอก', [22, 8, 110]);
+  writeFile(wb, 'แม่แบบ-นำเข้าประวัติ-เบิกออก-รับเข้า.xlsx');
 }
 
 interface Row { sheet: string; mode: Mode; item: SItem; date: Date; qty: number; ch: Channel | null; chName: string; branch: string; price: number | null; lot: string; who: string }
@@ -176,8 +212,24 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
     <Modal open onClose={busy ? () => {} : onClose} title="นำเข้าประวัติเบิกออก / รับเข้า" subtitle="ไฟล์ Excel / CSV · เลือกได้หลายชีตพร้อมกัน (เช่น ชีตยิงทุกสาขา)" icon={<History size={20} />} size="xl"
       footer={<><Button variant="tertiary" onClick={onClose} disabled={busy}>ปิด</Button><Button onClick={run} loading={busy} disabled={!parsed.ok.length || busy || demo}>นำเข้า {num(parsed.ok.length)} รายการ</Button></>}>
       <div className="space-y-4 text-sm">
+        {plans.length === 0 && (
+          <div className="space-y-2 rounded-2xl bg-sky-500/5 p-3 ring-1 ring-inset ring-sky-500/20">
+            <p className="flex items-center gap-1.5 font-bold text-[var(--ink)]"><Info size={16} className="text-sky-600" />ไฟล์ต้องเป็นแบบนี้</p>
+            <ul className="space-y-1 text-[var(--ink-2)]">
+              <li>• ไฟล์ <b>.xlsx</b> หรือ <b>.csv</b> · มีแถวหัวตาราง แล้วแถวละ 1 รายการ · <b>1 ชีต = เบิกออก หรือ รับเข้า</b> (หลายชีตได้)</li>
+              <li>• คอลัมน์ที่ <b className="text-[var(--danger)]">ต้องมี</b>: <b>วันที่</b> · <b>SKU</b> (บาร์โค้ด) · <b>จำนวน</b></li>
+              <li>• ใส่เพิ่มได้: สาขา · ช่องทาง / ประเภทรับเข้า · ราคา/ชิ้น หรือ ทุน/ชิ้น · ล็อต · ผู้ยิง · สถานะ (แถวที่ "ยกเลิก" จะข้าม)</li>
+              <li>• วันที่: <b>01/11/2026</b> หรือ <b>01/11/2569</b> ใส่เวลาได้ · SKU ต้องตรงกับสินค้าในเว็บ</li>
+              <li>• ไฟล์จากชีตยิง <b>2-เบิกออก / 3-รับเข้า</b>: ไฟล์ → ดาวน์โหลด → .xlsx แล้วนำเข้าได้เลย</li>
+            </ul>
+            <button onClick={() => downloadTemplate(branchList)} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-600 px-3 font-semibold text-white hover:bg-sky-700">
+              <Download size={15} />ดาวน์โหลดแม่แบบ (.xlsx)
+            </button>
+          </div>
+        )}
+
         <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--line)] p-5 font-semibold text-[var(--ink-2)] hover:border-[var(--brand)]">
-          <FileUp size={18} />{file || 'เลือกไฟล์ .xlsx / .csv (เช่น 2-เบิกออก หรือ 3-รับเข้า ที่ดาวน์โหลดจาก Google Sheets)'}
+          <FileUp size={18} />{file || 'เลือกไฟล์ .xlsx / .csv'}
           <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
         </label>
 
