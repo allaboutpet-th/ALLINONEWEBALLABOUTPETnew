@@ -101,7 +101,8 @@ export function Stock() {
             </button>
           </header>
 
-          {/* Tabs */}
+          {/* Tabs: pinned under the page header (57px) so switching never needs scrolling back up · 60px tall with its padding */}
+          <div className="sticky top-[calc(env(safe-area-inset-top)+57px)] z-40 -mx-2 bg-[var(--bg)]/90 px-2 py-1 backdrop-blur">
           <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-3 gap-1 sm:max-w-lg rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
             {TABS.map((t) => {
               const on = t.key === tab;
@@ -114,6 +115,7 @@ export function Stock() {
               );
             })}
           </nav>
+          </div>
 
           {demo && (
             <p className="flex items-center gap-2 rounded-xl bg-violet-500/10 px-3 py-2 text-sm text-violet-800 dark:text-violet-200">

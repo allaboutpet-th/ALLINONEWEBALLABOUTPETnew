@@ -165,8 +165,8 @@ export function StockSheet() {
 
   return (
     <div className="space-y-3 pb-8">
-      {/* Toolbar: the search row stays under the page header while scrolling */}
-      <div className="sticky top-[calc(env(safe-area-inset-top)+57px)] z-30 -mx-1 rounded-2xl bg-[var(--surface)]/95 p-3 px-4 shadow-sm ring-1 ring-inset ring-[var(--line)] backdrop-blur">
+      {/* Toolbar: the search row stays under the pinned tabs (57px header + 60px tabs + gap) while scrolling */}
+      <div className="sticky top-[calc(env(safe-area-inset-top)+121px)] z-30 -mx-1 rounded-2xl bg-[var(--surface)]/95 p-3 px-4 shadow-sm ring-1 ring-inset ring-[var(--line)] backdrop-blur">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl bg-[var(--bg)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
             <Search size={18} className="shrink-0 text-[var(--ink-3)]" />
