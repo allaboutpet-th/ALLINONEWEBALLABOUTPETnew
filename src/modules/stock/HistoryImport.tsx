@@ -7,7 +7,8 @@ import { supabase } from '@/lib/supabase';
 import type { SItem } from './data';
 import { num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './scan/channels';
-import { applyParts, buddyId, put, take, unitPrice } from './scan/scanDb';
+import { NEG_BLOCKED, applyParts, buddyId, put, take, unitPrice } from './scan/scanDb';
+import { NegCallout } from './scan/NegCallout';
 
 /**
  * Import old เบิกออก / รับเข้า history. Several sheets at once (e.g. every branch's scan sheet):
@@ -51,7 +52,9 @@ function toDate(v: unknown): Date | null {
   const m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if (m) {
     let y = Number(m[3]); if (y < 100) y += 2000; if (y > 2400) y -= 543;
-    const mo = Number(m[2]), dd = Number(m[1]);
+    // Day first (01/11/2026); month first only when it cannot be anything else (6/20/2026).
+    let mo = Number(m[2]), dd = Number(m[1]);
+    if (mo > 12 && dd <= 12) [mo, dd] = [dd, mo];
     if (mo < 1 || mo > 12 || dd < 1 || dd > 31) return null;
     return ok(new Date(y, mo - 1, dd, Number(m[4] ?? 12), Number(m[5] ?? 0), Number(m[6] ?? 0)));
   }
@@ -125,6 +128,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(0);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [negBlocked, setNegBlocked] = useState(false);
 
   const byCode = useMemo(() => { const m = new Map<string, SItem>(); for (const i of items) { if (i.barcode) m.set(i.barcode, i); if (i.sku) m.set(i.sku, i); } return m; }, [items]);
   const patch = (name: string, p: Partial<SheetPlan>) => setPlans((ps) => ps.map((x) => (x.name === name ? { ...x, ...p } : x)));
@@ -166,13 +170,14 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
 
   const run = async () => {
     if (!parsed.ok.length || demo) return;
-    setBusy(true); setDone(0); setMsg(null);
+    setBusy(true); setDone(0); setMsg(null); setNegBlocked(false);
+    let saved = 0;
     try {
       const tag = `นำเข้า[${file}]`;
       const { count } = await supabase.from('stock_movements').select('id', { count: 'exact', head: true }).like('reason', `%${tag}%`);
       if (count && !window.confirm(`ไฟล์ "${file}" เคยนำเข้าแล้ว ${count} รายการ นำเข้าซ้ำ?`)) { setBusy(false); return; }
       const pid = buddyBills && buddyCount ? await buddyId() : null;
-      let saved = 0, bills = 0;
+      let bills = 0;
       for (let i = 0; i < parsed.ok.length; i += 200) {
         const chunk = parsed.ok.slice(i, i + 200);
         const units = chunk.map((x) => x.price ?? (x.mode === 'out' && x.ch ? unitPrice(x.item, x.ch) : 0));
@@ -214,7 +219,12 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
         }
       }
       setMsg({ ok: true, text: `นำเข้าแล้ว ${num(saved)} รายการ (เบิกออก ${num(parsed.out.length)} · รับเข้า ${num(parsed.in.length)})${bills ? ` · บิลบัดดี้ ${num(bills)}` : ''}${moveStock ? ` · ปรับสต๊อก ${num(moved)} สินค้า` : ' · ไม่ได้แตะยอดสต๊อก'}` });
-    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'นำเข้าไม่สำเร็จ' }); } finally { setBusy(false); }
+    } catch (e) {
+      const m = e instanceof Error ? e.message : 'นำเข้าไม่สำเร็จ';
+      if (m === NEG_BLOCKED) setNegBlocked(true);
+      // History rows already written stay written: say so, so nobody imports the same file twice.
+      setMsg({ ok: false, text: saved && m === NEG_BLOCKED ? `บันทึกประวัติแล้ว ${num(saved)} รายการ แต่ปรับยอดสต๊อกไม่ครบ: ${m}` : m });
+    } finally { setBusy(false); }
   };
 
   const sel = 'h-9 rounded-lg border-0 bg-[var(--bg)] text-sm ring-1 ring-inset ring-[var(--line)]';
@@ -317,6 +327,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
         )}
 
         {busy && <p className="flex items-center gap-2 font-semibold"><Loader2 size={16} className="animate-spin" />กำลังนำเข้า… {num(done)} / {num(parsed.ok.length)}</p>}
+        {negBlocked && <NegCallout onClose={() => setNegBlocked(false)} />}
         {msg && <p className={`rounded-xl p-2.5 font-semibold ${msg.ok ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-[var(--danger)]'}`}>{msg.text}</p>}
         {demo && <p className="text-xs text-[var(--ink-3)]">โหมดตัวอย่าง: นำเข้าจริงไม่ได้ จนกว่าจะนำเข้าชุดสินค้า</p>}
       </div>
