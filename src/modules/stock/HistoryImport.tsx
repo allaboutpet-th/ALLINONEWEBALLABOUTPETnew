@@ -243,7 +243,9 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
 
   const parsed = useMemo(() => {
     const ok: Row[] = [];
-    let noSku = 0, badRow = 0, cancelled = 0;
+    let noSku = 0, badRow = 0, cancelled = 0, future = 0;
+    const tomorrow = Date.now() + 864e5;
+    let first = Infinity, last = -Infinity;
     const missing = new Set<string>();
     for (const p of plans) {
       if (!p.on) continue;
@@ -253,6 +255,8 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
         if (/ยกเลิก/.test(String(get(r, 'status')))) { cancelled++; continue; }
         const code = skuOf(get(r, 'sku')), date = toDate(get(r, 'date')), qty = Math.round(Math.abs(Number(String(get(r, 'qty')).replace(/,/g, ''))));
         if (!code || !date || !qty) { badRow++; continue; }
+        // A date after today means the year was read wrong (e.g. a re-saved file): skip it rather than file it in the future.
+        if (date.getTime() > tomorrow) { future++; continue; }
         const item = byCode.get(code) ?? byCode.get(noZeros(code));
         if (!item) { noSku++; missing.add(code); continue; }
         const chName = String(get(r, 'ch')).trim();
@@ -264,7 +268,8 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
         ok.push({ sheet: p.name, mode: p.mode, item, date, qty, ch, chName, branch, price: price != null && Number.isFinite(price) ? price : null, lot: String(get(r, 'lot')).trim(), who: String(get(r, 'user')).trim() });
       }
     }
-    return { ok, noSku, badRow, cancelled, missing: [...missing].slice(0, 12), out: ok.filter((x) => x.mode === 'out'), in: ok.filter((x) => x.mode === 'in') };
+    for (const x of ok) { const t = x.date.getTime(); if (t < first) first = t; if (t > last) last = t; }
+    return { ok, noSku, badRow, cancelled, future, first: ok.length ? new Date(first) : null, last: ok.length ? new Date(last) : null, missing: [...missing].slice(0, 12), out: ok.filter((x) => x.mode === 'out'), in: ok.filter((x) => x.mode === 'in') };
   }, [plans, byCode, branchList]);
   const buddyCount = parsed.out.filter((x) => x.ch?.wt === 'buddy_credit').length;
 
@@ -442,6 +447,10 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
             <p className="font-semibold text-[var(--ink)]">พร้อมนำเข้า <b className="text-emerald-600">{num(parsed.ok.length)}</b> รายการ ·
               <span className="text-red-600"> เบิกออก {num(parsed.out.length)}</span> ({num(parsed.out.reduce((s, x) => s + x.qty, 0))} ชิ้น) ·
               <span className="text-emerald-600"> รับเข้า {num(parsed.in.length)}</span> ({num(parsed.in.reduce((s, x) => s + x.qty, 0))} ชิ้น)</p>
+            {parsed.first && parsed.last && (
+              <p className="mt-1 text-sm text-[var(--ink-2)]">วันที่ในไฟล์: <b className="num">{parsed.first.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}</b> ถึง <b className="num">{parsed.last.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}</b> <span className="text-xs text-[var(--ink-3)]">(ปี พ.ศ.) ดูให้ตรงก่อนกดนำเข้า</span></p>
+            )}
+            {parsed.future > 0 && <p className="mt-1 text-xs font-semibold text-[var(--danger)]">ข้าม {num(parsed.future)} แถวที่วันที่เลยวันนี้ไป (ปีน่าจะผิด) ตรวจคอลัมน์วันที่ในไฟล์</p>}
             {(parsed.noSku > 0 || parsed.badRow > 0 || parsed.cancelled > 0) && (
               <p className="mt-1 text-xs text-[var(--ink-3)]">ข้าม: ไม่พบ SKU ในระบบ {num(parsed.noSku)}{parsed.missing.length ? ` (เช่น ${parsed.missing.join(', ')})` : ''} · ข้อมูลไม่ครบ {num(parsed.badRow)} · ยกเลิกแล้ว {num(parsed.cancelled)}</p>
             )}
