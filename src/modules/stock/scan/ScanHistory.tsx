@@ -16,7 +16,7 @@ function parse(reason: string | null) {
   const parts = (reason ?? '').slice(c ? c[0].length : 0).split(' · ').map((s) => s.trim());
   const file = parts.find((p) => p.startsWith('นำเข้า['))?.slice(7, -1) ?? '';
   const lot = parts.find((p) => p.startsWith('ล็อต'))?.slice(4) ?? '';
-  const rest = parts.slice(2).filter((p) => !p.startsWith('ล็อต') && !p.startsWith('นำเข้า['));
+  const rest = parts.slice(2).filter((p) => !p.startsWith('ล็อต') && !p.startsWith('นำเข้า[') && !/^#\d+$/.test(p));
   return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), cancelled: c ? Number(c[1]) : 0 };
 }
 

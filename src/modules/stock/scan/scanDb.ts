@@ -117,15 +117,72 @@ async function billParts(item: SItem, branch: string, parts: Part[], unit: numbe
   if (rows.length) await supabase.from('partner_bills').insert(rows);
 }
 
-export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) {
+/** Tag that ties a web scan to its row in the scan sheet (the sheet keeps the scan time to the second). */
+export const tsTag = (ts: number) => `#${Math.floor(ts / 1000)}`;
+
+export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null, ts?: number) {
   const pid = ch.bill ? await partnerId(ch.bill) : null;
   const unit = unitPrice(item, ch);
-  const parts = await take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit, reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}`, partnerId: pid }, userId);
+  const parts = await take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit, reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}${ts ? ` · ${tsTag(ts)}` : ''}`, partnerId: pid }, userId);
   if (ch.bill) await billParts(item, branch, parts, unit, lot, ch, pid);
   return parts;
 }
-export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) =>
-  put(item, branch, qty, { type: 'receive', reason: `ยิงรับ · ${ch.name} · ล็อต${lot}` }, userId);
+export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null, ts?: number) =>
+  put(item, branch, qty, { type: 'receive', reason: `ยิงรับ · ${ch.name} · ล็อต${lot}${ts ? ` · ${tsTag(ts)}` : ''}` }, userId);
+
+/** Cancel one saved movement as if undone in the web: stock back to its lot, row kept as "ยกเลิก(n) · …" at 0 pieces, bill removed. */
+export async function cancelMove(id: string): Promise<{ productId: string; lotId: string | null; qty: number; mode: Mode } | null> {
+  const { data } = await supabase.from('stock_movements').select('id, product_id, lot_id, quantity, movement_type, reason').eq('id', id).maybeSingle();
+  const m = data as { product_id: string; lot_id: string | null; quantity: number; movement_type: string; reason: string | null } | null;
+  if (!m || !m.quantity || (m.reason ?? '').startsWith(CANCEL)) return null;
+  const mode: Mode = m.movement_type === 'receive' ? 'in' : 'out';
+  if (m.lot_id) { const now = await reread(m.lot_id, 0); await setLot(m.lot_id, mode === 'out' ? now + m.quantity : now - m.quantity); }
+  await supabase.from('partner_bills').delete().eq('stock_movement_id', id);
+  await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${CANCEL}(${m.quantity}) · ${m.reason ?? ''}` }).eq('id', id);
+  return { productId: m.product_id, lotId: m.lot_id, qty: m.quantity, mode };
+}
+
+export interface SheetCancel { ts: number; branch: string; sku: string; qty: number }
+const DONE_KEY = 'aap:sheet-cancels-done';
+
+/**
+ * Rows cancelled in the scan sheets (Apps Script v10+) → cancel the same scans in the web.
+ * Matched by the #ts tag, or for older scans by product + branch + type within ±30 s. Safe to run often: handled rows are remembered,
+ * and a scan already cancelled is skipped. Returns what changed so the screen can update.
+ */
+export async function pullSheetCancels(
+  urls: { out: string; in: string }, items: SItem[], branches: { id: string; name: string }[],
+): Promise<{ productId: string; lotId: string | null; qty: number; mode: Mode; ts: number; branch: string }[]> {
+  const clean = (x: string) => x.replace(/[\s.]/g, '').toLowerCase();
+  const nz = (c: string) => (/^\d+$/.test(c) ? c.replace(/^0+(?=\d)/, '') : c);
+  const code = new Map<string, SItem>();
+  for (const i of items) for (const c of [i.barcode, i.sku]) { const k = (c || '').trim(); if (k) { code.set(k, i); if (!code.has(nz(k))) code.set(nz(k), i); } }
+  let done: string[] = [];
+  try { done = JSON.parse(localStorage.getItem(DONE_KEY) || '[]'); } catch { /* private mode */ }
+  const seen = new Set(done);
+  const out: { productId: string; lotId: string | null; qty: number; mode: Mode; ts: number; branch: string }[] = [];
+  for (const m of ['out', 'in'] as const) {
+    const url = urls[m].trim();
+    if (!url) continue;
+    let rows: SheetCancel[] = [];
+    try { rows = (await postSheet(url, { act: 'cancelled', days: 14 })).rows ?? []; } catch { continue; } // old script or offline: try next time
+    for (const r of rows) {
+      const key = `${m}|${r.ts}|${r.sku}|${r.branch}`;
+      if (seen.has(key)) continue;
+      const item = code.get(r.sku) ?? code.get(nz(r.sku));
+      const b = branches.find((x) => clean(x.name) === clean(r.branch));
+      if (!item || !b) { seen.add(key); continue; }
+      const type = m === 'out' ? 'withdraw' : 'receive';
+      const base = () => supabase.from('stock_movements').select('id').eq('product_id', item.id).eq('branch_id', b.id).eq('movement_type', type).not('reason', 'like', `${CANCEL}(%`);
+      let { data } = await base().like('reason', `%${tsTag(r.ts)}%`);
+      if (!data?.length) ({ data } = await base().not('reason', 'like', '%#%').gte('created_at', new Date(r.ts - 30000).toISOString()).lte('created_at', new Date(r.ts + 30000).toISOString()));
+      for (const x of (data ?? []) as { id: string }[]) { const c = await cancelMove(x.id); if (c) out.push({ ...c, ts: r.ts, branch: b.id }); }
+      seen.add(key);
+    }
+  }
+  try { localStorage.setItem(DONE_KEY, JSON.stringify([...seen].slice(-3000))); } catch { /* private mode */ }
+  return out;
+}
 
 /** Reason prefix of a cancelled scan: "ยกเลิก(3) · ยิงเบิก · Shopee · ล็อตใหม่". */
 export const CANCEL = 'ยกเลิก';
@@ -205,8 +262,8 @@ export async function saveSheetUrls(v: { out: string; in: string }) {
 export interface BulkRow { ts: number; branch: string; sku: string; ch: string; qty: number; unit: number | null; lot: string; user: string }
 /** One product's count per branch name, for the sheet's syncStock (Apps Script v8+). alt = the other code (barcode) the sheet may use. */
 export interface StockRow { sku: string; alt: string; qty: Record<string, number> }
-export interface SheetMsg { act: 'set' | 'cancel' | 'ping' | 'bulk' | 'bulkClear' | 'syncStock'; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string; tag?: string; rows?: BulkRow[] | StockRow[] }
-export interface SheetReply { ok: boolean; error?: string; after?: number; sheet?: string; version?: number; added?: number; dup?: number; noSku?: number; noBranch?: number; removed?: number; updated?: number; changed?: number; missing?: number; missingSample?: string[]; unknownBranch?: string[] }
+export interface SheetMsg { act: 'set' | 'cancel' | 'ping' | 'bulk' | 'bulkClear' | 'syncStock' | 'cancelled'; days?: number; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string; tag?: string; rows?: BulkRow[] | StockRow[] }
+export interface SheetReply { ok: boolean; error?: string; after?: number; sheet?: string; version?: number; added?: number; dup?: number; noSku?: number; noBranch?: number; removed?: number; updated?: number; changed?: number; missing?: number; missingSample?: string[]; unknownBranch?: string[]; rows?: SheetCancel[] }
 
 /** Post to the sheet's Apps Script. text/plain keeps it a simple request (Apps Script cannot answer a CORS preflight). */
 export async function postSheet(url: string, msg: SheetMsg): Promise<SheetReply> {
