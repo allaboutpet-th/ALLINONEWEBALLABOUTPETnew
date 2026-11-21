@@ -16,7 +16,7 @@ type Tab = 'scan' | 'sheet' | 'buddy';
 const TABS: { key: Tab; label: string; icon: typeof Sheet }[] = [
   { key: 'scan', label: 'ยิงสินค้า', icon: ScanBarcode },
   { key: 'sheet', label: 'สต๊อก', icon: Sheet },
-  { key: 'buddy', label: 'บัดดี้', icon: Handshake },
+  { key: 'buddy', label: 'บัดดี้ / Nikke', icon: Handshake },
 ];
 
 export function Stock() {

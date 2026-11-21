@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { fifo, latestLot, lotsIn, priceOf, qtyOf, receiveTarget, suggestLotName, type SItem, type SLot } from '../data';
-import type { Channel } from './channels';
+import { BILL_PARTNERS, type BillPartner, type Channel } from './channels';
 
 export type Mode = 'out' | 'in';
 
@@ -93,35 +93,35 @@ async function move(item: SItem, branch: string, lotId: string, cost: number, qt
   return (data as { id: string } | null)?.id ?? null;
 }
 
-// ---------- Buddy (ขายบัดดี้รอวางบิล): every withdrawal also becomes an unpaid partner bill ----------
+// ---------- ขายรอวางบิล (Buddy at กม.9, Nikke at เอกมัย): every withdrawal also becomes an unpaid partner bill ----------
 
-let buddy: Promise<string | null> | null = null;
-/** The Buddy partner (created once if the shop does not have it yet). */
-export function buddyId(): Promise<string | null> {
-  buddy ??= (async () => {
-    const { data } = await supabase.from('partners').select('id, name').ilike('name', 'buddy%').order('created_at').limit(1);
+const partnerIds: Partial<Record<BillPartner, Promise<string | null>>> = {};
+/** The partner row for Buddy / Nikke (created once if the shop does not have it yet). */
+export function partnerId(p: BillPartner): Promise<string | null> {
+  partnerIds[p] ??= (async () => {
+    const { data } = await supabase.from('partners').select('id, name').ilike('name', BILL_PARTNERS[p].match).order('created_at').limit(1);
     if (data?.[0]) return (data[0] as { id: string }).id;
-    const { data: made } = await supabase.from('partners').insert({ name: 'Buddy', is_credit_partner: true, is_active: true }).select('id').single();
+    const { data: made } = await supabase.from('partners').insert({ name: BILL_PARTNERS[p].label, is_credit_partner: true, is_active: true }).select('id').single();
     return (made as { id: string } | null)?.id ?? null;
   })();
-  return buddy;
+  return partnerIds[p]!;
 }
+export const buddyId = () => partnerId('buddy');
 
-async function billParts(item: SItem, branch: string, parts: Part[], unit: number, lot: string, partnerId: string | null) {
+async function billParts(item: SItem, branch: string, parts: Part[], unit: number, lot: string, ch: Channel, pid: string | null) {
   const rows = parts.filter((p) => p.moveId).map((p) => ({
-    partner: 'buddy', partner_id: partnerId, product_id: item.id, product_name: item.name, product_sku: item.sku || item.barcode, product_image_url: item.image,
+    partner: ch.bill, partner_id: pid, product_id: item.id, product_name: item.name, product_sku: item.sku || item.barcode, product_image_url: item.image,
     lot_label: lot === 'เก่า' ? 'old' : 'new', quantity: p.take, unit_price: unit, discount_type: null, discount_value: 0, total_amount: unit * p.take,
-    branch_id: branch, withdraw_type: 'buddy_credit', stock_movement_id: p.moveId, bill_status: 'unpaid', is_billed: false,
+    branch_id: branch, withdraw_type: ch.wt, stock_movement_id: p.moveId, bill_status: 'unpaid', is_billed: false,
   }));
   if (rows.length) await supabase.from('partner_bills').insert(rows);
 }
 
 export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) {
-  const isBuddy = ch.wt === 'buddy_credit';
-  const partnerId = isBuddy ? await buddyId() : null;
+  const pid = ch.bill ? await partnerId(ch.bill) : null;
   const unit = unitPrice(item, ch);
-  const parts = await take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit, reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}`, partnerId }, userId);
-  if (isBuddy) await billParts(item, branch, parts, unit, lot, partnerId);
+  const parts = await take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit, reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}`, partnerId: pid }, userId);
+  if (ch.bill) await billParts(item, branch, parts, unit, lot, ch, pid);
   return parts;
 }
 export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) =>

@@ -1,11 +1,15 @@
 /**
- * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v8.1: ยิงบาร์โค้ดที่มี 0 นำหน้าได้ แม้ SKU ไม่มี 0 · v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
+ * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v9: เคาต์เตอร์ตามสาขา + ขายNikkeรอวางบิล (เอกมัย) · v8.1: ยิงบาร์โค้ดที่มี 0 นำหน้าได้ แม้ SKU ไม่มี 0 · v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
  * ใช้โค้ดชุดเดียวกันทั้งไฟล์ "2-เบิกออก" และ "3-รับเข้า" (ไฟล์รู้เองว่าเป็นโหมดไหนจากชีต ตั้งค่า!B2)
  * แต่ละสาขามีชีตยิงของตัวเอง ชื่อขึ้นต้นว่า "ยิงบาร์โค้ด" (ช่อง C4 = ชื่อสาขาของชีตนั้น)
  *
- * เคาต์เตอร์ (v7): ตั้งค่าครั้งแรก จะสร้างชีต "ยิงบาร์โค้ด <สาขา> · เคาต์เตอร์ 2 / 3 / 4" ให้ทุกสาขา
- *   แต่ละเคาต์เตอร์เลือกช่องทาง ล็อต จำนวน และมี "ตัวล่าสุด" ของตัวเอง หลายคนยิงพร้อมกันไม่ตีกัน
- *   ชีตเดิมของสาขา = เคาต์เตอร์ 1 · ยิงจากเว็บเคาต์เตอร์ไหน ลงชีตเคาต์เตอร์นั้น
+ * เคาต์เตอร์ (v9): กม.9 = หน้าร้าน · Store · สแปร์ 1 · สแปร์ 2 · สาขาอื่น = หน้าร้าน · สแปร์ (แก้ได้ที่ countersFor_)
+ *   ชีตเดิมของสาขา = หน้าร้าน (เคาต์เตอร์ 1) · ตั้งค่าครั้งแรก สร้างชีต "ยิงบาร์โค้ด <สาขา> · Store / สแปร์ …" ให้
+ *   ชีตเคาต์เตอร์เก่า (v7 "· เคาต์เตอร์ 2") ถูกเปลี่ยนชื่อให้ · ที่เกินจำนวน เปลี่ยนชื่อเป็น "เลิกใช้ …" (ไม่ลบ ประวัติยังอยู่)
+ *   แต่ละเคาต์เตอร์เลือกช่องทาง ล็อต จำนวน และมี "ตัวล่าสุด" ของตัวเอง หลายคนยิงพร้อมกันไม่ตีกัน · ยิงจากเว็บเคาต์เตอร์ไหน ลงชีตเคาต์เตอร์นั้น
+ *
+ * ช่องทางเฉพาะสาขา (v9): ขายบัดดี้รอวางบิล = กม.9 เท่านั้น · ขายNikkeรอวางบิล = เอกมัย เท่านั้น (CHANNEL_BRANCH)
+ *   ขายNikkeรอวางบิล ขึ้นแถวในชีต "Nikke" ของไฟล์ Buddy แบบเดียวกับ Buddy
  *
  * หน้าชีตยิง:
  *   C5 ช่องทาง · C6 ล็อต (ใหม่/เก่า) · C13 จำนวนตัวถัดไป (ตั้งก่อนยิงได้ ยิงแล้วกลับเป็น 1)
@@ -26,9 +30,15 @@
  * ยิงจากเว็บ: ดูส่วน "รับรายการที่ยิงจากเว็บ" ท้ายไฟล์ (ถ้าเคยทำเว็บแอปไว้แล้ว: ทำให้ใช้งานได้ → จัดการ → แก้ไข ✏ → เวอร์ชัน "ใหม่" → ทำให้ใช้งานได้)
  */
 
-const VERSION = 8; // 8.1: เทียบ SKU ไม่สน 0 นำหน้า
+const VERSION = 9; // 9: เคาต์เตอร์ตามสาขา + Nikke · 8.1: เทียบ SKU ไม่สน 0 นำหน้า
 const SCAN = 'ยิงบาร์โค้ด', CFG = 'ตั้งค่า', CH = 'ช่องทาง';
-const COUNTERS = 4, CNT = ' · เคาต์เตอร์ '; // จำนวนเคาต์เตอร์ต่อสาขา · ชื่อชีต "ยิงบาร์โค้ด กม.9 · เคาต์เตอร์ 2"
+const CNT = ' · ';           // ชื่อชีตเคาต์เตอร์: "ยิงบาร์โค้ด กม.9 · Store"
+const cleanName_ = s => String(s).replace(/[\s.]/g, '').toLowerCase();
+/** ชื่อเคาต์เตอร์ของสาขา (ตัวแรก = ชีตเดิมของสาขา) */
+function countersFor_(branch) { return cleanName_(branch).indexOf('กม9') >= 0 ? ['หน้าร้าน', 'Store', 'สแปร์ 1', 'สแปร์ 2'] : ['หน้าร้าน', 'สแปร์']; }
+/** ช่องทางที่ใช้ได้เฉพาะบางสาขา */
+const CHANNEL_BRANCH = { 'ขายบัดดี้รอวางบิล': 'กม.9', 'ขายNikkeรอวางบิล': 'เอกมัย' };
+const chOk_ = (ch, branch) => !CHANNEL_BRANCH[ch] || cleanName_(CHANNEL_BRANCH[ch]) === cleanName_(branch);
 const STOCK_PRODUCTS = 'สินค้า', STOCK_BAL = 'ยอดคงเหลือ', STOCK_CFG = 'ตั้งค่า';
 const SLOT1 = 7, SLOT5 = 11;  // ช่องยิง C7–C11
 const BOUNCE = 'C12';         // Enter จากช่องที่ 5 มาตรงนี้ → เด้งกลับ C7
@@ -41,7 +51,9 @@ const MAX_QTY = 9999;         // ตัวเลขไม่เกินนี�
 const IMPORTED = 'นำเข้า';     // สถานะแถวที่นำเข้าจากเว็บขึ้นต้นด้วยคำนี้ (ไม่แตะสต๊อก)
 
 // คอลัมน์ประวัติ: เบิกออก A–Q ข้อมูล, R ติ๊กยกเลิก, S ล็อต · รับเข้า A–M ข้อมูล (J = ล็อต/EXP), N ติ๊กยกเลิก
-const BUDDY = 'Buddy', BUDDY_CH = 'ขายบัดดี้รอวางบิล', BFIRST = 7; // ชีต Buddy: แถวข้อมูลเริ่มแถว 7, คอลัมน์ M = รหัสเชื่อม (ซ่อน)
+const BFIRST = 7; // ชีต Buddy / Nikke: แถวข้อมูลเริ่มแถว 7, คอลัมน์ M = รหัสเชื่อม (ซ่อน)
+/** ช่องทางขายรอวางบิล → ชีตในไฟล์ Buddy */
+const BILL_SHEETS = { 'ขายบัดดี้รอวางบิล': 'Buddy', 'ขายNikkeรอวางบิล': 'Nikke' };
 const layout_ = cf => cf.mode === 'OUT' ? { status: 17, box: 18, lot: 19, width: 19 } : { status: 13, box: 14, lot: 10, width: 14 };
 
 // ---------- เมนู ----------
@@ -77,8 +89,15 @@ function stock_(cf) {
 }
 function isScan_(sh) { return sh.getName().indexOf(SCAN) === 0; }
 function scanSheets_() { return SpreadsheetApp.getActive().getSheets().filter(isScan_); }
-/** เคาต์เตอร์ของชีต: ชื่อลงท้าย "เคาต์เตอร์ 2" = 2 · ชีตเดิมของสาขา = 1 */
-function counterOf_(sh) { const m = sh.getName().match(/เคาต์เตอร์\s*(\d+)\s*$/); return m ? Number(m[1]) : 1; }
+/** เคาต์เตอร์ของชีต (1 = ชีตเดิมของสาขา) จากชื่อ "ยิงบาร์โค้ด <สาขา> · <ชื่อเคาต์เตอร์>" · ชื่อไม่รู้จัก = 99 */
+function counterOf_(sh) {
+  const name = sh.getName(), i = name.lastIndexOf(CNT);
+  if (i < 0) return 1;
+  const label = name.slice(i + CNT.length).trim(), old = label.match(/^เคาต์เตอร์\s*(\d+)$/);
+  if (old) return Number(old[1]);
+  const k = countersFor_(name.slice(SCAN.length + 1, i)).indexOf(label);
+  return k >= 0 ? k + 1 : 99;
+}
 function lastKey_(sh) { return 'last:' + sh.getSheetId(); }
 function norm_(v) { return String(v == null ? '' : v).trim().replace(/\s+/g, '').replace(/^'/, ''); }
 /** รหัสที่เป็นตัวเลขล้วน ตัด 0 นำหน้าออก (เครื่องยิงบางตัวเติม 0 เช่น 052742339306 = 52742339306) */
@@ -106,26 +125,44 @@ function setup() {
     if (sh.getName() !== SCAN + ' ' + b) sh.setName(SCAN + ' ' + b);
     sh.getRange('C4').setValue(b);
   });
-  // เคาต์เตอร์ 2..N: ก๊อปหน้าตาจากชีตหลัก (ไม่เอาประวัติ) วางต่อท้ายชีตหลัก
+  // เคาต์เตอร์ 2..N ตามสาขา: เปลี่ยนชื่อชีตเคาต์เตอร์เก่า (v7) ถ้ามี ไม่งั้นก๊อปหน้าตาจากชีตหลัก (ไม่เอาประวัติ)
   bases.forEach(sh => {
     const b = sh.getRange('C4').getDisplayValue().trim();
     if (!b) return;
-    for (let k = 2; k <= COUNTERS; k++) {
-      const name = SCAN + ' ' + b + CNT + k;
+    const labels = countersFor_(b);
+    for (let k = 2; k <= labels.length; k++) {
+      const name = SCAN + ' ' + b + CNT + labels[k - 1];
       if (ss.getSheetByName(name)) continue;
+      const old = ss.getSheetByName(SCAN + ' ' + b + CNT + 'เคาต์เตอร์ ' + k);
+      if (old) { old.setName(name); continue; }
       const c = sh.copyTo(ss).setName(name);
       const last = c.getLastRow();
       if (last >= FIRST) { c.insertRowsAfter(c.getMaxRows(), 1); c.deleteRows(FIRST, last - FIRST + 1); }
       ss.setActiveSheet(c);
       ss.moveActiveSheet(sh.getIndex() + k - 1);
     }
+    // เคาต์เตอร์ที่เกินจำนวนของสาขานี้: เลิกใช้ (ไม่ลบ ประวัติยังอยู่ แต่ไม่ใช่ชีตยิงแล้ว)
+    scanSheets_().forEach(x => {
+      if (x.getName().indexOf(SCAN + ' ' + b + CNT) === 0 && counterOf_(x) > labels.length) x.setName('เลิกใช้ ' + x.getName().slice(SCAN.length + 1));
+    });
   });
+  // ช่องทาง Nikke ต้องมีในชีต ช่องทาง ของไฟล์เบิกออก
+  if (cf.mode === 'OUT' && !cf.ch['ขายNikkeรอวางบิล']) { ss.getSheetByName(CH).appendRow(['ขายNikkeรอวางบิล', 'หน้าร้าน', 0]); clearCache(); cf = conf_(); }
+  const chList = ss.getSheetByName(CH).getDataRange().getDisplayValues().slice(1).map(r => r[0].trim()).filter(Boolean);
   const OUT = cf.mode === 'OUT', L = layout_(cf), main = OUT ? '#DC2626' : '#16A34A';
   const thick = SpreadsheetApp.BorderStyle.SOLID_MEDIUM;
   scanSheets_().forEach(sh => {
-    const b = sh.getRange('C4').getDisplayValue().trim(), k = counterOf_(sh);
-    if (b) sh.getRange('A1').setValue((OUT ? '🔻 เบิกออก · ' : '🔺 รับเข้า · ') + b + (k > 1 ? CNT + k : ''));
-    sh.getRange('A2').setValue('ชีตนี้' + (OUT ? 'ตัด' : 'เพิ่ม') + 'สต๊อกสาขา ' + b + (k > 1 ? ' (เคาต์เตอร์ ' + k + ')' : '') + ' · เลือกช่องทาง + ล็อต ครั้งเดียว → ยิงช่องเหลืองได้รัวๆ (Enter ลงช่องถัดไป ไม่ต้องรอ) · พิมพ์ตัวเลข = แก้จำนวนตัวล่าสุด · พิมพ์ 0 = ยกเลิกตัวล่าสุด');
+    const b = sh.getRange('C4').getDisplayValue().trim(), label = countersFor_(b)[counterOf_(sh) - 1] || '';
+    if (b) sh.getRange('A1').setValue((OUT ? '🔻 เบิกออก · ' : '🔺 รับเข้า · ') + b + (label ? CNT + label : ''));
+    // ช่องทางของสาขานี้ (ตัดช่องทางเฉพาะสาขาอื่นออก)
+    if (OUT && b) {
+      const mine = chList.filter(c => chOk_(c, b)), c5 = sh.getRange('C5');
+      if (mine.length) {
+        c5.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(mine, true).setAllowInvalid(false).build());
+        if (mine.indexOf(c5.getDisplayValue().trim()) < 0) c5.setValue(mine[0]);
+      }
+    }
+    sh.getRange('A2').setValue('ชีตนี้' + (OUT ? 'ตัด' : 'เพิ่ม') + 'สต๊อกสาขา ' + b + (label ? ' (เคาต์เตอร์ ' + label + ')' : '') + ' · เลือกช่องทาง + ล็อต ครั้งเดียว → ยิงช่องเหลืองได้รัวๆ (Enter ลงช่องถัดไป ไม่ต้องรอ) · พิมพ์ตัวเลข = แก้จำนวนตัวล่าสุด · พิมพ์ 0 = ยกเลิกตัวล่าสุด');
     // ป้ายด้านซ้าย A4:B13
     sh.getRange('A4:B13').breakApart();
     const labels = [['สาขา'], [OUT ? 'ช่องทาง' : 'ประเภทรับเข้า'], ['ล็อต'], ['▶ ยิงบาร์โค้ด'], ['ยิงต่อ ↓'], ['ยิงต่อ ↓'], ['ยิงต่อ ↓'], ['ยิงต่อ ↓'], [''], ['จำนวน (ตัวถัดไป)']];
@@ -172,11 +209,11 @@ function setup() {
     if (last >= FIRST) sh.getRange(FIRST, L.box, last - FIRST + 1, 1).insertCheckboxes();
     sh.getRange('G10').setValue('พร้อมยิง ✅ ยิงช่องเหลืองได้รัวๆ · ตัวเลข = แก้จำนวนตัวล่าสุด · 0 = ยกเลิกตัวล่าสุด').setFontColor('#15803D');
   });
-  if (OUT) ensureBuddy_(buddyBook_(cf));
+  if (OUT) Object.keys(BILL_SHEETS).forEach(c => ensureBuddy_(buddyBook_(cf), BILL_SHEETS[c]));
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'handleEdit') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('handleEdit').forSpreadsheet(ss).onEdit().create();
-  PropertiesService.getDocumentProperties().setProperty('ready', '7');
-  ui.alert('พร้อมใช้งานแล้ว ✅\nไฟล์นี้: ' + (OUT ? 'เบิกออก' : 'รับเข้า') + ' · ' + COUNTERS + ' เคาต์เตอร์ต่อสาขา\nเชื่อมกับ: ' + st.getName()
+  PropertiesService.getDocumentProperties().setProperty('ready', '9');
+  ui.alert('พร้อมใช้งานแล้ว ✅\nไฟล์นี้: ' + (OUT ? 'เบิกออก' : 'รับเข้า') + ' · เคาต์เตอร์: กม.9 = 4 · สาขาอื่น = 2\nเชื่อมกับ: ' + st.getName()
     + '\n\nถ้ายิงจากเว็บด้วย: Apps Script → ทำให้ใช้งานได้ → จัดการ → แก้ไข ✏ → เวอร์ชัน "ใหม่" → ทำให้ใช้งานได้');
   focusScan();
 }
@@ -187,7 +224,7 @@ function onEdit(e) {
     const sh = e.range.getSheet(), name = sh.getName();
     if (name === CH || name === CFG) { CacheService.getDocumentCache().remove('conf'); return; }
     if (!isScan_(sh) || e.range.getColumn() !== 3 || e.range.getRow() < SLOT1 || e.range.getRow() > SLOT5) return;
-    if (PropertiesService.getDocumentProperties().getProperty('ready') === '7') return;
+    if (PropertiesService.getDocumentProperties().getProperty('ready') === '9') return;
     sh.getRange('G10').setValue('⚠️ โค้ดเพิ่งอัปเดต: กดเมนู 📦 ระบบยิง → ตั้งค่าครั้งแรก ก่อน แล้วยิงใหม่').setFontColor('#B91C1C');
   } catch (err) { /* ignore */ }
 }
@@ -264,6 +301,7 @@ function scan_(sh, sku, cf) {
   const bi = cf.branches.indexOf(branch);
   if (bi < 0) throw new Error('ชื่อสาขาในช่อง C4 ไม่ตรงกับไฟล์สต๊อก ให้กดเมนู ตั้งค่าครั้งแรก ใหม่');
   if (!ch) throw new Error('เลือกช่องทางก่อน (ช่อง C5)');
+  if (!chOk_(ch, branch)) throw new Error(ch + ' ใช้ได้เฉพาะสาขา ' + CHANNEL_BRANCH[ch]);
   const st = stock_(cf);
   const row = skuRow_(st, sku);
   if (!row) {
@@ -291,8 +329,8 @@ function addRecord_(sh, cf, st, row, bi, branch, ch, qty, lot, user, ts) {
   sh.insertRowBefore(FIRST);
   sh.getRange(TPL, 1, 1, L.width).copyTo(sh.getRange(FIRST, 1, 1, L.width));
   sh.getRange(FIRST, 1, 1, L.width).setValues([histRow_(rec, cf)]);
-  if (cf.mode === 'OUT' && rec.ch === BUDDY_CH) {
-    try { buddyAdd_(rec); } catch (e) { rec.buddyErr = 'ลงไฟล์ Buddy ไม่สำเร็จ: ' + e.message; }
+  if (cf.mode === 'OUT' && BILL_SHEETS[rec.ch]) {
+    try { buddyAdd_(rec); } catch (e) { rec.buddyErr = 'ลงชีต ' + BILL_SHEETS[rec.ch] + ' ไม่สำเร็จ: ' + e.message; }
   }
   return rec;
 }
@@ -319,7 +357,7 @@ function setQty_(sh, q, cf) {
   balSh.getRange(last.row, BAL_COL + last.bi).setValue(bal[last.bi]);
   const rec = calc_(last, q, bal[last.bi], bal.reduce((s, x) => s + x, 0), cf);
   rewrite_(sh, FIRST, rec, cf);
-  if (cf.mode === 'OUT' && rec.ch === BUDDY_CH) buddyQty_(rec);
+  if (cf.mode === 'OUT' && BILL_SHEETS[rec.ch]) buddyQty_(rec);
   props.setProperty(lastKey_(sh), JSON.stringify(rec));
   preview_(sh, rec, cf, '✅ แก้จำนวนเป็น ' + q + ' ชิ้นแล้ว', '#15803D');
 }
@@ -367,7 +405,7 @@ function cancelRow_(sh, row, cf, ask) {
     cell.setValue(after);
   }
   sh.getRange(row, L.status).setValue('ยกเลิกแล้ว');
-  if (!imported && OUT && v[4] === BUDDY_CH) { const tt = sh.getRange(row, 1).getValue(); if (tt instanceof Date) buddyCancel_(tt.getTime() + '|' + norm_(v[3])); }
+  if (!imported && OUT && BILL_SHEETS[v[4]]) { const tt = sh.getRange(row, 1).getValue(); if (tt instanceof Date) buddyCancel_(tt.getTime() + '|' + norm_(v[3]), BILL_SHEETS[v[4]]); }
   sh.getRange(row, 1, 1, L.status).setFontLine('line-through').setFontColor('#9CA3AF');
   box.setValue(true);
   const props = PropertiesService.getDocumentProperties(), last = props.getProperty(lastKey_(sh));
@@ -433,7 +471,7 @@ function doPost(e) {
     const body = JSON.parse(e.postData.contents);
     checkLogin_(body.token);
     const cf = conf_();
-    if (body.act === 'ping') return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), mode: cf.mode, version: VERSION, counters: COUNTERS });
+    if (body.act === 'ping') return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), mode: cf.mode, version: VERSION });
     const lock = LockService.getScriptLock();
     lock.waitLock(30000);
     try {
@@ -469,7 +507,7 @@ function doPost(e) {
       const t = sh.getRange(found, 1).getValue();
       const rec = calc_(base_(p, row, bi, branch, ch, lot, user, t instanceof Date ? t.getTime() : ts), qty, bal[bi], bal.reduce((s, x) => s + x, 0), cf);
       rewrite_(sh, found, rec, cf);
-      if (cf.mode === 'OUT' && rec.ch === BUDDY_CH) buddyQty_(rec);
+      if (cf.mode === 'OUT' && BILL_SHEETS[rec.ch]) buddyQty_(rec);
       return json_({ ok: true, after: rec.after });
     } finally { lock.releaseLock(); }
   } catch (err) {
@@ -648,20 +686,21 @@ function syncStock_(body, cf) {
   return { ok: true, updated: updated, changed: changed, missing: missing.length, missingSample: missing.slice(0, 10), unknownBranch: Object.keys(unknown) };
 }
 
-// ================= ชีต Buddy (ขายบัดดี้รอวางบิล) =================
+// ================= ชีต Buddy / Nikke (ขายรอวางบิล) =================
 function buddyKey_(r) { return r.ts + '|' + norm_(r.sku); }
 
-/** สร้างชีต Buddy หน้าตาแบบเดิม: หัวสีเขียว · สรุป 3 ช่อง · ตาราง (ติ๊ก ✓ = dropdown) · สรุปรายเดือน (ปีที่ Q5) */
-function ensureBuddy_(ss) {
-  let b = ss.getSheetByName(BUDDY);
+/** สร้างชีต Buddy / Nikke หน้าตาแบบเดิม: หัวสีเขียว · สรุป 3 ช่อง · ตาราง (ติ๊ก ✓ = dropdown) · สรุปรายเดือน (ปีที่ Q5) */
+function ensureBuddy_(ss, name) {
+  name = name || 'Buddy';
+  let b = ss.getSheetByName(name);
   if (!b) {
     // ไฟล์ใหม่เปล่าๆ: ใช้ชีตแรกที่ว่างอยู่ แทนการเพิ่มชีต
     const first = ss.getSheets()[0];
-    if (ss.getSheets().length === 1 && first.getLastRow() === 0) { first.setName(BUDDY); b = first; } else b = ss.insertSheet(BUDDY);
+    if (ss.getSheets().length === 1 && first.getLastRow() === 0) { first.setName(name); b = first; } else b = ss.insertSheet(name);
   }
   if (b.getRange('A6').getDisplayValue() === '#') return b; // มีแล้ว ไม่แตะข้อมูลเดิม
   const G = '#38A169', DG = '#2F855A', PALE = '#EEF5EF', Y = '#FFF2CC';
-  b.getRange('A1:L1').merge().setValue('Buddy — รายการเบิกออกที่เลือกประเภท Buddy (ขึ้นอัตโนมัติ)').setBackground(G).setFontColor('#FFFFFF').setFontSize(18).setFontWeight('bold').setVerticalAlignment('middle');
+  b.getRange('A1:L1').merge().setValue(name + ' — รายการเบิกออกที่เลือกประเภท ' + name + ' (ขึ้นอัตโนมัติ)').setBackground(G).setFontColor('#FFFFFF').setFontSize(18).setFontWeight('bold').setVerticalAlignment('middle');
   b.setRowHeight(1, 42);
   b.getRange('A3:I4').setBackground(PALE);
   [['A3:C3', 'A4:C4', 'จำนวนรายการ', '=COUNTIFS(B7:B,"<>",L7:L,"<>ยกเลิก")'], ['D3:F3', 'D4:F4', 'จำนวนชิ้นรวม', '=SUMIFS(F7:F,L7:L,"<>ยกเลิก")'], ['G3:I3', 'G4:I4', 'มูลค่ารวม (บาท)', '=SUMIFS(H7:H,L7:L,"<>ยกเลิก")']]
@@ -680,7 +719,7 @@ function ensureBuddy_(ss) {
   b.getRange('K7:K5000').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['✓'], true).setAllowInvalid(false).build()).setBackground(Y).setHorizontalAlignment('center');
   b.getRange('L7:L5000').setBackground(Y).setHorizontalAlignment('center');
   // สรุปรายเดือน N5:Q18
-  b.getRange('N5:O5').merge().setValue('สรุป Buddy รายเดือน').setFontWeight('bold').setFontColor('#276749').setFontSize(11);
+  b.getRange('N5:O5').merge().setValue('สรุป ' + name + ' รายเดือน').setFontWeight('bold').setFontColor('#276749').setFontSize(11);
   b.getRange('P5').setValue('ปี →').setHorizontalAlignment('right').setFontColor('#4A5568');
   b.getRange('Q5').setValue(new Date().getFullYear()).setBackground('#FFFF00').setFontWeight('bold').setFontColor('#1A3DD8').setHorizontalAlignment('center');
   b.getRange('N6:Q6').setValues([['เดือน', 'ชิ้น', 'มูลค่า (บาท)', 'รหัส']]).setBackground(DG).setFontColor('#FFFFFF').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle');
@@ -705,32 +744,32 @@ function ensureBuddy_(ss) {
 function buddyBook_(cf) { return (cf || conf_()).buddyId ? SpreadsheetApp.openById((cf || conf_()).buddyId) : SpreadsheetApp.getActive(); }
 
 function buddyAdd_(r) {
-  const b = ensureBuddy_(buddyBook_());
+  const b = ensureBuddy_(buddyBook_(), BILL_SHEETS[r.ch] || 'Buddy');
   // แถวถัดไปนับจากคอลัมน์ A (สรุปรายเดือนที่ N7:Q18 ทำให้ getLastRow ใช้ไม่ได้)
   const n = Math.max(1, b.getLastRow() - BFIRST + 1), a = b.getRange(BFIRST, 1, n, 1).getValues();
   let row = BFIRST;
   for (let i = a.length - 1; i >= 0; i--) if (a[i][0] !== '') { row = BFIRST + i + 1; break; }
   const d = new Date(r.ts);
   b.getRange(row, 1, 1, 13).setValues([[row - BFIRST + 1, d, r.sku, r.name, r.lot || '', r.qty, r.unit, r.sales, Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM'), '', '',
-    '=IF(J' + row + '="ยกเลิก","ยกเลิก",IF(K' + row + '="✓","วางบิลแล้ว","Buddy รอวางบิล"))', buddyKey_(r)]]);
+    '=IF(J' + row + '="ยกเลิก","ยกเลิก",IF(K' + row + '="✓","วางบิลแล้ว","' + (BILL_SHEETS[r.ch] || 'Buddy') + ' รอวางบิล"))', buddyKey_(r)]]);
   b.getRange(row, 2).setNumberFormat('dd/mm/yyyy');
   b.getRange(row, 3).setNumberFormat('@');
   b.getRange(row, 1, 1, 12).setHorizontalAlignment('center').setFontSize(9).setBorder(null, true, true, true, true, null, '#E2E8F0', SpreadsheetApp.BorderStyle.SOLID);
   b.getRange(row, 4).setHorizontalAlignment('left');
 }
 
-function buddyRow_(key) {
-  const b = buddyBook_().getSheetByName(BUDDY);
+function buddyRow_(key, name) {
+  const b = buddyBook_().getSheetByName(name || 'Buddy');
   if (!b || b.getLastRow() < BFIRST) return null;
   const keys = b.getRange(BFIRST, 13, b.getLastRow() - BFIRST + 1, 1).getDisplayValues();
   for (let i = keys.length - 1; i >= 0; i--) if (keys[i][0] === key) return { b: b, row: BFIRST + i };
   return null;
 }
 function buddyQty_(r) {
-  const f = buddyRow_(buddyKey_(r));
+  const f = buddyRow_(buddyKey_(r), BILL_SHEETS[r.ch]);
   if (f) f.b.getRange(f.row, 6, 1, 3).setValues([[r.qty, r.unit, r.sales]]);
 }
-function buddyCancel_(key) {
-  const f = buddyRow_(key);
+function buddyCancel_(key, name) {
+  const f = buddyRow_(key, name);
   if (f) f.b.getRange(f.row, 10).setValue('ยกเลิก');
 }

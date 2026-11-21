@@ -3,7 +3,8 @@ import { CheckCheck, Download, Loader2, RefreshCw, Search, X } from 'lucide-reac
 import { utils, writeFile } from 'xlsx';
 import { supabase } from '@/lib/supabase';
 import { baht, num, useStock } from './parts';
-import { buddyId } from './scan/scanDb';
+import { BILL_PARTNERS, type BillPartner } from './scan/channels';
+import { partnerId } from './scan/scanDb';
 
 interface Bill {
   id: string; created_at: string; product_sku: string | null; product_name: string | null; lot_label: string | null;
@@ -15,12 +16,14 @@ const ym = (d: string) => { const t = new Date(d); return `${t.getFullYear()}-${
 const LS = 'aap:buddy';
 
 /**
- * Buddy credit sales, like the "Buddy" sheet: one row per withdrawal, tick when billed.
- * Rows come from partner_bills of the Buddy partner (scans with channel ขายบัดดี้รอวางบิล create them).
+ * Credit sales waiting for a bill, like the "Buddy" / "Nikke" sheets: one row per withdrawal, tick when billed.
+ * Buddy = ขายบัดดี้รอวางบิล (กม.9) · Nikke = ขายNikkeรอวางบิล (เอกมัย). Rows are partner_bills of that partner.
  */
 export function BuddySheet() {
   const { branchList, canEdit, demo } = useStock();
-  const saved = (() => { try { return JSON.parse(localStorage.getItem(LS) || '{}') as { st?: St; month?: string; branch?: string }; } catch { return {}; } })();
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(LS) || '{}') as { st?: St; month?: string; branch?: string; who?: BillPartner }; } catch { return {}; } })();
+  const [who, setWho] = useState<BillPartner>(saved.who === 'nike' ? 'nike' : 'buddy');
+  const P = BILL_PARTNERS[who];
   const [bills, setBills] = useState<Bill[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -33,17 +36,19 @@ export function BuddySheet() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(300);
 
-  useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ st, month, branch })); } catch { /* private mode */ } }, [st, month, branch]);
+  useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ st, month, branch, who })); } catch { /* private mode */ } }, [st, month, branch, who]);
 
   const load = useCallback(async () => {
     setLoading(true); setErr('');
     try {
-      const pid = demo ? null : await buddyId();
+      const pid = demo ? null : await partnerId(who);
       const out: Bill[] = [];
       for (let from = 0; ; from += 1000) {
         let qq = supabase.from('partner_bills').select('id, created_at, product_sku, product_name, lot_label, quantity, unit_price, total_amount, branch_id, bill_status, is_billed, billed_at')
           .order('created_at', { ascending: true }).range(from, from + 999);
-        qq = pid ? qq.or(`partner_id.eq.${pid},withdraw_type.eq.buddy_credit`) : qq.eq('withdraw_type', 'buddy_credit');
+        qq = who === 'buddy'
+          ? (pid ? qq.or(`partner_id.eq.${pid},withdraw_type.eq.buddy_credit`) : qq.eq('withdraw_type', 'buddy_credit'))
+          : (pid ? qq.or(`partner_id.eq.${pid},partner.eq.nike`) : qq.eq('partner', 'nike'));
         const { data, error } = await qq;
         if (error) throw new Error(error.message);
         out.push(...((data ?? []) as Bill[]));
@@ -51,7 +56,7 @@ export function BuddySheet() {
       }
       setBills(out);
     } catch (e) { setErr(e instanceof Error ? e.message : 'โหลดไม่สำเร็จ'); } finally { setLoading(false); }
-  }, [demo]);
+  }, [demo, who]);
   useEffect(() => { load(); }, [load]);
 
   const paid = (b: Bill) => b.bill_status === 'paid' || b.is_billed;
@@ -84,9 +89,9 @@ export function BuddySheet() {
   const exportXlsx = () => {
     const ws = utils.json_to_sheet(shown.map((b, i) => ({
       '#': i + 1, วันที่: new Date(b.created_at).toLocaleDateString('th-TH'), SKU: b.product_sku, ชื่อสินค้า: b.product_name, ล็อต: b.lot_label === 'old' ? 'เก่า' : 'ใหม่',
-      จำนวน: b.quantity, ราคา: Number(b.unit_price), มูลค่า: Number(b.total_amount), ปีเดือน: ym(b.created_at), สาขา: bname(b.branch_id), สถานะบิล: paid(b) ? 'วางบิลแล้ว' : 'Buddy รอวางบิล',
+      จำนวน: b.quantity, ราคา: Number(b.unit_price), มูลค่า: Number(b.total_amount), ปีเดือน: ym(b.created_at), สาขา: bname(b.branch_id), สถานะบิล: paid(b) ? 'วางบิลแล้ว' : `${P.label} รอวางบิล`,
     })));
-    const wb = utils.book_new(); utils.book_append_sheet(wb, ws, 'Buddy'); writeFile(wb, `Buddy-${month || 'ทั้งหมด'}.xlsx`);
+    const wb = utils.book_new(); utils.book_append_sheet(wb, ws, P.label); writeFile(wb, `${P.label}-${month || 'ทั้งหมด'}.xlsx`);
   };
   const sel = 'h-10 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]';
   const openIds = shown.filter((b) => !paid(b)).map((b) => b.id);
@@ -94,7 +99,13 @@ export function BuddySheet() {
   return (
     <div className="space-y-3 pb-8">
       <div className="rounded-2xl bg-[#2F855A] px-4 py-3 text-white shadow-sm">
-        <p className="text-lg font-black">Buddy — รายการเบิกออกที่เลือก "ขายบัดดี้รอวางบิล" (ขึ้นอัตโนมัติ)</p>
+        <div className="mb-2 inline-flex rounded-xl bg-white/15 p-1" role="radiogroup" aria-label="คู่ค้า">
+          {(Object.keys(BILL_PARTNERS) as BillPartner[]).map((k) => (
+            <button key={k} role="radio" aria-checked={who === k} onClick={() => { setWho(k); setMonth(''); }}
+              className={`min-h-[36px] rounded-lg px-4 text-sm font-bold transition ${who === k ? 'bg-white text-[#2F855A]' : 'text-white/85 hover:text-white'}`}>{BILL_PARTNERS[k].label}</button>
+          ))}
+        </div>
+        <p className="text-lg font-black">{P.label} — รายการเบิกออกที่เลือก "{P.channel}" (ขึ้นอัตโนมัติ)</p>
         <p className="text-sm text-white/85">ติ๊ก ✓ เมื่อวางบิลแล้ว · ข้อมูลเดียวกับ บริการลูกค้า → บิลคู่ค้า</p>
       </div>
 
@@ -161,7 +172,7 @@ export function BuddySheet() {
                           {busy.has(b.id) ? <Loader2 size={16} className="mx-auto animate-spin text-[var(--ink-3)]" />
                             : <input type="checkbox" checked={on} disabled={!canEdit} onChange={(e) => setPaid([b.id], e.target.checked)} aria-label={`วางบิลแล้ว ${b.product_name}`} className="h-5 w-5 rounded text-[#2F855A]" />}
                         </td>
-                        <td className={td}><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ${on ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-400/25 text-amber-800 dark:text-amber-200'}`}>{on ? 'วางบิลแล้ว' : 'Buddy รอวางบิล'}</span></td>
+                        <td className={td}><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ${on ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-400/25 text-amber-800 dark:text-amber-200'}`}>{on ? 'วางบิลแล้ว' : `${P.label} รอวางบิล`}</span></td>
                       </tr>
                     );
                   })}
@@ -174,7 +185,7 @@ export function BuddySheet() {
 
         <aside className="self-start overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
           <div className="flex items-center justify-between bg-[#2F855A] px-3 py-2 text-sm font-bold text-white">
-            สรุป Buddy รายเดือน
+            สรุป {P.label} รายเดือน
             <select value={year} onChange={(e) => setYear(e.target.value)} aria-label="ปี" className="h-8 rounded-lg border-0 bg-yellow-300 py-0 text-sm font-bold text-black">
               {[...new Set([String(new Date().getFullYear()), ...months.map((m) => m.slice(0, 4))])].sort().reverse().map((y) => <option key={y}>{y}</option>)}
             </select>

@@ -9,7 +9,23 @@ export interface Channel {
   price?: PriceKind;     // withdraw only
   fee?: number;          // % platform fee, withdraw only
   wt?: WithdrawType;     // stored on stock_movements.withdraw_type
+  bill?: BillPartner;    // also becomes an unpaid partner bill (ขายรอวางบิล)
+  branches?: string[];   // only these branches (by name) may use it
 }
+
+/** Partners whose sales wait for a bill. `partner` is partner_bills.partner (the database already allows 'nike'). */
+export type BillPartner = 'buddy' | 'nike';
+export const BILL_PARTNERS: Record<BillPartner, { label: string; channel: string; match: string }> = {
+  buddy: { label: 'Buddy', channel: 'ขายบัดดี้รอวางบิล', match: 'buddy%' },
+  nike: { label: 'Nikke', channel: 'ขายNikkeรอวางบิล', match: 'nik%' },
+};
+
+const cleanName = (s: string) => s.replace(/[\s.]/g, '').toLowerCase();
+/** Channels a branch may use (some are for one branch only). */
+export const channelsFor = (list: Channel[], branchName: string) => list.filter((c) => !c.branches || c.branches.some((b) => cleanName(b) === cleanName(branchName)));
+
+/** Counters of a branch, like checkout tills. The first one is the branch's own scan sheet. Same names as the Apps Script. */
+export const countersFor = (branchName: string) => (cleanName(branchName).includes('กม9') ? ['หน้าร้าน', 'Store', 'สแปร์ 1', 'สแปร์ 2'] : ['หน้าร้าน', 'สแปร์']);
 
 /** Same list, order and colours as the เบิกออก sheet. */
 export const OUT_CHANNELS: Channel[] = [
@@ -19,7 +35,8 @@ export const OUT_CHANNELS: Channel[] = [
   { name: 'ส่งด่วน_SPX', bg: '#FF66CC', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'express_spx' },
   { name: 'ส่งด่วน_FOOD', bg: '#0B6E4F', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'express_food' },
   { name: 'ขายหน้าร้าน', bg: '#4A3B1F', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'storefront' },
-  { name: 'ขายบัดดี้รอวางบิล', bg: '#00A86B', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'buddy_credit' },
+  { name: 'ขายบัดดี้รอวางบิล', bg: '#00A86B', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'buddy_credit', bill: 'buddy', branches: ['กม.9'] },
+  { name: 'ขายNikkeรอวางบิล', bg: '#111827', fg: '#F9A8D4', price: 'store', fee: 0, wt: 'credit_partner', bill: 'nike', branches: ['เอกมัย'] },
   { name: 'โอนไปสาขาอื่น', bg: '#2F5D62', fg: '#FFFFFF', price: 'none', fee: 0, wt: 'transfer_to_branch' },
   { name: 'ขายไลน์แอด', bg: '#BFE1F6', fg: '#0B5394', price: 'store', fee: 0, wt: 'online_line' },
   { name: 'รพส.ลาดพร้าว', bg: '#5B2C83', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'credit_partner' },

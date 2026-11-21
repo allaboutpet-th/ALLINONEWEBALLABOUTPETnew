@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 import type { SItem } from './data';
 import { num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './scan/channels';
-import { NEG_BLOCKED, applyParts, buddyId, loadSheetUrls, postSheet, put, take, unitPrice, type BulkRow } from './scan/scanDb';
+import { NEG_BLOCKED, applyParts, loadSheetUrls, partnerId, postSheet, put, take, unitPrice, type BulkRow } from './scan/scanDb';
 import { NegCallout } from './scan/NegCallout';
 
 /**
@@ -117,13 +117,13 @@ function downloadTemplate(branches: { name: string }[]) {
   writeFile(wb, 'แม่แบบ-นำเข้าประวัติ-เบิกออก-รับเข้า.xlsx');
 }
 
-/** Remove everything an earlier import of the same file wrote (history rows and their Buddy bills). Stock counts are not touched by those rows.
- *  Only Buddy rows have bills, so only their ids are fetched; the history rows then go in one filtered delete. */
+/** Remove everything an earlier import of the same file wrote (history rows and their Buddy / Nikke bills). Stock counts are not touched by those rows.
+ *  Only ขายรอวางบิล rows have bills, so only their ids are fetched; the history rows then go in one filtered delete. */
 async function clearImport(tag: string, step: (text: string) => void) {
   step('กำลังลบบิลบัดดี้ของเดิม…');
   let after = '';
   for (;;) {
-    let q = supabase.from('stock_movements').select('id').like('reason', `%${tag}%`).eq('withdraw_type', 'buddy_credit').order('id').limit(200); // ids go in the URL: keep it short
+    let q = supabase.from('stock_movements').select('id').like('reason', `%${tag}%`).in('withdraw_type', ['buddy_credit', 'credit_partner']).order('id').limit(200); // ids go in the URL: keep it short
     if (after) q = q.gt('id', after);
     const { data, error } = await q;
     if (error) throw new Error(error.message);
@@ -271,7 +271,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
     for (const x of ok) { const t = x.date.getTime(); if (t < first) first = t; if (t > last) last = t; }
     return { ok, noSku, badRow, cancelled, future, first: ok.length ? new Date(first) : null, last: ok.length ? new Date(last) : null, missing: [...missing].slice(0, 12), out: ok.filter((x) => x.mode === 'out'), in: ok.filter((x) => x.mode === 'in') };
   }, [plans, byCode, branchList]);
-  const buddyCount = parsed.out.filter((x) => x.ch?.wt === 'buddy_credit').length;
+  const buddyCount = parsed.out.filter((x) => x.ch?.bill).length;
 
   const run = async () => {
     if (!parsed.ok.length || demo) return;
@@ -285,13 +285,14 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
         await clearImport(tag, setStep);
       }
       setStep('');
-      const pid = buddyBills && buddyCount ? await buddyId() : null;
+      const pids: Record<string, string | null> = {};
+      if (buddyBills) for (const p of new Set(parsed.out.map((x) => x.ch?.bill).filter((b) => !!b))) pids[p!] = await partnerId(p!);
       let bills = 0;
       for (let i = 0; i < parsed.ok.length; i += 200) {
         const chunk = parsed.ok.slice(i, i + 200);
         const units = chunk.map((x) => { const u = x.price ?? (x.mode === 'out' && x.ch ? unitPrice(x.item, x.ch) : 0); return Number.isFinite(u) ? u : 0; });
         const rows = chunk.map((x, k) => {
-          const isBuddy = buddyBills && x.ch?.wt === 'buddy_credit';
+          const pid = buddyBills && x.ch?.bill ? pids[x.ch.bill] ?? null : null;
           return {
             product_id: x.item.id, branch_id: x.branch, movement_type: x.mode === 'out' ? 'withdraw' : 'receive', quantity: x.qty, created_at: x.date.toISOString(), created_by: user?.id ?? null,
             reason: `${x.mode === 'out' ? 'ยิงเบิก' : 'ยิงรับ'} · ${x.chName || '-'}${x.lot ? ` · ล็อต${x.lot}` : ''}${x.who ? ` · ${x.who}` : ''} · ${tag}`,
@@ -301,19 +302,19 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
             unit_price: x.mode === 'out' ? units[k] : 0,
             total_amount: x.mode === 'out' ? units[k] * x.qty : 0,
             unit_cost: x.mode === 'in' ? units[k] || null : null,
-            partner_id: isBuddy && pid ? pid : null,
+            partner_id: pid,
           };
         });
         const { data, error } = await supabase.from('stock_movements').insert(rows).select('id');
         if (error) throw new Error(error.message);
         saved += rows.length;
         if (buddyBills) {
-          const billRows = chunk.flatMap((x, k) => (x.mode !== 'out' || x.ch?.wt !== 'buddy_credit') ? [] : [{
-            partner: 'buddy', partner_id: pid, product_id: x.item.id, product_name: x.item.name, product_sku: x.item.sku || x.item.barcode, product_image_url: x.item.image,
+          const billRows = chunk.flatMap((x, k) => (x.mode !== 'out' || !x.ch?.bill) ? [] : [{
+            partner: x.ch.bill, partner_id: pids[x.ch.bill] ?? null, product_id: x.item.id, product_name: x.item.name, product_sku: x.item.sku || x.item.barcode, product_image_url: x.item.image,
             lot_label: /เก่า|old/i.test(x.lot) ? 'old' : 'new', quantity: x.qty, unit_price: units[k], discount_value: 0, total_amount: units[k] * x.qty, branch_id: x.branch,
-            withdraw_type: 'buddy_credit', stock_movement_id: (data?.[k] as { id: string } | undefined)?.id ?? null, bill_status: 'unpaid', is_billed: false, created_at: x.date.toISOString(),
+            withdraw_type: x.ch.wt, stock_movement_id: (data?.[k] as { id: string } | undefined)?.id ?? null, bill_status: 'unpaid', is_billed: false, created_at: x.date.toISOString(),
           }]);
-          if (billRows.length) { const r = await supabase.from('partner_bills').insert(billRows); if (r.error) throw new Error(`บิลบัดดี้: ${r.error.message}`); bills += billRows.length; }
+          if (billRows.length) { const r = await supabase.from('partner_bills').insert(billRows); if (r.error) throw new Error(`บิลรอวางบิล: ${r.error.message}`); bills += billRows.length; }
         }
         setDone(saved); setStep('');
       }
@@ -359,7 +360,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
         }
         sheetNote = parts.length ? ` · ${parts.join(' · ')}` : '';
       }
-      setMsg({ ok: true, text: `นำเข้าแล้ว ${num(saved)} รายการ (เบิกออก ${num(parsed.out.length)} · รับเข้า ${num(parsed.in.length)})${bills ? ` · บิลบัดดี้ ${num(bills)}` : ''}${moveStock ? ` · ปรับสต๊อก ${num(moved)} สินค้า` : ' · ไม่ได้แตะยอดสต๊อก'}${sheetNote}` });
+      setMsg({ ok: true, text: `นำเข้าแล้ว ${num(saved)} รายการ (เบิกออก ${num(parsed.out.length)} · รับเข้า ${num(parsed.in.length)})${bills ? ` · บิลรอวางบิล ${num(bills)}` : ''}${moveStock ? ` · ปรับสต๊อก ${num(moved)} สินค้า` : ' · ไม่ได้แตะยอดสต๊อก'}${sheetNote}` });
     } catch (e) {
       const m = e instanceof Error ? e.message : 'นำเข้าไม่สำเร็จ';
       if (m === NEG_BLOCKED) setNegBlocked(true);
@@ -466,7 +467,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
             {buddyCount > 0 && (
               <label className="flex items-start gap-2 rounded-xl p-2 ring-1 ring-inset ring-[var(--line)]">
                 <input type="checkbox" checked={buddyBills} onChange={(e) => setBuddyBills(e.target.checked)} className="mt-0.5 h-5 w-5 rounded" />
-                <span><b>สร้างบิลบัดดี้ด้วย</b> ({num(buddyCount)} แถวที่ช่องทาง "ขายบัดดี้รอวางบิล")<br /><span className="text-xs text-[var(--ink-3)]">ปกติไม่ต้องติ๊ก ถ้าบิลบัดดี้เก่าดูแลในไฟล์ Buddy อยู่แล้ว</span></span>
+                <span><b>สร้างบิลรอวางบิลด้วย</b> ({num(buddyCount)} แถวที่ช่องทาง "ขายบัดดี้รอวางบิล" / "ขายNikkeรอวางบิล")<br /><span className="text-xs text-[var(--ink-3)]">ปกติไม่ต้องติ๊ก ถ้าบิลเก่าดูแลในไฟล์ Buddy อยู่แล้ว</span></span>
               </label>
             )}
             <label className={`flex items-start gap-2 rounded-xl p-2 ring-1 ring-inset ring-[var(--line)] ${urls.out || urls.in ? '' : 'opacity-60'}`}>

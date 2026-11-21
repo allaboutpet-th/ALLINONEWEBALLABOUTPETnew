@@ -5,7 +5,7 @@ import { Button, Modal } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { fifo, lotsIn, qtyOf, receiveTarget, search, type SItem, type SLot } from './data';
 import { Thumb, baht, ease, num, useStock } from './parts';
-import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './scan/channels';
+import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor, type Channel } from './scan/channels';
 import { NegCallout } from './scan/NegCallout';
 import { ScanHistory } from './scan/ScanHistory';
 import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
@@ -19,13 +19,13 @@ interface Line {
   sheet: 'off' | 'wait' | 'ok' | 'error'; sheetErr?: string; sheetQty: number;
 }
 
-/** Saved choices per counter. Counter 1 keeps the old keys so nothing changes for people already using it. */
-const lsKeys = (n: number) => {
-  const p = n === 1 ? 'aap:scan' : `aap:scan:c${n}`;
-  return { mode: `${p}:mode`, branch: `${p}:branch`, ch: (m: Mode) => `${p}:ch:${m}`, lot: (m: Mode) => `${p}:lot:${m}` };
+/** Saved choices per counter of a branch. */
+const lsKeys = (branch: string, n: number) => {
+  const p = `aap:scan:${branch}:${n}`;
+  return { mode: `${p}:mode`, ch: (m: Mode) => `${p}:ch:${m}`, lot: (m: Mode) => `${p}:lot:${m}` };
 };
-const COUNTERS = [1, 2, 3, 4] as const;
-const LS_COUNTER = 'aap:scan:counter';
+const LS_BRANCH = 'aap:scan:branch';
+const LS_COUNTER = (branch: string) => `aap:scan:${branch}:counter`;
 /** Digits-only code without leading zeros; other codes unchanged. */
 const noZeros = (c: string) => (/^\d+$/.test(c) ? c.replace(/^0+(?=\d)/, '') : c);
 const LOTS = ['ใหม่', 'เก่า'] as const;
@@ -47,36 +47,55 @@ function beep(ok: boolean) {
 let seq = 0;
 
 /**
- * Several people can scan on one screen at once, like checkout counters: each counter has its own
- * type (เบิกออก / รับเข้า), branch, channel, lot and list. All counters stay mounted so a counter
- * keeps saving in the background while another one is in front.
+ * Several people can scan at one branch at once, like checkout counters (กม.9: หน้าร้าน · Store · สแปร์ 1 · สแปร์ 2,
+ * other branches: หน้าร้าน · สแปร์). Each counter has its own type (เบิกออก / รับเข้า), channel, lot and list, and
+ * writes to its own scan sheet. Counters opened once stay mounted so they keep saving while another is in front.
  */
 export function Scan() {
-  const [cur, setCurState] = useState<number>(() => { const n = Number(ls.get(LS_COUNTER)); return COUNTERS.includes(n as 1) ? n : 1; });
-  const [info, setInfo] = useState<Record<number, CounterInfo>>({});
-  const setCur = (n: number) => { setCurState(n); ls.set(LS_COUNTER, String(n)); };
-  const report = useCallback((n: number, v: CounterInfo) => setInfo((o) => (o[n] && o[n].count === v.count && o[n].mode === v.mode && o[n].branch === v.branch && o[n].saved === v.saved ? o : { ...o, [n]: v })), []);
-  const front = info[cur];
+  const { branchList } = useStock();
+  const { activeBranch } = useAuth();
+  const [branch, setBranchState] = useState<string>(() => ls.get(LS_BRANCH) || activeBranch?.id || branchList[0]?.id || '');
+  useEffect(() => { if (!branchList.some((b) => b.id === branch) && branchList[0]) setBranchState(branchList[0].id); }, [branchList, branch]);
+  const nameOf = (b: string) => branchList.find((x) => x.id === b)?.name ?? '';
+  const names = countersFor(nameOf(branch));
+  const curOf = (b: string) => { const k = Number(ls.get(LS_COUNTER(b))); return k >= 1 ? k : 1; };
+  const [cur, setCurState] = useState<number>(() => curOf(branch));
+  const n = Math.min(cur, names.length);
+  const setBranch = (b: string) => { setBranchState(b); ls.set(LS_BRANCH, b); setCurState(curOf(b)); };
+  const setCur = (k: number) => { setCurState(k); ls.set(LS_COUNTER(branch), String(k)); };
+  const key = `${branch}:${n}`;
+  const [open, setOpen] = useState<string[]>([]);
+  useEffect(() => { if (branch) setOpen((o) => (o.includes(key) ? o : [...o, key])); }, [key, branch]);
+  const [info, setInfo] = useState<Record<string, CounterInfo>>({});
+  const report = useCallback((k: string, v: CounterInfo) => setInfo((o) => (o[k] && o[k].count === v.count && o[k].mode === v.mode && o[k].saved === v.saved ? o : { ...o, [k]: v })), []);
+  const front = info[key];
   const savedAll = Object.values(info).reduce((s, x) => s + x.saved, 0);
   return (
     <div>
-      <div role="tablist" aria-label="เคาต์เตอร์" className="mb-3 grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
-        {COUNTERS.map((n) => {
-          const on = n === cur, i = info[n];
-          return (
-            <button key={n} role="tab" aria-selected={on} onClick={() => setCur(n)}
-              className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-1 text-sm font-bold transition ${on ? 'bg-[var(--ink)] text-[var(--surface)]' : 'text-[var(--ink-3)] hover:bg-[var(--bg)] hover:text-[var(--ink)]'}`}>
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: (i?.mode ?? 'out') === 'out' ? '#DC2626' : '#16A34A' }} />
-              <span className="truncate"><span className="hidden sm:inline">เคาต์เตอร์ </span>{n}</span>
-              {!!i?.count && <span className={`num rounded-full px-1.5 text-[11px] ${on ? 'bg-white/20' : 'bg-[var(--bg)]'}`}>{i.count}</span>}
-            </button>
-          );
-        })}
+      <div className="mb-3 flex flex-wrap items-stretch gap-2">
+        <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="สาขา"
+          className="h-[52px] min-w-[140px] flex-1 basis-36 rounded-2xl border-0 bg-[var(--surface)] pl-4 pr-9 text-base font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] focus:ring-2 focus:ring-[var(--brand)] sm:flex-none">
+          {branchList.map((b) => <option key={b.id} value={b.id}>สาขา {b.name}</option>)}
+        </select>
+        <div role="tablist" aria-label="เคาต์เตอร์" className="grid min-w-0 flex-[3] basis-72 gap-1 rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]" style={{ gridTemplateColumns: `repeat(${names.length}, minmax(0, 1fr))` }}>
+          {names.map((label, k) => {
+            const on = k + 1 === n, i = info[`${branch}:${k + 1}`];
+            return (
+              <button key={label} role="tab" aria-selected={on} onClick={() => setCur(k + 1)}
+                className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-1 text-sm font-bold transition ${on ? 'bg-[var(--ink)] text-[var(--surface)]' : 'text-[var(--ink-3)] hover:bg-[var(--bg)] hover:text-[var(--ink)]'}`}>
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: (i?.mode ?? 'out') === 'out' ? '#DC2626' : '#16A34A' }} />
+                <span className="truncate">{label}</span>
+                {!!i?.count && <span className={`num rounded-full px-1.5 text-[11px] ${on ? 'bg-white/20' : 'bg-[var(--bg)]'}`}>{i.count}</span>}
+              </button>
+            );
+          })}
+        </div>
       </div>
-      {COUNTERS.map((n) => (
-        <div key={n} hidden={n !== cur}><Counter n={n} active={n === cur} report={report} /></div>
-      ))}
-      {front?.branch && <ScanHistory mode={front.mode} branch={front.branch} refresh={savedAll} />}
+      {open.map((k) => {
+        const [b, c] = k.split(':');
+        return <div key={k} hidden={k !== key}><Counter id={k} n={Number(c)} branch={b} label={countersFor(nameOf(b))[Number(c) - 1] ?? ''} active={k === key} report={report} /></div>;
+      })}
+      {branch && <ScanHistory mode={front?.mode ?? 'out'} branch={branch} refresh={savedAll} />}
     </div>
   );
 }
@@ -85,15 +104,16 @@ export function Scan() {
  * Scan station: scan → saved at once (web stock), then copied into the เบิกออก / รับเข้า Google Sheet.
  * In the box: barcode = add · a number (≤ 4 digits) = quantity of the last item · 0 = undo the last item.
  */
-interface CounterInfo { count: number; mode: Mode; branch: string; saved: number }
+interface CounterInfo { count: number; mode: Mode; saved: number }
 
-function Counter({ n, active, report }: { n: number; active: boolean; report: (n: number, v: CounterInfo) => void }) {
-  const LS = useMemo(() => lsKeys(n), [n]);
+function Counter({ id, n, branch, label, active, report }: { id: string; n: number; branch: string; label: string; active: boolean; report: (k: string, v: CounterInfo) => void }) {
+  const LS = useMemo(() => lsKeys(branch, n), [branch, n]);
   const { items, branchList, demo, canEdit, mutate, userName } = useStock();
-  const { activeBranch, user } = useAuth();
+  const { user } = useAuth();
   const [mode, setModeState] = useState<Mode>(() => (ls.get(LS.mode) === 'in' ? 'in' : 'out'));
-  const [branch, setBranchState] = useState<string>(() => ls.get(LS.branch) || activeBranch?.id || branchList[0]?.id || '');
-  const chans = mode === 'out' ? OUT_CHANNELS : IN_CHANNELS;
+  const bname = branchList.find((b) => b.id === branch)?.name ?? '';
+  const chansOf = (m: Mode) => channelsFor(m === 'out' ? OUT_CHANNELS : IN_CHANNELS, bname);
+  const chans = chansOf(mode);
   const [chName, setChName] = useState<string>(() => ls.get(LS.ch(mode)) || chans[0].name);
   const ch = chans.find((c) => c.name === chName) ?? chans[0];
   const lotOf = (m: Mode): Lot => (ls.get(LS.lot(m)) === 'เก่า' ? 'เก่า' : 'ใหม่');
@@ -114,13 +134,12 @@ function Counter({ n, active, report }: { n: number; active: boolean; report: (n
   const timers = useRef(new Map<string, number>());
   itemsRef.current = items; urlsRef.current = urls;
 
-  useEffect(() => { if (!branchList.some((b) => b.id === branch) && branchList[0]) setBranchState(branchList[0].id); }, [branchList, branch]);
   useEffect(() => { loadSheetUrls().then(setUrls).catch(() => {}); }, []);
   useEffect(() => { if (active) input.current?.focus(); }, [mode, chName, branch, active]);
   const scanned = lines.filter((l) => l.done > 0).length;
   // saved = total pieces saved so far, so the history below reloads after each save or undo.
   const saved = lines.reduce((s, l) => s + l.done, 0);
-  useEffect(() => { report(n, { count: scanned, mode, branch, saved }); }, [n, scanned, mode, branch, saved, report]);
+  useEffect(() => { report(id, { count: scanned, mode, saved }); }, [id, scanned, mode, saved, report]);
 
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -136,10 +155,9 @@ function Counter({ n, active, report }: { n: number; active: boolean; report: (n
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const setMode = (m: Mode) => { setModeState(m); ls.set(LS.mode, m); setChName(ls.get(LS.ch(m)) || (m === 'out' ? OUT_CHANNELS : IN_CHANNELS)[0].name); setLot(lotOf(m)); setPicking(false); };
+  const setMode = (m: Mode) => { setModeState(m); ls.set(LS.mode, m); setChName(ls.get(LS.ch(m)) || chansOf(m)[0].name); setLot(lotOf(m)); setPicking(false); };
   const pickCh = (c: Channel) => { setChName(c.name); ls.set(LS.ch(mode), c.name); setPicking(false); input.current?.focus(); };
   const pickLot = (x: Lot) => { setLot(x); ls.set(LS.lot(mode), x); input.current?.focus(); };
-  const setBranch = (b: string) => { setBranchState(b); ls.set(LS.branch, b); };
 
   const byCode = useMemo(() => {
     const m = new Map<string, SItem>();
@@ -314,16 +332,13 @@ function Counter({ n, active, report }: { n: number; active: boolean; report: (n
               return (
                 <button key={m} onClick={() => setMode(m)} aria-pressed={on}
                   className={`relative flex min-h-[48px] items-center justify-center gap-2 rounded-xl text-base font-bold transition-colors ${on ? 'text-white' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
-                  {on && <motion.span layoutId={`scan-mode-${n}`} className="absolute inset-0 rounded-xl" style={{ background: c }} transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+                  {on && <motion.span layoutId={`scan-mode-${id}`} className="absolute inset-0 rounded-xl" style={{ background: c }} transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
                   <span className="relative flex items-center gap-2">{m === 'out' ? <ArrowUpFromLine size={18} /> : <ArrowDownToLine size={18} />}{m === 'out' ? 'เบิกออก' : 'รับเข้า'}</span>
                 </button>
               );
             })}
           </div>
-          <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="สาขา"
-            className="h-[56px] min-w-[150px] flex-1 basis-40 rounded-2xl border-0 bg-[var(--surface)] pl-4 pr-9 text-base font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] focus:ring-2 focus:ring-[var(--brand)] sm:flex-none">
-            {branchList.map((b) => <option key={b.id} value={b.id}>สาขา {b.name}</option>)}
-          </select>
+          <p className="hidden shrink-0 px-2 text-sm font-semibold text-[var(--ink-3)] sm:block">{bname} · <b className="text-[var(--ink)]">{label}</b></p>
         </div>
 
         {/* Channel + lot: one compact bar, remembered until changed */}

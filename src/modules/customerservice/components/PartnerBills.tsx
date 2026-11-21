@@ -135,7 +135,7 @@ export function PartnerBills() {
 
   const getPartnerName = (b: PartnerBill): string => {
     if (b.partner) return b.partner.name;
-    return b.partner === 'buddy' ? 'Buddy' : b.partner === 'nike' ? 'Nike' : 'อื่นๆ';
+    return b.partner === 'buddy' ? 'Buddy' : b.partner === 'nike' ? 'Nikke' : 'อื่นๆ';
   };
 
   const toggleSelect = (id: string) => {
