@@ -144,9 +144,11 @@ export async function cancelMove(id: string, by = ''): Promise<{ productId: stri
 
 export interface SheetCancel { ts: number; branch: string; sku: string; qty: number; by?: string }
 export interface SheetCancelled { productId: string; lotId: string | null; qty: number; mode: Mode; ts: number; branch: string }
-/** Result of one check of a scan sheet: rows = cancelled rows it holds (14 days), matched = web scans cancelled this time. */
-export interface SheetSync { ok: boolean; msg: string; rows?: number; matched?: number }
-const DONE_KEY = 'aap:sheet-cancels-done';
+/** Result of one check of a scan sheet: rows = cancelled rows it holds (14 days), matched = web scans cancelled this time, missed = rows with no web scan found yet. */
+export interface SheetSync { ok: boolean; msg: string; rows?: number; matched?: number; missed?: number }
+/** Sheet rows already handled (v2: the first version gave up on rows it could not match), and failed tries per row. */
+const DONE_KEY = 'aap:sheet-cancels-done:v2';
+const TRIES_KEY = 'aap:sheet-cancels-tries';
 
 /**
  * Rows cancelled in the scan sheets (Apps Script v10+) → cancel the same scans in the web.
@@ -163,6 +165,8 @@ export async function pullSheetCancels(
   let done: string[] = [];
   try { done = JSON.parse(localStorage.getItem(DONE_KEY) || '[]'); } catch { /* private mode */ }
   const seen = new Set(done);
+  let tries: Record<string, number> = {};
+  try { tries = JSON.parse(localStorage.getItem(TRIES_KEY) || '{}'); } catch { /* private mode */ }
   const out: SheetCancelled[] = [];
   const status: Partial<Record<Mode, SheetSync>> = {};
   for (const m of ['out', 'in'] as const) {
@@ -179,28 +183,40 @@ export async function pullSheetCancels(
       status[m] = { ok: false, msg: /ไม่พบชีตยิงของสาขา ""/.test(msg) ? 'โค้ด Apps Script ยังเก่า (ต้อง v10)' : msg || 'ติดต่อชีตไม่ได้' };
       continue;
     }
-    let matched = 0;
+    let matched = 0, missed = 0, qErr = '';
     for (const r of rows) {
       const key = `${m}|${r.ts}|${r.sku}|${r.branch}`;
-      if (seen.has(key)) continue;
+      if (seen.has(key) || (tries[key] ?? 0) >= 5) continue;
       const item = code.get(r.sku) ?? code.get(nz(r.sku));
       const b = branches.find((x) => clean(x.name) === clean(r.branch));
-      if (!item || !b) { seen.add(key); continue; }
+      if (!item || !b) { seen.add(key); continue; } // product or branch not on the web: nothing to cancel
       const type = m === 'out' ? 'withdraw' : 'receive';
-      const base = () => supabase.from('stock_movements').select('id').eq('product_id', item.id).eq('branch_id', b.id).eq('movement_type', type).not('reason', 'like', `${CANCEL}(%`);
-      let { data } = await base().like('reason', `%${tsTag(r.ts)}%`);
-      if (!data?.length) ({ data } = await base().not('reason', 'like', '%#%').gte('created_at', new Date(r.ts - 30000).toISOString()).lte('created_at', new Date(r.ts + 30000).toISOString()));
-      if (!data?.length) { // slow save: the one closest scan within 3 minutes
-        const { data: near } = await base().not('reason', 'like', '%#%').gte('created_at', new Date(r.ts - 180000).toISOString()).lte('created_at', new Date(r.ts + 180000).toISOString()).select('id, created_at');
-        const best = ((near ?? []) as { id: string; created_at: string }[]).sort((a, b) => Math.abs(+new Date(a.created_at) - r.ts) - Math.abs(+new Date(b.created_at) - r.ts))[0];
-        data = best ? [{ id: best.id }] : [];
+      // Already-cancelled rows are found too, so a scan cancelled on the web (and so in the sheet) counts as done.
+      const base = (cols = 'id') => supabase.from('stock_movements').select(cols).eq('product_id', item.id).eq('branch_id', b.id).eq('movement_type', type);
+      const near = async (ms: number) => {
+        const { data, error } = await base('id, created_at').not('reason', 'like', '%#%').gte('created_at', new Date(r.ts - ms).toISOString()).lte('created_at', new Date(r.ts + ms).toISOString());
+        if (error) qErr = error.message;
+        return (data ?? []) as unknown as { id: string; created_at: string }[];
+      };
+      const tagged = await base().like('reason', `%${tsTag(r.ts)}%`);
+      if (tagged.error) qErr = tagged.error.message;
+      let ids = ((tagged.data ?? []) as unknown as { id: string }[]).map((x) => x.id);
+      if (!ids.length) ids = (await near(30000)).map((x) => x.id);
+      if (!ids.length) { // slow save: the one closest scan within 3 minutes
+        const best = (await near(180000)).sort((a, z) => Math.abs(+new Date(a.created_at) - r.ts) - Math.abs(+new Date(z.created_at) - r.ts))[0];
+        ids = best ? [best.id] : [];
       }
-      for (const x of (data ?? []) as { id: string }[]) { const c = await cancelMove(x.id, r.by ? `${r.by} (ชีต)` : 'ชีต'); if (c) { out.push({ ...c, ts: r.ts, branch: b.id }); matched++; } }
+      if (!ids.length) { tries[key] = (tries[key] ?? 0) + 1; missed++; continue; } // try again next time (5 times)
+      for (const id of ids) { const c = await cancelMove(id, r.by ? `${r.by} (ชีต)` : 'ชีต'); if (c) { out.push({ ...c, ts: r.ts, branch: b.id }); matched++; } }
       seen.add(key);
     }
-    status[m] = { ok: true, msg: '', rows: rows.length, matched };
+    if (qErr) { status[m] = { ok: false, msg: `ค้นในเว็บไม่สำเร็จ: ${qErr}`, rows: rows.length, matched, missed }; continue; }
+    status[m] = { ok: true, msg: '', rows: rows.length, matched, missed };
   }
-  try { localStorage.setItem(DONE_KEY, JSON.stringify([...seen].slice(-3000))); } catch { /* private mode */ }
+  try {
+    localStorage.setItem(DONE_KEY, JSON.stringify([...seen].slice(-3000)));
+    localStorage.setItem(TRIES_KEY, JSON.stringify(Object.fromEntries(Object.entries(tries).slice(-2000))));
+  } catch { /* private mode */ }
   return { changes: out, status };
 }
 
