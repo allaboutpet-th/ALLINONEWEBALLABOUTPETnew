@@ -46,7 +46,7 @@ async function newLotFor(item: SItem, branch: string, qty: number): Promise<SLot
   return { id: row.id, branch_id: branch, name, qty: 0, cost: p.cost, store: p.store, online: p.online, expiry: null, created_at: row.created_at };
 }
 
-export interface MoveMeta { type: 'withdraw' | 'receive' | 'adjust'; reason: string; wt?: string | null; unit?: number }
+export interface MoveMeta { type: 'withdraw' | 'receive' | 'adjust'; reason: string; wt?: string | null; unit?: number; partnerId?: string | null }
 
 /**
  * Remove `qty` from a branch. Lots with stock go first (soonest expiry); whatever is left
@@ -88,12 +88,42 @@ async function move(item: SItem, branch: string, lotId: string, cost: number, qt
   const { data } = await supabase.from('stock_movements').insert({
     product_id: item.id, lot_id: lotId, branch_id: branch, movement_type: m.type, quantity: qty, unit_cost: cost, reason: m.reason, created_by: userId,
     ...(m.type === 'withdraw' ? { withdraw_type: m.wt ?? 'adjust', unit_price: m.unit ?? 0, total_amount: (m.unit ?? 0) * qty } : {}),
+    ...(m.partnerId ? { partner_id: m.partnerId } : {}),
   }).select('id').single();
   return (data as { id: string } | null)?.id ?? null;
 }
 
-export const takeOut = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) =>
-  take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit: unitPrice(item, ch), reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}` }, userId);
+// ---------- Buddy (ขายบัดดี้รอวางบิล): every withdrawal also becomes an unpaid partner bill ----------
+
+let buddy: Promise<string | null> | null = null;
+/** The Buddy partner (created once if the shop does not have it yet). */
+export function buddyId(): Promise<string | null> {
+  buddy ??= (async () => {
+    const { data } = await supabase.from('partners').select('id, name').ilike('name', 'buddy%').order('created_at').limit(1);
+    if (data?.[0]) return (data[0] as { id: string }).id;
+    const { data: made } = await supabase.from('partners').insert({ name: 'Buddy', is_credit_partner: true, is_active: true }).select('id').single();
+    return (made as { id: string } | null)?.id ?? null;
+  })();
+  return buddy;
+}
+
+async function billParts(item: SItem, branch: string, parts: Part[], unit: number, lot: string, partnerId: string | null) {
+  const rows = parts.filter((p) => p.moveId).map((p) => ({
+    partner: 'buddy', partner_id: partnerId, product_id: item.id, product_name: item.name, product_sku: item.sku || item.barcode, product_image_url: item.image,
+    lot_label: lot === 'เก่า' ? 'old' : 'new', quantity: p.take, unit_price: unit, discount_type: null, discount_value: 0, total_amount: unit * p.take,
+    branch_id: branch, withdraw_type: 'buddy_credit', stock_movement_id: p.moveId, bill_status: 'unpaid', is_billed: false,
+  }));
+  if (rows.length) await supabase.from('partner_bills').insert(rows);
+}
+
+export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) {
+  const isBuddy = ch.wt === 'buddy_credit';
+  const partnerId = isBuddy ? await buddyId() : null;
+  const unit = unitPrice(item, ch);
+  const parts = await take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit, reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}`, partnerId }, userId);
+  if (isBuddy) await billParts(item, branch, parts, unit, lot, partnerId);
+  return parts;
+}
 export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) =>
   put(item, branch, qty, { type: 'receive', reason: `ยิงรับ · ${ch.name} · ล็อต${lot}` }, userId);
 
@@ -107,8 +137,14 @@ export async function reverse(mode: Mode, parts: Part[], qty: number): Promise<{
     const now = await reread(p.lotId, 0);
     await setLot(p.lotId, mode === 'out' ? now + back : now - back);
     if (p.moveId) {
-      if (back === p.take) await supabase.from('stock_movements').delete().eq('id', p.moveId);
-      else await supabase.from('stock_movements').update({ quantity: p.take - back }).eq('id', p.moveId);
+      if (back === p.take) {
+        await supabase.from('partner_bills').delete().eq('stock_movement_id', p.moveId); // Buddy bill, if any
+        await supabase.from('stock_movements').delete().eq('id', p.moveId);
+      } else {
+        await supabase.from('stock_movements').update({ quantity: p.take - back }).eq('id', p.moveId);
+        const { data: b } = await supabase.from('partner_bills').select('id, unit_price').eq('stock_movement_id', p.moveId).maybeSingle();
+        if (b) await supabase.from('partner_bills').update({ quantity: p.take - back, total_amount: Number((b as { unit_price: number }).unit_price) * (p.take - back) }).eq('id', (b as { id: string }).id);
+      }
     }
     done.push({ lotId: p.lotId, take: back });
     left -= back;

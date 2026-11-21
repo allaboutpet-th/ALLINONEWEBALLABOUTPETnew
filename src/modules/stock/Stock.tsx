@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { FlaskConical, RefreshCw, ScanBarcode, Sheet } from 'lucide-react';
+import { FlaskConical, Handshake, RefreshCw, ScanBarcode, Sheet } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { setHash } from '@/lib/hash';
@@ -10,11 +10,13 @@ import { StockCtx, ease, type StockApi } from './parts';
 import { ProductForm } from './ProductForm';
 import { Scan } from './Scan';
 import { StockSheet } from './StockSheet';
+import { BuddySheet } from './BuddySheet';
 
-type Tab = 'scan' | 'sheet';
+type Tab = 'scan' | 'sheet' | 'buddy';
 const TABS: { key: Tab; label: string; icon: typeof Sheet }[] = [
   { key: 'scan', label: 'ยิงสินค้า', icon: ScanBarcode },
   { key: 'sheet', label: 'สต๊อก', icon: Sheet },
+  { key: 'buddy', label: 'บัดดี้', icon: Handshake },
 ];
 
 export function Stock() {
@@ -100,7 +102,7 @@ export function Stock() {
           </header>
 
           {/* Tabs */}
-          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-2 gap-1 sm:max-w-md rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-3 gap-1 sm:max-w-lg rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
             {TABS.map((t) => {
               const on = t.key === tab;
               return (
@@ -128,6 +130,7 @@ export function Stock() {
               <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.28, ease }}>
                 {tab === 'scan' && <Scan />}
                 {tab === 'sheet' && <StockSheet />}
+                {tab === 'buddy' && <BuddySheet />}
               </motion.div>
             </AnimatePresence>
           )}

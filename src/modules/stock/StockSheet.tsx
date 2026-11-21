@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Download, Eye, EyeOff, FileSpreadsheet, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, X } from 'lucide-react';
+import { ChevronDown, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
@@ -8,6 +8,7 @@ import { Thumb, baht, num, useStock } from './parts';
 import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
+import { HistoryImport } from './HistoryImport';
 import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet } from './scan/scanDb';
 
 type Status = 'all' | 'neg' | 'out' | 'low' | 'ok';
@@ -50,6 +51,7 @@ export function StockSheet() {
   const [negBlocked, setNegBlocked] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const noImg = useMemo(() => items.filter((i) => !i.image).length, [items]);
   const opened = items.find((x) => x.id === openId) ?? null;
   const urls = useRef({ out: '', in: '' });
@@ -186,6 +188,7 @@ export function StockSheet() {
               {prices ? <EyeOff size={15} /> : <Eye size={15} />}{prices ? 'ซ่อนราคา' : 'แสดงราคา'}
             </button>
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
+            {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
             {canEdit && <button onClick={() => edit(null)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-semibold text-white"><PackagePlus size={15} />เพิ่มสินค้า</button>}
           </span>
@@ -280,6 +283,7 @@ export function StockSheet() {
       )}
 
       {finding && <ImageFinder onClose={() => setFinding(false)} />}
+      {importing && <HistoryImport onClose={() => setImporting(false)} />}
       {opened && <ProductDetail item={opened} onClose={() => setOpenId(null)} onEdit={canEdit ? () => { setOpenId(null); edit(opened); } : undefined} />}
 
       <AnimatePresence>
