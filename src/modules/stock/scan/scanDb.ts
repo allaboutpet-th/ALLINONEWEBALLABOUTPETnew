@@ -127,6 +127,9 @@ export async function takeOut(item: SItem, branch: string, qty: number, ch: Chan
 export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null) =>
   put(item, branch, qty, { type: 'receive', reason: `ยิงรับ · ${ch.name} · ล็อต${lot}` }, userId);
 
+/** Reason prefix of a cancelled scan: "ยกเลิก(3) · ยิงเบิก · Shopee · ล็อตใหม่". */
+export const CANCEL = 'ยกเลิก';
+
 /** Undo parts (newest first) up to `qty` pieces. Returns the parts actually undone (whole or split). Stock may go negative. */
 export async function reverse(mode: Mode, parts: Part[], qty: number): Promise<{ lotId: string; take: number }[]> {
   const done: { lotId: string; take: number }[] = [];
@@ -138,8 +141,12 @@ export async function reverse(mode: Mode, parts: Part[], qty: number): Promise<{
     await setLot(p.lotId, mode === 'out' ? now + back : now - back);
     if (p.moveId) {
       if (back === p.take) {
-        await supabase.from('partner_bills').delete().eq('stock_movement_id', p.moveId); // Buddy bill, if any
-        await supabase.from('stock_movements').delete().eq('id', p.moveId);
+        await supabase.from('partner_bills').delete().eq('stock_movement_id', p.moveId); // Buddy / Nikke bill, if any
+        // Keep the row as a cancelled record (shown struck through in the history): 0 pieces and ฿0 so no report counts it,
+        // the original quantity kept in the reason as "ยกเลิก(n) · …".
+        const { data: m } = await supabase.from('stock_movements').select('reason').eq('id', p.moveId).maybeSingle();
+        const reason = (m as { reason: string | null } | null)?.reason ?? '';
+        await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${CANCEL}(${p.take}) · ${reason}` }).eq('id', p.moveId);
       } else {
         await supabase.from('stock_movements').update({ quantity: p.take - back }).eq('id', p.moveId);
         const { data: b } = await supabase.from('partner_bills').select('id, unit_price').eq('stock_movement_id', p.moveId).maybeSingle();

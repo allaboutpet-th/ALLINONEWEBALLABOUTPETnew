@@ -12,11 +12,12 @@ const when = (d: string) => new Date(d).toLocaleString('th-TH', { day: '2-digit'
 
 /** "ยิงเบิก · Shopee · ล็อตใหม่ · นิด · นำเข้า[file.xlsx]" → channel, lot, who, imported file. */
 function parse(reason: string | null) {
-  const parts = (reason ?? '').split(' · ').map((s) => s.trim());
+  const c = (reason ?? '').match(/^ยกเลิก\((\d+)\) · /);
+  const parts = (reason ?? '').slice(c ? c[0].length : 0).split(' · ').map((s) => s.trim());
   const file = parts.find((p) => p.startsWith('นำเข้า['))?.slice(7, -1) ?? '';
   const lot = parts.find((p) => p.startsWith('ล็อต'))?.slice(4) ?? '';
   const rest = parts.slice(2).filter((p) => !p.startsWith('ล็อต') && !p.startsWith('นำเข้า['));
-  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? '') };
+  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), cancelled: c ? Number(c[1]) : 0 };
 }
 
 /**
@@ -73,25 +74,27 @@ export function ScanHistory({ mode, branch, refresh }: { mode: Mode; branch: str
       {!err && !busy && rows.length === 0 && <p className="px-4 py-8 text-center text-sm text-[var(--ink-3)]">{demo ? 'โหมดตัวอย่างไม่มีประวัติ' : 'ยังไม่มีประวัติ'}</p>}
       <ul className="divide-y divide-[var(--line)]">
         {shown.map((m) => {
-          const i = byId.get(m.product_id), p = parse(m.reason), c = chans.find((x) => x.name === p.ch);
+          const i = byId.get(m.product_id), p = parse(m.reason), c = chans.find((x) => x.name === p.ch), off = p.cancelled > 0;
+          const qty = off ? p.cancelled : m.quantity, amount = off ? Number(m.unit_price ?? 0) * qty : Number(m.total_amount ?? 0);
           return (
-            <li key={m.id} className="flex items-center gap-3 px-4 py-2.5">
+            <li key={m.id} className={`flex items-center gap-3 px-4 py-2.5 ${off ? 'bg-[var(--bg)]/60 opacity-60' : ''}`}>
               {i ? <Thumb item={i} size={40} className="!rounded-xl" /> : <span className="h-10 w-10 shrink-0 rounded-xl bg-[var(--bg)]" />}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-[var(--ink)]">{i?.name ?? 'สินค้าที่ถูกลบแล้ว'}</p>
+                <p className={`truncate text-sm font-semibold text-[var(--ink)] ${off ? 'line-through' : ''}`}>{i?.name ?? 'สินค้าที่ถูกลบแล้ว'}</p>
                 <p className="num flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--ink-3)]">
                   <span>{when(m.created_at)}</span>
                   <span>· {i?.sku || i?.barcode || '-'}</span>
                   {p.ch && <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>}
                   {p.lot && <span>· ล็อต{p.lot}</span>}
                   {p.who && <span>· {p.who}</span>}
+                  {off && <span className="rounded bg-red-500/10 px-1.5 py-px text-[11px] font-bold text-[var(--danger)]">ยกเลิกแล้ว</span>}
                   {p.file && <span className="rounded bg-sky-500/10 px-1.5 py-px text-[11px] font-semibold text-sky-700 dark:text-sky-300" title={p.file}>นำเข้า</span>}
                   {!p.scan && !p.file && m.reason && <span className="truncate">· {m.reason}</span>}
                 </p>
               </div>
               <div className="shrink-0 text-right">
-                <p className="num text-base font-bold text-[var(--ink)]">{mode === 'out' ? '−' : '+'}{num(m.quantity)}</p>
-                {mode === 'out' && !!m.total_amount && <p className="num text-xs text-[var(--ink-3)]">{baht(Number(m.total_amount))}</p>}
+                <p className={`num text-base font-bold text-[var(--ink)] ${off ? 'line-through' : ''}`}>{mode === 'out' ? '−' : '+'}{num(qty)}</p>
+                {mode === 'out' && !!amount && <p className={`num text-xs text-[var(--ink-3)] ${off ? 'line-through' : ''}`}>{baht(amount)}</p>}
               </div>
             </li>
           );
