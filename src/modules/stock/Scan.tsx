@@ -7,6 +7,7 @@ import { fifo, lotsIn, qtyOf, receiveTarget, search, type SItem, type SLot } fro
 import { Thumb, baht, ease, num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './scan/channels';
 import { NegCallout } from './scan/NegCallout';
+import { ScanHistory } from './scan/ScanHistory';
 import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
 
 interface Line {
@@ -50,9 +51,11 @@ let seq = 0;
  */
 export function Scan() {
   const [cur, setCurState] = useState<number>(() => { const n = Number(ls.get(LS_COUNTER)); return COUNTERS.includes(n as 1) ? n : 1; });
-  const [info, setInfo] = useState<Record<number, { count: number; mode: Mode }>>({});
+  const [info, setInfo] = useState<Record<number, CounterInfo>>({});
   const setCur = (n: number) => { setCurState(n); ls.set(LS_COUNTER, String(n)); };
-  const report = useCallback((n: number, v: { count: number; mode: Mode }) => setInfo((o) => (o[n]?.count === v.count && o[n]?.mode === v.mode ? o : { ...o, [n]: v })), []);
+  const report = useCallback((n: number, v: CounterInfo) => setInfo((o) => (o[n] && o[n].count === v.count && o[n].mode === v.mode && o[n].branch === v.branch && o[n].saved === v.saved ? o : { ...o, [n]: v })), []);
+  const front = info[cur];
+  const savedAll = Object.values(info).reduce((s, x) => s + x.saved, 0);
   return (
     <div>
       <div role="tablist" aria-label="เคาต์เตอร์" className="mb-3 grid grid-cols-4 gap-1 rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
@@ -71,6 +74,7 @@ export function Scan() {
       {COUNTERS.map((n) => (
         <div key={n} hidden={n !== cur}><Counter n={n} active={n === cur} report={report} /></div>
       ))}
+      {front?.branch && <ScanHistory mode={front.mode} branch={front.branch} refresh={savedAll} />}
     </div>
   );
 }
@@ -79,7 +83,9 @@ export function Scan() {
  * Scan station: scan → saved at once (web stock), then copied into the เบิกออก / รับเข้า Google Sheet.
  * In the box: barcode = add · a number (≤ 4 digits) = quantity of the last item · 0 = undo the last item.
  */
-function Counter({ n, active, report }: { n: number; active: boolean; report: (n: number, v: { count: number; mode: Mode }) => void }) {
+interface CounterInfo { count: number; mode: Mode; branch: string; saved: number }
+
+function Counter({ n, active, report }: { n: number; active: boolean; report: (n: number, v: CounterInfo) => void }) {
   const LS = useMemo(() => lsKeys(n), [n]);
   const { items, branchList, demo, canEdit, mutate, userName } = useStock();
   const { activeBranch, user } = useAuth();
@@ -110,7 +116,9 @@ function Counter({ n, active, report }: { n: number; active: boolean; report: (n
   useEffect(() => { loadSheetUrls().then(setUrls).catch(() => {}); }, []);
   useEffect(() => { if (active) input.current?.focus(); }, [mode, chName, branch, active]);
   const scanned = lines.filter((l) => l.done > 0).length;
-  useEffect(() => { report(n, { count: scanned, mode }); }, [n, scanned, mode, report]);
+  // saved = total pieces saved so far, so the history below reloads after each save or undo.
+  const saved = lines.reduce((s, l) => s + l.done, 0);
+  useEffect(() => { report(n, { count: scanned, mode, branch, saved }); }, [n, scanned, mode, branch, saved, report]);
 
   const activeRef = useRef(active);
   activeRef.current = active;

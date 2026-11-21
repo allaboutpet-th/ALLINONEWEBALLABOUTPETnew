@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { History, Loader2, RefreshCw, Search } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { Thumb, baht, num, useStock } from '../parts';
+import { IN_CHANNELS, OUT_CHANNELS } from './channels';
+import type { Mode } from './scanDb';
+
+interface Move { id: string; created_at: string; product_id: string; quantity: number; unit_price: number | null; total_amount: number | null; reason: string | null; withdraw_type: string | null }
+
+const PAGE = 100;
+const when = (d: string) => new Date(d).toLocaleString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/** "ยิงเบิก · Shopee · ล็อตใหม่ · นิด · นำเข้า[file.xlsx]" → channel, lot, who, imported file. */
+function parse(reason: string | null) {
+  const parts = (reason ?? '').split(' · ').map((s) => s.trim());
+  const file = parts.find((p) => p.startsWith('นำเข้า['))?.slice(7, -1) ?? '';
+  const lot = parts.find((p) => p.startsWith('ล็อต'))?.slice(4) ?? '';
+  const rest = parts.slice(2).filter((p) => !p.startsWith('ล็อต') && !p.startsWith('นำเข้า['));
+  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? '') };
+}
+
+/**
+ * Scan history of one branch (newest first), like the history under the sheet's scan box:
+ * web scans, sheet-era rows brought in with "นำเข้าประวัติ", and other withdrawals/receipts.
+ */
+export function ScanHistory({ mode, branch, refresh }: { mode: Mode; branch: string; refresh: number }) {
+  const { items, branchName, demo } = useStock();
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const [rows, setRows] = useState<Move[]>([]);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const chans = mode === 'out' ? OUT_CHANNELS : IN_CHANNELS;
+
+  const load = useCallback(async (from: number) => {
+    if (demo || !branch) { setRows([]); setMore(false); return; }
+    setBusy(true); setErr('');
+    const { data, error } = await supabase.from('stock_movements')
+      .select('id, created_at, product_id, quantity, unit_price, total_amount, reason, withdraw_type')
+      .eq('branch_id', branch).eq('movement_type', mode === 'out' ? 'withdraw' : 'receive')
+      .order('created_at', { ascending: false }).range(from, from + PAGE - 1);
+    setBusy(false);
+    if (error) { setErr(error.message); return; }
+    const got = (data ?? []) as Move[];
+    setRows((r) => (from === 0 ? got : [...r, ...got]));
+    setMore(got.length === PAGE);
+  }, [branch, mode, demo]);
+
+  // Reload when the counter's type/branch changes, or a scan was saved (small delay so the save lands first).
+  useEffect(() => { const t = window.setTimeout(() => load(0), refresh ? 1500 : 0); return () => window.clearTimeout(t); }, [load, refresh]);
+
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (!t) return rows;
+    return rows.filter((m) => { const i = byId.get(m.product_id); return `${i?.name ?? ''} ${i?.sku ?? ''} ${i?.barcode ?? ''} ${m.reason ?? ''}`.toLowerCase().includes(t); });
+  }, [rows, q, byId]);
+
+  return (
+    <section className="mt-4 overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
+      <header className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-4 py-2.5">
+        <History size={17} className="text-[var(--ink-3)]" />
+        <p className="text-sm font-bold text-[var(--ink)]">ประวัติการ{mode === 'out' ? 'เบิกออก' : 'รับเข้า'} · {branchName(branch)} <span className="font-normal text-[var(--ink-3)]">(ล่าสุดอยู่บน)</span></p>
+        <label className="ml-auto flex h-9 min-w-0 flex-1 basis-48 items-center gap-2 rounded-lg bg-[var(--bg)] px-2.5 sm:max-w-xs">
+          <Search size={15} className="shrink-0 text-[var(--ink-3)]" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นในที่โหลดมา: ชื่อ / SKU / ช่องทาง" className="min-w-0 flex-1 !border-0 bg-transparent p-0 text-sm [box-shadow:none!important] focus:ring-0" />
+        </label>
+        <button onClick={() => load(0)} aria-label="โหลดใหม่" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--bg)] hover:text-[var(--ink)]">
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+        </button>
+      </header>
+      {err && <p className="px-4 py-3 text-sm text-[var(--danger)]">{err}</p>}
+      {!err && !busy && rows.length === 0 && <p className="px-4 py-8 text-center text-sm text-[var(--ink-3)]">{demo ? 'โหมดตัวอย่างไม่มีประวัติ' : 'ยังไม่มีประวัติ'}</p>}
+      <ul className="divide-y divide-[var(--line)]">
+        {shown.map((m) => {
+          const i = byId.get(m.product_id), p = parse(m.reason), c = chans.find((x) => x.name === p.ch);
+          return (
+            <li key={m.id} className="flex items-center gap-3 px-4 py-2.5">
+              {i ? <Thumb item={i} size={40} className="!rounded-xl" /> : <span className="h-10 w-10 shrink-0 rounded-xl bg-[var(--bg)]" />}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-[var(--ink)]">{i?.name ?? 'สินค้าที่ถูกลบแล้ว'}</p>
+                <p className="num flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--ink-3)]">
+                  <span>{when(m.created_at)}</span>
+                  <span>· {i?.sku || i?.barcode || '-'}</span>
+                  {p.ch && <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>}
+                  {p.lot && <span>· ล็อต{p.lot}</span>}
+                  {p.who && <span>· {p.who}</span>}
+                  {p.file && <span className="rounded bg-sky-500/10 px-1.5 py-px text-[11px] font-semibold text-sky-700 dark:text-sky-300" title={p.file}>นำเข้า</span>}
+                  {!p.scan && !p.file && m.reason && <span className="truncate">· {m.reason}</span>}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="num text-base font-bold text-[var(--ink)]">{mode === 'out' ? '−' : '+'}{num(m.quantity)}</p>
+                {mode === 'out' && !!m.total_amount && <p className="num text-xs text-[var(--ink-3)]">{baht(Number(m.total_amount))}</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {more && (
+        <button onClick={() => load(rows.length)} disabled={busy} className="flex min-h-[44px] w-full items-center justify-center gap-2 border-t border-[var(--line)] text-sm font-semibold text-[var(--brand-600)] hover:bg-[var(--bg)]">
+          {busy && <Loader2 size={15} className="animate-spin" />}โหลดเพิ่มอีก {PAGE} รายการ
+        </button>
+      )}
+    </section>
+  );
+}

@@ -132,8 +132,69 @@ async function clearImport(tag: string, step: (text: string) => void) {
     after = ids[ids.length - 1];
   }
   step('กำลังลบประวัติของเดิม…');
-  const m = await supabase.from('stock_movements').delete().like('reason', `%${tag}%`);
+  // Not the 'adjust' rows: those record stock that really moved (ปรับยอดสต๊อกตามไฟล์), so they stay.
+  const m = await supabase.from('stock_movements').delete().like('reason', `%${tag}%`).neq('movement_type', 'adjust');
   if (m.error) throw new Error(`ลบประวัติเดิม: ${m.error.message}`);
+}
+
+/** Every file imported before (from the reason tag), with how many rows and which dates, so a wrong import can be removed. */
+function PastImports({ busy, onRemove }: { busy: boolean; onRemove: (file: string) => Promise<void> }) {
+  const [list, setList] = useState<{ file: string; n: number; from: string; to: string }[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+  const [doing, setDoing] = useState('');
+  const load = async () => {
+    setLoading(true); setErr('');
+    try {
+      const m = new Map<string, { n: number; from: string; to: string }>();
+      let after = '';
+      for (;;) {
+        let q = supabase.from('stock_movements').select('id, reason, created_at').like('reason', '%นำเข้า[%').neq('movement_type', 'adjust').order('id').limit(1000);
+        if (after) q = q.gt('id', after);
+        const { data, error } = await q;
+        if (error) throw new Error(error.message);
+        const got = (data ?? []) as { id: string; reason: string; created_at: string }[];
+        for (const r of got) {
+          const f = r.reason.match(/นำเข้า\[(.*)\]\s*$/)?.[1];
+          if (!f) continue;
+          const v = m.get(f) ?? { n: 0, from: r.created_at, to: r.created_at };
+          v.n++; if (r.created_at < v.from) v.from = r.created_at; if (r.created_at > v.to) v.to = r.created_at;
+          m.set(f, v);
+        }
+        if (got.length < 1000) break;
+        after = got[got.length - 1].id;
+      }
+      setList([...m.entries()].map(([file, v]) => ({ file, ...v })));
+    } catch (e) { setErr(e instanceof Error ? e.message : 'โหลดไม่สำเร็จ'); } finally { setLoading(false); }
+  };
+  const d = (x: string) => new Date(x).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return (
+    <div className="space-y-2 rounded-2xl p-3 ring-1 ring-inset ring-[var(--line)]">
+      <div className="flex items-center gap-2">
+        <p className="flex-1 font-bold text-[var(--ink)]">ไฟล์ที่เคยนำเข้า</p>
+        <button onClick={load} disabled={loading || busy} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--brand-600)] hover:bg-[var(--bg)]">
+          {loading && <Loader2 size={14} className="animate-spin" />}{list ? 'โหลดใหม่' : 'ดูรายการ'}
+        </button>
+      </div>
+      {err && <p className="text-[var(--danger)]">{err}</p>}
+      {list && !list.length && <p className="text-[var(--ink-3)]">ยังไม่เคยนำเข้า</p>}
+      {list?.map((x) => (
+        <div key={x.file} className="flex items-center gap-2 rounded-xl bg-[var(--bg)] p-2">
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold text-[var(--ink)]" title={x.file}>{x.file}</p>
+            <p className="num text-xs text-[var(--ink-3)]">{num(x.n)} รายการ · วันที่ {d(x.from)} – {d(x.to)}</p>
+          </div>
+          <button disabled={busy || !!doing} onClick={async () => {
+            if (!window.confirm(`ลบประวัติที่นำเข้าจาก "${x.file}" ทั้งหมด ${num(x.n)} รายการ (รวมบิลบัดดี้ และแถวในชีตยิงที่ลงจากไฟล์นี้)?`)) return;
+            setDoing(x.file);
+            try { await onRemove(x.file); setList((l) => l?.filter((y) => y.file !== x.file) ?? null); } catch (e) { setErr(e instanceof Error ? e.message : 'ลบไม่สำเร็จ'); } finally { setDoing(''); }
+          }} className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2.5 text-sm font-semibold text-[var(--danger)] hover:bg-red-500/10 disabled:opacity-50">
+            {doing === x.file && <Loader2 size={14} className="animate-spin" />}ลบ
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 interface Row { sheet: string; mode: Mode; item: SItem; date: Date; qty: number; ch: Channel | null; chName: string; branch: string; price: number | null; lot: string; who: string }
@@ -154,6 +215,13 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
   const [toSheet, setToSheet] = useState(false);
   const [urls, setUrls] = useState<{ out: string; in: string }>({ out: '', in: '' });
   useEffect(() => { loadSheetUrls().then(setUrls).catch(() => {}); }, []);
+  /** Remove one earlier import: web rows + Buddy bills, and its rows in the sheets when they run v7. */
+  const removeImport = async (f: string) => {
+    await clearImport(`นำเข้า[${f}]`, () => {});
+    for (const url of [urls.out, urls.in].map((u) => u.trim()).filter(Boolean)) {
+      try { const p = await postSheet(url, { act: 'ping' }); if ((p.version ?? 0) >= 7) await postSheet(url, { act: 'bulkClear', tag: f }); } catch { /* sheet not reachable: web rows are gone anyway */ }
+    }
+  };
 
   const byCode = useMemo(() => { const m = new Map<string, SItem>(); for (const i of items) { if (i.barcode) m.set(i.barcode, i); if (i.sku) m.set(i.sku, i); } return m; }, [items]);
   const patch = (name: string, p: Partial<SheetPlan>) => setPlans((ps) => ps.map((x) => (x.name === name ? { ...x, ...p } : x)));
@@ -199,7 +267,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
     let saved = 0;
     try {
       const tag = `นำเข้า[${file}]`;
-      const { count } = await supabase.from('stock_movements').select('id', { count: 'exact', head: true }).like('reason', `%${tag}%`);
+      const { count } = await supabase.from('stock_movements').select('id', { count: 'exact', head: true }).like('reason', `%${tag}%`).neq('movement_type', 'adjust');
       if (count) {
         if (!window.confirm(`ไฟล์ "${file}" เคยนำเข้าแล้ว ${num(count)} รายการ (อาจค้างครึ่งทางจากครั้งก่อน)\n\nกด OK = ลบของเดิมจากไฟล์นี้ทั้งหมด (รวมบิลบัดดี้ที่สร้างจากไฟล์นี้) แล้วนำเข้าใหม่ ไม่ซ้ำ\nกด Cancel = ยกเลิก`)) { setBusy(false); return; }
         await clearImport(tag, setStep);
@@ -293,6 +361,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
     <Modal open onClose={busy ? () => {} : onClose} title="นำเข้าประวัติเบิกออก / รับเข้า" subtitle="ไฟล์ Excel / CSV · เลือกได้หลายชีตพร้อมกัน (เช่น ชีตยิงทุกสาขา)" icon={<History size={20} />} size="xl"
       footer={<><Button variant="tertiary" onClick={onClose} disabled={busy}>ปิด</Button><Button onClick={run} loading={busy} disabled={!parsed.ok.length || busy || demo}>นำเข้า {num(parsed.ok.length)} รายการ</Button></>}>
       <div className="space-y-4 text-sm">
+        {plans.length === 0 && !demo && <PastImports busy={busy} onRemove={removeImport} />}
         {plans.length === 0 && (
           <div className="space-y-2 rounded-2xl bg-sky-500/5 p-3 ring-1 ring-inset ring-sky-500/20">
             <p className="flex items-center gap-1.5 font-bold text-[var(--ink)]"><Info size={16} className="text-sky-600" />ไฟล์ต้องเป็นแบบนี้</p>
