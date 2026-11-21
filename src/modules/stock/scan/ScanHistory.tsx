@@ -12,12 +12,12 @@ const when = (d: string) => new Date(d).toLocaleString('th-TH', { day: '2-digit'
 
 /** "ยิงเบิก · Shopee · ล็อตใหม่ · นิด · นำเข้า[file.xlsx]" → channel, lot, who, imported file. */
 function parse(reason: string | null) {
-  const c = (reason ?? '').match(/^ยกเลิก\((\d+)\) · /);
+  const c = (reason ?? '').match(/^ยกเลิก\((\d+)\)(?: โดย ([^·]+?))? · /);
   const parts = (reason ?? '').slice(c ? c[0].length : 0).split(' · ').map((s) => s.trim());
   const file = parts.find((p) => p.startsWith('นำเข้า['))?.slice(7, -1) ?? '';
   const lot = parts.find((p) => p.startsWith('ล็อต'))?.slice(4) ?? '';
   const rest = parts.slice(2).filter((p) => !p.startsWith('ล็อต') && !p.startsWith('นำเข้า[') && !/^#\d+$/.test(p));
-  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), cancelled: c ? Number(c[1]) : 0 };
+  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), cancelled: c ? Number(c[1]) : 0, cancelledBy: c?.[2]?.trim() ?? '' };
 }
 
 /**
@@ -106,7 +106,7 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
                   {p.ch && <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>}
                   {p.lot && <span>· ล็อต{p.lot}</span>}
                   {(p.who || (m.created_by && names[m.created_by])) && <span>· ยิงโดย <b className="font-semibold text-[var(--ink-2)]">{p.who || names[m.created_by!]}</b></span>}
-                  {off && <span className="rounded bg-red-500/10 px-1.5 py-px text-[11px] font-bold text-[var(--danger)]">ยกเลิกแล้ว</span>}
+                  {off && <span className="rounded bg-red-500/10 px-1.5 py-px text-[11px] font-bold text-[var(--danger)] [text-decoration:none]">ยกเลิกแล้ว{p.cancelledBy ? ` โดย ${p.cancelledBy}` : ''}</span>}
                   {p.file && <span className="rounded bg-sky-500/10 px-1.5 py-px text-[11px] font-semibold text-sky-700 dark:text-sky-300" title={p.file}>นำเข้า</span>}
                   {!p.scan && !p.file && m.reason && <span className="truncate">· {m.reason}</span>}
                 </p>

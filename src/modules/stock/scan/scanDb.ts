@@ -131,18 +131,18 @@ export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot
   put(item, branch, qty, { type: 'receive', reason: `ยิงรับ · ${ch.name} · ล็อต${lot}${ts ? ` · ${tsTag(ts)}` : ''}` }, userId);
 
 /** Cancel one saved movement as if undone in the web: stock back to its lot, row kept as "ยกเลิก(n) · …" at 0 pieces, bill removed. */
-export async function cancelMove(id: string): Promise<{ productId: string; lotId: string | null; qty: number; mode: Mode } | null> {
+export async function cancelMove(id: string, by = ''): Promise<{ productId: string; lotId: string | null; qty: number; mode: Mode } | null> {
   const { data } = await supabase.from('stock_movements').select('id, product_id, lot_id, quantity, movement_type, reason').eq('id', id).maybeSingle();
   const m = data as { product_id: string; lot_id: string | null; quantity: number; movement_type: string; reason: string | null } | null;
   if (!m || !m.quantity || (m.reason ?? '').startsWith(CANCEL)) return null;
   const mode: Mode = m.movement_type === 'receive' ? 'in' : 'out';
   if (m.lot_id) { const now = await reread(m.lot_id, 0); await setLot(m.lot_id, mode === 'out' ? now + m.quantity : now - m.quantity); }
   await supabase.from('partner_bills').delete().eq('stock_movement_id', id);
-  await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${CANCEL}(${m.quantity}) · ${m.reason ?? ''}` }).eq('id', id);
+  await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${cancelTag(m.quantity, by)} · ${m.reason ?? ''}` }).eq('id', id);
   return { productId: m.product_id, lotId: m.lot_id, qty: m.quantity, mode };
 }
 
-export interface SheetCancel { ts: number; branch: string; sku: string; qty: number }
+export interface SheetCancel { ts: number; branch: string; sku: string; qty: number; by?: string }
 export interface SheetCancelled { productId: string; lotId: string | null; qty: number; mode: Mode; ts: number; branch: string }
 /** Result of one check of a scan sheet: rows = cancelled rows it holds (14 days), matched = web scans cancelled this time. */
 export interface SheetSync { ok: boolean; msg: string; rows?: number; matched?: number }
@@ -195,7 +195,7 @@ export async function pullSheetCancels(
         const best = ((near ?? []) as { id: string; created_at: string }[]).sort((a, b) => Math.abs(+new Date(a.created_at) - r.ts) - Math.abs(+new Date(b.created_at) - r.ts))[0];
         data = best ? [{ id: best.id }] : [];
       }
-      for (const x of (data ?? []) as { id: string }[]) { const c = await cancelMove(x.id); if (c) { out.push({ ...c, ts: r.ts, branch: b.id }); matched++; } }
+      for (const x of (data ?? []) as { id: string }[]) { const c = await cancelMove(x.id, r.by ? `${r.by} (ชีต)` : 'ชีต'); if (c) { out.push({ ...c, ts: r.ts, branch: b.id }); matched++; } }
       seen.add(key);
     }
     status[m] = { ok: true, msg: '', rows: rows.length, matched };
@@ -206,9 +206,11 @@ export async function pullSheetCancels(
 
 /** Reason prefix of a cancelled scan: "ยกเลิก(3) · ยิงเบิก · Shopee · ล็อตใหม่". */
 export const CANCEL = 'ยกเลิก';
+/** "ยกเลิก(3) โดย นิด" */
+const cancelTag = (n: number, by: string) => `${CANCEL}(${n})${by ? ` โดย ${by.replace(/·/g, '')}` : ''}`;
 
 /** Undo parts (newest first) up to `qty` pieces. Returns the parts actually undone (whole or split). Stock may go negative. */
-export async function reverse(mode: Mode, parts: Part[], qty: number): Promise<{ lotId: string; take: number }[]> {
+export async function reverse(mode: Mode, parts: Part[], qty: number, by = ''): Promise<{ lotId: string; take: number }[]> {
   const done: { lotId: string; take: number }[] = [];
   let left = qty;
   for (let i = parts.length - 1; i >= 0 && left > 0; i--) {
@@ -223,7 +225,7 @@ export async function reverse(mode: Mode, parts: Part[], qty: number): Promise<{
         // the original quantity kept in the reason as "ยกเลิก(n) · …".
         const { data: m } = await supabase.from('stock_movements').select('reason').eq('id', p.moveId).maybeSingle();
         const reason = (m as { reason: string | null } | null)?.reason ?? '';
-        await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${CANCEL}(${p.take}) · ${reason}` }).eq('id', p.moveId);
+        await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${cancelTag(p.take, by)} · ${reason}` }).eq('id', p.moveId);
       } else {
         await supabase.from('stock_movements').update({ quantity: p.take - back }).eq('id', p.moveId);
         const { data: b } = await supabase.from('partner_bills').select('id, unit_price').eq('stock_movement_id', p.moveId).maybeSingle();

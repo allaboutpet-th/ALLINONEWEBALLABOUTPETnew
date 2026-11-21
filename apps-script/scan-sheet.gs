@@ -1,5 +1,5 @@
 /**
- * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v10: ยกเลิกในชีต → เว็บยกเลิกตาม · v9: เคาต์เตอร์ตามสาขา + ขายNikkeรอวางบิล (เอกมัย) · v8.1: ยิงบาร์โค้ดที่มี 0 นำหน้าได้ แม้ SKU ไม่มี 0 · v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
+ * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v10.1: บันทึกว่าใครยกเลิก · v10: ยกเลิกในชีต → เว็บยกเลิกตาม · v9: เคาต์เตอร์ตามสาขา + ขายNikkeรอวางบิล (เอกมัย) · v8.1: ยิงบาร์โค้ดที่มี 0 นำหน้าได้ แม้ SKU ไม่มี 0 · v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
  * ใช้โค้ดชุดเดียวกันทั้งไฟล์ "2-เบิกออก" และ "3-รับเข้า" (ไฟล์รู้เองว่าเป็นโหมดไหนจากชีต ตั้งค่า!B2)
  * แต่ละสาขามีชีตยิงของตัวเอง ชื่อขึ้นต้นว่า "ยิงบาร์โค้ด" (ช่อง C4 = ชื่อสาขาของชีตนั้น)
  *
@@ -32,7 +32,7 @@
  * ยิงจากเว็บ: ดูส่วน "รับรายการที่ยิงจากเว็บ" ท้ายไฟล์ (ถ้าเคยทำเว็บแอปไว้แล้ว: ทำให้ใช้งานได้ → จัดการ → แก้ไข ✏ → เวอร์ชัน "ใหม่" → ทำให้ใช้งานได้)
  */
 
-const VERSION = 10; // 10: ส่งแถวที่ยกเลิกในชีตให้เว็บ · 9: เคาต์เตอร์ตามสาขา + Nikke · 8.1: เทียบ SKU ไม่สน 0 นำหน้า
+const VERSION = 10; // 10.1: ใครยกเลิก (โน้ตในช่องสถานะ) · 10: ส่งแถวที่ยกเลิกในชีตให้เว็บ · 9: เคาต์เตอร์ตามสาขา + Nikke · 8.1: เทียบ SKU ไม่สน 0 นำหน้า
 const SCAN = 'ยิงบาร์โค้ด', CFG = 'ตั้งค่า', CH = 'ช่องทาง';
 const CNT = ' · ';           // ชื่อชีตเคาต์เตอร์: "ยิงบาร์โค้ด กม.9 · Store"
 const cleanName_ = s => String(s).replace(/[\s.]/g, '').toLowerCase();
@@ -385,7 +385,11 @@ function checkTop_(sh, last) {
 }
 
 /** ยกเลิกแถวประวัติ: คืนสต๊อก + ขีดฆ่าแถว (ไม่ลบ เก็บไว้เป็นหลักฐาน) · แถวที่นำเข้าจากเว็บ = ขีดฆ่าอย่างเดียว (ไม่เคยตัดสต๊อก) */
-function cancelRow_(sh, row, cf, ask) {
+/** ชื่อคนที่ใช้ชีตอยู่ (ไม่รู้ = "ชีต") */
+function sheetUser_() { try { return (Session.getActiveUser().getEmail() || '').split('@')[0] || 'ชีต'; } catch (e) { return 'ชีต'; } }
+
+/** by = ใครยกเลิก (จากเว็บส่งชื่อมา · ในชีต = คนที่ใช้ชีต) เก็บเป็นโน้ตในช่องสถานะ */
+function cancelRow_(sh, row, cf, ask, by) {
   const OUT = cf.mode === 'OUT', L = layout_(cf);
   const v = sh.getRange(row, 1, 1, L.status).getDisplayValues()[0];
   const box = sh.getRange(row, L.box);
@@ -406,7 +410,8 @@ function cancelRow_(sh, row, cf, ask) {
     after = (Number(cell.getValue()) || 0) + (OUT ? qty : -qty);
     cell.setValue(after);
   }
-  sh.getRange(row, L.status).setValue('ยกเลิกแล้ว');
+  sh.getRange(row, L.status).setValue('ยกเลิกแล้ว')
+    .setNote('ยกเลิกโดย ' + (by || sheetUser_()) + ' · ' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm'));
   if (!imported && OUT && BILL_SHEETS[v[4]]) { const tt = sh.getRange(row, 1).getValue(); if (tt instanceof Date) buddyCancel_(tt.getTime() + '|' + norm_(v[3]), BILL_SHEETS[v[4]]); }
   sh.getRange(row, 1, 1, L.status).setFontLine('line-through').setFontColor('#9CA3AF');
   box.setValue(true);
@@ -486,7 +491,7 @@ function doPost(e) {
       const sku = norm_(body.sku), ts = Number(body.ts) || Date.now();
       const found = findWebRow_(sh, ts, sku);
       const qty = Math.max(0, Math.floor(Number(body.qty) || 0));
-      if (body.act === 'cancel' || !qty) { if (found) cancelRow_(sh, found, cf, false); return json_({ ok: true }); }
+      if (body.act === 'cancel' || !qty) { if (found) cancelRow_(sh, found, cf, false, String(body.user || 'เว็บ')); return json_({ ok: true }); }
       const st = stock_(cf);
       const row = skuRow_(st, sku);
       if (!row) throw new Error('ไม่พบ SKU ' + sku + ' ในไฟล์สต๊อก');
@@ -652,20 +657,21 @@ function bulkClear_(body, cf) {
 }
 
 // ================= แถวที่ยกเลิกในชีต → เว็บ =================
-/** แถวสถานะ "ยกเลิกแล้ว" ที่ยิงภายใน body.days วัน (ค่าตั้งต้น 14) จากทุกชีตยิง: [{ ts, branch, sku, qty }] */
+/** แถวสถานะ "ยกเลิกแล้ว" ที่ยิงภายใน body.days วัน (ค่าตั้งต้น 14) จากทุกชีตยิง: [{ ts, branch, sku, qty, by }] */
 function cancelled_(body, cf) {
   const days = Math.min(60, Math.max(1, Number(body.days) || 14)), cutoff = Date.now() - days * 864e5, L = layout_(cf), rows = [];
   scanSheets_().forEach(sh => {
     const last = sh.getLastRow();
     if (last < FIRST) return;
     const n = Math.min(last - FIRST + 1, 1500);
-    const t = sh.getRange(FIRST, 1, n, 1).getValues(), d = sh.getRange(FIRST, 1, n, L.status).getDisplayValues();
+    const t = sh.getRange(FIRST, 1, n, 1).getValues(), d = sh.getRange(FIRST, 1, n, L.status).getDisplayValues(), notes = sh.getRange(FIRST, L.status, n, 1).getNotes();
     for (let i = 0; i < n; i++) {
       const tt = t[i][0];
       if (!(tt instanceof Date)) continue;
       if (tt.getTime() < cutoff) break; // ประวัติเรียงใหม่→เก่า
       if (d[i][L.status - 1] !== 'ยกเลิกแล้ว') continue;
-      rows.push({ ts: tt.getTime(), branch: d[i][1].trim(), sku: norm_(d[i][3]), qty: Number(String(d[i][5]).replace(/,/g, '')) || 0 });
+      const by = (String(notes[i][0]).match(/ยกเลิกโดย (.+?) ·/) || [])[1] || '';
+      rows.push({ ts: tt.getTime(), branch: d[i][1].trim(), sku: norm_(d[i][3]), qty: Number(String(d[i][5]).replace(/,/g, '')) || 0, by: by });
     }
   });
   return { ok: true, mode: cf.mode, rows: rows };

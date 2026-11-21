@@ -256,7 +256,7 @@ function Counter({ id, n, branch, label, active, report }: { id: string; n: numb
       try {
         await postSheet(url, qty > 0
           ? { act: 'set', ts: l.ts, counter: n, branch: l.branchName, ch: l.ch.name, lot: l.lot, sku: l.item.sku || l.item.barcode, qty, user: userName }
-          : { act: 'cancel', ts: l.ts, counter: n, branch: l.branchName, sku: l.item.sku || l.item.barcode });
+          : { act: 'cancel', ts: l.ts, counter: n, branch: l.branchName, sku: l.item.sku || l.item.barcode, user: userName });
         patch(key, { sheet: 'ok', sheetQty: qty, sheetErr: undefined });
       } catch (e) {
         patch(key, { sheet: 'error', sheetErr: e instanceof Error ? e.message : 'ส่งชีตไม่สำเร็จ' });
@@ -287,7 +287,7 @@ function Counter({ id, n, branch, label, active, report }: { id: string; n: numb
           patch(key, { done: cur.done + diff, parts: [...cur.parts, ...parts], state: 'ok', err: undefined });
         } else {
           const undone = demo ? (() => { const out: { lotId: string; take: number }[] = []; let left = -diff; for (let i = l.parts.length - 1; i >= 0 && left > 0; i--) { const b = Math.min(left, l.parts[i].take); out.push({ lotId: l.parts[i].lotId, take: b }); left -= b; } return out; })()
-            : await reverse(l.mode, l.parts, -diff);
+            : await reverse(l.mode, l.parts, -diff, userName.replace(/^เว็บ:/, ''));
           editItems((it) => applyParts(it, item.id, l.mode, undone, -1));
           // drop the reversed pieces from the end of the parts list
           const parts = [...l.parts]; let left = -diff;
