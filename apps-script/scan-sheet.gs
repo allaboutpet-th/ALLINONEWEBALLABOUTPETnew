@@ -1,5 +1,5 @@
 /**
- * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
+ * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v8.1: ยิงบาร์โค้ดที่มี 0 นำหน้าได้ แม้ SKU ไม่มี 0 · v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
  * ใช้โค้ดชุดเดียวกันทั้งไฟล์ "2-เบิกออก" และ "3-รับเข้า" (ไฟล์รู้เองว่าเป็นโหมดไหนจากชีต ตั้งค่า!B2)
  * แต่ละสาขามีชีตยิงของตัวเอง ชื่อขึ้นต้นว่า "ยิงบาร์โค้ด" (ช่อง C4 = ชื่อสาขาของชีตนั้น)
  *
@@ -26,7 +26,7 @@
  * ยิงจากเว็บ: ดูส่วน "รับรายการที่ยิงจากเว็บ" ท้ายไฟล์ (ถ้าเคยทำเว็บแอปไว้แล้ว: ทำให้ใช้งานได้ → จัดการ → แก้ไข ✏ → เวอร์ชัน "ใหม่" → ทำให้ใช้งานได้)
  */
 
-const VERSION = 8;
+const VERSION = 8; // 8.1: เทียบ SKU ไม่สน 0 นำหน้า
 const SCAN = 'ยิงบาร์โค้ด', CFG = 'ตั้งค่า', CH = 'ช่องทาง';
 const COUNTERS = 4, CNT = ' · เคาต์เตอร์ '; // จำนวนเคาต์เตอร์ต่อสาขา · ชื่อชีต "ยิงบาร์โค้ด กม.9 · เคาต์เตอร์ 2"
 const STOCK_PRODUCTS = 'สินค้า', STOCK_BAL = 'ยอดคงเหลือ', STOCK_CFG = 'ตั้งค่า';
@@ -81,6 +81,8 @@ function scanSheets_() { return SpreadsheetApp.getActive().getSheets().filter(is
 function counterOf_(sh) { const m = sh.getName().match(/เคาต์เตอร์\s*(\d+)\s*$/); return m ? Number(m[1]) : 1; }
 function lastKey_(sh) { return 'last:' + sh.getSheetId(); }
 function norm_(v) { return String(v == null ? '' : v).trim().replace(/\s+/g, '').replace(/^'/, ''); }
+/** รหัสที่เป็นตัวเลขล้วน ตัด 0 นำหน้าออก (เครื่องยิงบางตัวเติม 0 เช่น 052742339306 = 52742339306) */
+function noZeros_(k) { return /^\d+$/.test(k) ? k.replace(/^0+(?=\d)/, '') : k; }
 function focusScan() {
   const a = SpreadsheetApp.getActive().getActiveSheet();
   (isScan_(a) ? a : scanSheets_()[0]).getRange('C7').activate();
@@ -240,14 +242,20 @@ function skuRow_(st, sku) {
   const cache = CacheService.getDocumentCache();
   const raw = cache.get('skuMap');
   let map = raw ? JSON.parse(raw) : null;
-  if (!map || !(sku in map)) {
+  const z = noZeros_(sku), find = m => m[sku] || m['~' + z] || 0;
+  if (!map || !find(map)) {
     const sh = st.getSheetByName(STOCK_PRODUCTS);
     const vals = sh.getRange(2, 1, Math.max(1, sh.getLastRow() - 1), 1).getDisplayValues();
     map = {};
-    vals.forEach((v, i) => { const k = norm_(v[0]); if (k && !(k in map)) map[k] = i + 2; });
+    vals.forEach((v, i) => {
+      const k = norm_(v[0]);
+      if (!k) return;
+      if (!(k in map)) map[k] = i + 2;
+      if (!(('~' + noZeros_(k)) in map)) map['~' + noZeros_(k)] = i + 2; // คีย์ไม่มี 0 นำหน้า
+    });
     try { cache.put('skuMap', JSON.stringify(map), 21600); } catch (e) { /* ใหญ่เกิน */ }
   }
-  return map[sku] || 0;
+  return find(map);
 }
 
 function scan_(sh, sku, cf) {
@@ -615,9 +623,10 @@ function syncStock_(body, cf) {
   const col = {};
   cf.branches.forEach((b, i) => { if (b) col[clean(b)] = i; });
   const want = {};
-  (body.rows || []).forEach(r => { const k = norm_(r.sku); if (k) want[k] = r.qty || {}; });
-  (body.rows || []).forEach(r => { const a = norm_(r.alt); if (a && !(a in want)) want[a] = r.qty || {}; }); // ชีตบางแถวใช้บาร์โค้ดแทน SKU
-  const skus = ps.getRange(2, 1, n, 1).getDisplayValues().map(r => norm_(r[0]));
+  const key = v => noZeros_(norm_(v));
+  (body.rows || []).forEach(r => { const k = key(r.sku); if (k) want[k] = r.qty || {}; });
+  (body.rows || []).forEach(r => { const a = key(r.alt); if (a && !(a in want)) want[a] = r.qty || {}; }); // ชีตบางแถวใช้บาร์โค้ดแทน SKU
+  const skus = ps.getRange(2, 1, n, 1).getDisplayValues().map(r => key(r[0]));
   const cur = bs.getRange(2, BAL_COL, n, 4).getValues();
   const unknown = {};
   let updated = 0, changed = 0;
@@ -635,7 +644,7 @@ function syncStock_(body, cf) {
   bs.getRange(2, BAL_COL, n, 4).setValues(cur);
   const have = {};
   skus.forEach(s => { have[s] = 1; });
-  const missing = (body.rows || []).filter(r => !have[norm_(r.sku)] && !(r.alt && have[norm_(r.alt)])).map(r => norm_(r.sku));
+  const missing = (body.rows || []).filter(r => !have[key(r.sku)] && !(r.alt && have[key(r.alt)])).map(r => norm_(r.sku));
   return { ok: true, updated: updated, changed: changed, missing: missing.length, missingSample: missing.slice(0, 10), unknownBranch: Object.keys(unknown) };
 }
 

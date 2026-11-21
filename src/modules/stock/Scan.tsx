@@ -26,6 +26,8 @@ const lsKeys = (n: number) => {
 };
 const COUNTERS = [1, 2, 3, 4] as const;
 const LS_COUNTER = 'aap:scan:counter';
+/** Digits-only code without leading zeros; other codes unchanged. */
+const noZeros = (c: string) => (/^\d+$/.test(c) ? c.replace(/^0+(?=\d)/, '') : c);
 const LOTS = ['ใหม่', 'เก่า'] as const;
 type Lot = (typeof LOTS)[number];
 const ls = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
@@ -141,7 +143,9 @@ function Counter({ n, active, report }: { n: number; active: boolean; report: (n
 
   const byCode = useMemo(() => {
     const m = new Map<string, SItem>();
-    for (const i of items) { if (i.barcode) m.set(i.barcode.trim(), i); if (i.sku) m.set(i.sku.trim(), i); }
+    for (const i of items) for (const c of [i.barcode, i.sku]) { const k = (c || '').trim(); if (k) m.set(k, i); }
+    // Scanners may add or drop leading zeros (052742339306 vs 52742339306): also file each code without them.
+    for (const i of items) for (const c of [i.barcode, i.sku]) { const k = noZeros((c || '').trim()); if (k && !m.has(k)) m.set(k, i); }
     return m;
   }, [items]);
   const isDigits = /^\d+$/.test(text.trim());
@@ -280,7 +284,7 @@ function Counter({ n, active, report }: { n: number; active: boolean; report: (n
       show(n > 0, n === 0 ? `ยกเลิก ${top.item.name}` : `${top.item.name} = ${n} ชิ้น`);
       return;
     }
-    const hit = byCode.get(v) ?? byCode.get(v.replace(/^0+/, ''));
+    const hit = byCode.get(v) ?? byCode.get(noZeros(v));
     if (hit) return add(hit);
     const found = /^\d+$/.test(v) ? items.filter((i) => (i.barcode || '').includes(v) || (i.sku || '').includes(v)) : search(items, v);
     if (found.length === 1) return add(found[0]);

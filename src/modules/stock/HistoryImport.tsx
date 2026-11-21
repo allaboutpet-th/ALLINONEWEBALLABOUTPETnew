@@ -32,6 +32,8 @@ const FIELDS: { key: Field; label: string; need?: boolean; alias: RegExp }[] = [
 
 interface SheetPlan { name: string; on: boolean; mode: Mode; head: string[]; body: unknown[][]; map: Partial<Record<Field, number>>; branch: string }
 
+/** Digits-only code without leading zeros (scanners add/drop them); other codes unchanged. */
+const noZeros = (c: string) => (/^\d+$/.test(c) ? c.replace(/^0+(?=\d)/, '') : c);
 const clean = (s: unknown) => String(s ?? '').replace(/\s|\./g, '').toLowerCase();
 const skuOf = (v: unknown) => (typeof v === 'number' ? Math.round(v).toString() : String(v ?? '').trim().replace(/^'/, '').replace(/\s/g, ''));
 
@@ -223,7 +225,12 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const byCode = useMemo(() => { const m = new Map<string, SItem>(); for (const i of items) { if (i.barcode) m.set(i.barcode, i); if (i.sku) m.set(i.sku, i); } return m; }, [items]);
+  const byCode = useMemo(() => {
+    const m = new Map<string, SItem>();
+    for (const i of items) for (const c of [i.barcode, i.sku]) { const k = (c || '').trim(); if (k) m.set(k, i); }
+    for (const i of items) for (const c of [i.barcode, i.sku]) { const k = noZeros((c || '').trim()); if (k && !m.has(k)) m.set(k, i); } // 0 นำหน้า
+    return m;
+  }, [items]);
   const patch = (name: string, p: Partial<SheetPlan>) => setPlans((ps) => ps.map((x) => (x.name === name ? { ...x, ...p } : x)));
 
   const onFile = async (f: File) => {
@@ -246,7 +253,7 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
         if (/ยกเลิก/.test(String(get(r, 'status')))) { cancelled++; continue; }
         const code = skuOf(get(r, 'sku')), date = toDate(get(r, 'date')), qty = Math.round(Math.abs(Number(String(get(r, 'qty')).replace(/,/g, ''))));
         if (!code || !date || !qty) { badRow++; continue; }
-        const item = byCode.get(code) ?? byCode.get(code.replace(/^0+/, ''));
+        const item = byCode.get(code) ?? byCode.get(noZeros(code));
         if (!item) { noSku++; missing.add(code); continue; }
         const chName = String(get(r, 'ch')).trim();
         const ch = chans.find((c) => clean(c.name) === clean(chName)) ?? null;
