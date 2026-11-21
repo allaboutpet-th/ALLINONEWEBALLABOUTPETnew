@@ -3,9 +3,9 @@ import { History, Loader2, RefreshCw, Search } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from '../parts';
 import { IN_CHANNELS, OUT_CHANNELS } from './channels';
-import type { Mode } from './scanDb';
+import type { Mode, SheetSync } from './scanDb';
 
-interface Move { id: string; created_at: string; product_id: string; quantity: number; unit_price: number | null; total_amount: number | null; reason: string | null; withdraw_type: string | null }
+interface Move { id: string; created_at: string; created_by: string | null; product_id: string; quantity: number; unit_price: number | null; total_amount: number | null; reason: string | null; withdraw_type: string | null }
 
 const PAGE = 100;
 const when = (d: string) => new Date(d).toLocaleString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -24,7 +24,11 @@ function parse(reason: string | null) {
  * Scan history of one branch (newest first), like the history under the sheet's scan box:
  * web scans, sheet-era rows brought in with "นำเข้าประวัติ", and other withdrawals/receipts.
  */
-export function ScanHistory({ mode, branch, refresh }: { mode: Mode; branch: string; refresh: number }) {
+export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
+  mode: Mode; branch: string; refresh: number;
+  /** Last check of the scan sheets for rows cancelled there. */
+  sync?: { at: number; status: Partial<Record<Mode, SheetSync>> } | null; onCheck?: () => void;
+}) {
   const { items, branchName, demo } = useStock();
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const [rows, setRows] = useState<Move[]>([]);
@@ -32,19 +36,26 @@ export function ScanHistory({ mode, branch, refresh }: { mode: Mode; branch: str
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
+  const [names, setNames] = useState<Record<string, string>>({});
   const chans = mode === 'out' ? OUT_CHANNELS : IN_CHANNELS;
 
   const load = useCallback(async (from: number) => {
     if (demo || !branch) { setRows([]); setMore(false); return; }
     setBusy(true); setErr('');
     const { data, error } = await supabase.from('stock_movements')
-      .select('id, created_at, product_id, quantity, unit_price, total_amount, reason, withdraw_type')
+      .select('id, created_at, created_by, product_id, quantity, unit_price, total_amount, reason, withdraw_type')
       .eq('branch_id', branch).eq('movement_type', mode === 'out' ? 'withdraw' : 'receive')
       .order('created_at', { ascending: false }).range(from, from + PAGE - 1);
     setBusy(false);
     if (error) { setErr(error.message); return; }
     const got = (data ?? []) as Move[];
     setRows((r) => (from === 0 ? got : [...r, ...got]));
+    // Who scanned: the account that saved the row (nickname, else full name).
+    const ids = [...new Set(got.map((m) => m.created_by).filter((x): x is string => !!x))];
+    if (ids.length) {
+      const { data: ps } = await supabase.from('profiles').select('id, full_name, nickname').in('id', ids);
+      setNames((o) => ({ ...o, ...Object.fromEntries(((ps ?? []) as { id: string; full_name: string | null; nickname: string | null }[]).map((p) => [p.id, p.nickname || p.full_name || ''])) }));
+    }
     setMore(got.length === PAGE);
   }, [branch, mode, demo]);
 
@@ -66,10 +77,18 @@ export function ScanHistory({ mode, branch, refresh }: { mode: Mode; branch: str
           <Search size={15} className="shrink-0 text-[var(--ink-3)]" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นในที่โหลดมา: ชื่อ / SKU / ช่องทาง" className="min-w-0 flex-1 !border-0 bg-transparent p-0 text-sm [box-shadow:none!important] focus:ring-0" />
         </label>
-        <button onClick={() => load(0)} aria-label="โหลดใหม่" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--bg)] hover:text-[var(--ink)]">
+        <button onClick={() => { onCheck?.(); load(0); }} aria-label="โหลดใหม่และเช็กการยกเลิกในชีต" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--bg)] hover:text-[var(--ink)]">
           {busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
         </button>
       </header>
+      {sync && (() => {
+        const st = sync.status[mode];
+        const t = new Date(sync.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+        if (!st) return <p className="border-b border-[var(--line)] px-4 py-1.5 text-xs text-[var(--ink-3)]">ยังไม่ได้เชื่อมชีต{mode === 'out' ? 'เบิกออก' : 'รับเข้า'} · ยกเลิกในชีตจะไม่ถึงเว็บ</p>;
+        return st.ok
+          ? <p className="border-b border-[var(--line)] px-4 py-1.5 text-xs text-[var(--ink-3)]">เช็กการยกเลิกในชีตล่าสุด {t} · ชีตมีแถวยกเลิก {num(st.rows ?? 0)} แถว (14 วัน){st.matched ? ` · ยกเลิกตามในเว็บ ${num(st.matched)} รายการ` : ''}</p>
+          : <p className="border-b border-[var(--line)] bg-red-500/5 px-4 py-1.5 text-xs font-semibold text-[var(--danger)]">ยกเลิกในชีตยังไม่ถึงเว็บ: {st.msg}</p>;
+      })()}
       {err && <p className="px-4 py-3 text-sm text-[var(--danger)]">{err}</p>}
       {!err && !busy && rows.length === 0 && <p className="px-4 py-8 text-center text-sm text-[var(--ink-3)]">{demo ? 'โหมดตัวอย่างไม่มีประวัติ' : 'ยังไม่มีประวัติ'}</p>}
       <ul className="divide-y divide-[var(--line)]">
@@ -86,7 +105,7 @@ export function ScanHistory({ mode, branch, refresh }: { mode: Mode; branch: str
                   <span>· {i?.sku || i?.barcode || '-'}</span>
                   {p.ch && <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>}
                   {p.lot && <span>· ล็อต{p.lot}</span>}
-                  {p.who && <span>· {p.who}</span>}
+                  {(p.who || (m.created_by && names[m.created_by])) && <span>· ยิงโดย <b className="font-semibold text-[var(--ink-2)]">{p.who || names[m.created_by!]}</b></span>}
                   {off && <span className="rounded bg-red-500/10 px-1.5 py-px text-[11px] font-bold text-[var(--danger)]">ยกเลิกแล้ว</span>}
                   {p.file && <span className="rounded bg-sky-500/10 px-1.5 py-px text-[11px] font-semibold text-sky-700 dark:text-sky-300" title={p.file}>นำเข้า</span>}
                   {!p.scan && !p.file && m.reason && <span className="truncate">· {m.reason}</span>}

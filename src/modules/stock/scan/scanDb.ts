@@ -143,6 +143,9 @@ export async function cancelMove(id: string): Promise<{ productId: string; lotId
 }
 
 export interface SheetCancel { ts: number; branch: string; sku: string; qty: number }
+export interface SheetCancelled { productId: string; lotId: string | null; qty: number; mode: Mode; ts: number; branch: string }
+/** Result of one check of a scan sheet: rows = cancelled rows it holds (14 days), matched = web scans cancelled this time. */
+export interface SheetSync { ok: boolean; msg: string; rows?: number; matched?: number }
 const DONE_KEY = 'aap:sheet-cancels-done';
 
 /**
@@ -152,7 +155,7 @@ const DONE_KEY = 'aap:sheet-cancels-done';
  */
 export async function pullSheetCancels(
   urls: { out: string; in: string }, items: SItem[], branches: { id: string; name: string }[],
-): Promise<{ productId: string; lotId: string | null; qty: number; mode: Mode; ts: number; branch: string }[]> {
+): Promise<{ changes: SheetCancelled[]; status: Partial<Record<Mode, SheetSync>> }> {
   const clean = (x: string) => x.replace(/[\s.]/g, '').toLowerCase();
   const nz = (c: string) => (/^\d+$/.test(c) ? c.replace(/^0+(?=\d)/, '') : c);
   const code = new Map<string, SItem>();
@@ -160,12 +163,23 @@ export async function pullSheetCancels(
   let done: string[] = [];
   try { done = JSON.parse(localStorage.getItem(DONE_KEY) || '[]'); } catch { /* private mode */ }
   const seen = new Set(done);
-  const out: { productId: string; lotId: string | null; qty: number; mode: Mode; ts: number; branch: string }[] = [];
+  const out: SheetCancelled[] = [];
+  const status: Partial<Record<Mode, SheetSync>> = {};
   for (const m of ['out', 'in'] as const) {
     const url = urls[m].trim();
     if (!url) continue;
     let rows: SheetCancel[] = [];
-    try { rows = (await postSheet(url, { act: 'cancelled', days: 14 })).rows ?? []; } catch { continue; } // old script or offline: try next time
+    try {
+      const r = await postSheet(url, { act: 'cancelled', days: 14 });
+      if (!r.rows) { status[m] = { ok: false, msg: 'โค้ด Apps Script ยังเก่า (ต้อง v10)' }; continue; }
+      rows = r.rows;
+    } catch (e) {
+      // A script older than v10 treats 'cancelled' as a scan with no branch and answers this error.
+      const msg = e instanceof Error ? e.message : '';
+      status[m] = { ok: false, msg: /ไม่พบชีตยิงของสาขา ""/.test(msg) ? 'โค้ด Apps Script ยังเก่า (ต้อง v10)' : msg || 'ติดต่อชีตไม่ได้' };
+      continue;
+    }
+    let matched = 0;
     for (const r of rows) {
       const key = `${m}|${r.ts}|${r.sku}|${r.branch}`;
       if (seen.has(key)) continue;
@@ -176,12 +190,18 @@ export async function pullSheetCancels(
       const base = () => supabase.from('stock_movements').select('id').eq('product_id', item.id).eq('branch_id', b.id).eq('movement_type', type).not('reason', 'like', `${CANCEL}(%`);
       let { data } = await base().like('reason', `%${tsTag(r.ts)}%`);
       if (!data?.length) ({ data } = await base().not('reason', 'like', '%#%').gte('created_at', new Date(r.ts - 30000).toISOString()).lte('created_at', new Date(r.ts + 30000).toISOString()));
-      for (const x of (data ?? []) as { id: string }[]) { const c = await cancelMove(x.id); if (c) out.push({ ...c, ts: r.ts, branch: b.id }); }
+      if (!data?.length) { // slow save: the one closest scan within 3 minutes
+        const { data: near } = await base().not('reason', 'like', '%#%').gte('created_at', new Date(r.ts - 180000).toISOString()).lte('created_at', new Date(r.ts + 180000).toISOString()).select('id, created_at');
+        const best = ((near ?? []) as { id: string; created_at: string }[]).sort((a, b) => Math.abs(+new Date(a.created_at) - r.ts) - Math.abs(+new Date(b.created_at) - r.ts))[0];
+        data = best ? [{ id: best.id }] : [];
+      }
+      for (const x of (data ?? []) as { id: string }[]) { const c = await cancelMove(x.id); if (c) { out.push({ ...c, ts: r.ts, branch: b.id }); matched++; } }
       seen.add(key);
     }
+    status[m] = { ok: true, msg: '', rows: rows.length, matched };
   }
   try { localStorage.setItem(DONE_KEY, JSON.stringify([...seen].slice(-3000))); } catch { /* private mode */ }
-  return out;
+  return { changes: out, status };
 }
 
 /** Reason prefix of a cancelled scan: "ยกเลิก(3) · ยิงเบิก · Shopee · ล็อตใหม่". */

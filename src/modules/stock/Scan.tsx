@@ -8,7 +8,7 @@ import { Thumb, baht, ease, num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor, type Channel } from './scan/channels';
 import { NegCallout } from './scan/NegCallout';
 import { ScanHistory } from './scan/ScanHistory';
-import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, pullSheetCancels, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
+import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, pullSheetCancels, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part, type SheetSync } from './scan/scanDb';
 
 interface Line {
   key: string; ts: number; mode: Mode; branch: string; branchName: string; ch: Channel; lot: Lot; item: SItem;
@@ -75,6 +75,8 @@ export function Scan() {
 
   // Rows cancelled in the scan sheets (tick "ยกเลิก" / type 0 there) → cancel the same scans here: every minute and on return to the tab.
   const [pulled, setPulled] = useState(0);
+  const [sync, setSync] = useState<{ at: number; status: Partial<Record<Mode, SheetSync>> } | null>(null);
+  const pullNow = useRef<() => void>(() => {});
   const itemsRef = useRef(items); itemsRef.current = items;
   const branchesRef = useRef(branchList); branchesRef.current = branchList;
   const mutateRef = useRef(mutate); mutateRef.current = mutate;
@@ -85,13 +87,15 @@ export function Scan() {
       if (busy || document.hidden || !itemsRef.current.length) return;
       busy = true;
       try {
-        const res = await pullSheetCancels(await loadSheetUrls(), itemsRef.current, branchesRef.current);
+        const { changes: res, status } = await pullSheetCancels(await loadSheetUrls(), itemsRef.current, branchesRef.current);
+        setSync({ at: Date.now(), status });
         if (!res.length) return;
         mutateRef.current((it) => res.reduce((acc, c) => (c.lotId ? applyParts(acc, c.productId, c.mode, [{ lotId: c.lotId, take: c.qty }], -1) : acc), it));
         window.dispatchEvent(new CustomEvent(SHEET_CANCEL, { detail: res }));
         setPulled((n) => n + res.length);
       } catch { /* sheet unreachable: try next time */ } finally { busy = false; }
     };
+    pullNow.current = run;
     const first = window.setTimeout(run, 3000), every = window.setInterval(run, 60000);
     const onShow = () => { if (!document.hidden) run(); };
     document.addEventListener('visibilitychange', onShow);
@@ -122,7 +126,7 @@ export function Scan() {
         const [b, c] = k.split(':');
         return <div key={k} hidden={k !== key}><Counter id={k} n={Number(c)} branch={b} label={countersFor(nameOf(b))[Number(c) - 1] ?? ''} active={k === key} report={report} /></div>;
       })}
-      {branch && <ScanHistory mode={front?.mode ?? 'out'} branch={branch} refresh={savedAll + pulled} />}
+      {branch && <ScanHistory mode={front?.mode ?? 'out'} branch={branch} refresh={savedAll + pulled} sync={sync} onCheck={() => pullNow.current()} />}
     </div>
   );
 }
