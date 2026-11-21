@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Download, FileUp, History, Info, Loader2 } from 'lucide-react';
 import { read, utils, writeFile, type WorkBook } from 'xlsx';
 import { Button, Modal } from '@/components/ui';
@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase';
 import type { SItem } from './data';
 import { num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './scan/channels';
-import { NEG_BLOCKED, applyParts, buddyId, put, take, unitPrice } from './scan/scanDb';
+import { NEG_BLOCKED, applyParts, buddyId, loadSheetUrls, postSheet, put, take, unitPrice, type BulkRow } from './scan/scanDb';
 import { NegCallout } from './scan/NegCallout';
 
 /**
@@ -151,6 +151,9 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [negBlocked, setNegBlocked] = useState(false);
+  const [toSheet, setToSheet] = useState(false);
+  const [urls, setUrls] = useState<{ out: string; in: string }>({ out: '', in: '' });
+  useEffect(() => { loadSheetUrls().then(setUrls).catch(() => {}); }, []);
 
   const byCode = useMemo(() => { const m = new Map<string, SItem>(); for (const i of items) { if (i.barcode) m.set(i.barcode, i); if (i.sku) m.set(i.sku, i); } return m; }, [items]);
   const patch = (name: string, p: Partial<SheetPlan>) => setPlans((ps) => ps.map((x) => (x.name === name ? { ...x, ...p } : x)));
@@ -249,7 +252,34 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
           moved++;
         }
       }
-      setMsg({ ok: true, text: `นำเข้าแล้ว ${num(saved)} รายการ (เบิกออก ${num(parsed.out.length)} · รับเข้า ${num(parsed.in.length)})${bills ? ` · บิลบัดดี้ ${num(bills)}` : ''}${moveStock ? ` · ปรับสต๊อก ${num(moved)} สินค้า` : ' · ไม่ได้แตะยอดสต๊อก'}` });
+      // Optional: copy the rows into the scan history of the Google Sheets (เบิกออก / รับเข้า files).
+      let sheetNote = '';
+      if (toSheet) {
+        const parts: string[] = [];
+        for (const m of ['out', 'in'] as const) {
+          const list = m === 'out' ? parsed.out : parsed.in, url = urls[m].trim(), label = m === 'out' ? 'เบิกออก' : 'รับเข้า';
+          if (!list.length) continue;
+          if (!url) { parts.push(`ชีต${label}: ยังไม่ได้เชื่อม`); continue; }
+          setStep(`กำลังตรวจชีต${label}…`);
+          const ping = await postSheet(url, { act: 'ping' });
+          if (!((ping.version ?? 0) >= 7)) throw new Error(`ชีต${label}ยังใช้โค้ด Apps Script เก่า: วางโค้ด v7 → ตั้งค่าครั้งแรก → ทำให้ใช้งานได้เวอร์ชันใหม่ แล้วนำเข้าใหม่ (ข้อมูลในเว็บไม่ซ้ำ)`);
+          setStep(`กำลังลบของเดิมจากไฟล์นี้ในชีต${label}…`);
+          await postSheet(url, { act: 'bulkClear', tag: file });
+          let added = 0, dup = 0, miss = 0;
+          for (let i = 0; i < list.length; i += 250) {
+            setStep(`กำลังลงชีต${label}… ${num(i)} / ${num(list.length)}`);
+            const rows: BulkRow[] = list.slice(i, i + 250).map((x) => ({
+              ts: x.date.getTime(), branch: branchList.find((b) => b.id === x.branch)?.name ?? '', sku: x.item.sku || x.item.barcode, ch: x.chName,
+              qty: x.qty, unit: x.price, lot: x.lot, user: x.who || 'นำเข้า',
+            }));
+            const r = await postSheet(url, { act: 'bulk', tag: file, rows });
+            added += r.added ?? 0; dup += r.dup ?? 0; miss += (r.noSku ?? 0) + (r.noBranch ?? 0);
+          }
+          parts.push(`ชีต${label} +${num(added)}${dup ? ` (มีอยู่แล้ว ${num(dup)})` : ''}${miss ? ` · ไม่พบ SKU/สาขาในชีต ${num(miss)}` : ''}`);
+        }
+        sheetNote = parts.length ? ` · ${parts.join(' · ')}` : '';
+      }
+      setMsg({ ok: true, text: `นำเข้าแล้ว ${num(saved)} รายการ (เบิกออก ${num(parsed.out.length)} · รับเข้า ${num(parsed.in.length)})${bills ? ` · บิลบัดดี้ ${num(bills)}` : ''}${moveStock ? ` · ปรับสต๊อก ${num(moved)} สินค้า` : ' · ไม่ได้แตะยอดสต๊อก'}${sheetNote}` });
     } catch (e) {
       const m = e instanceof Error ? e.message : 'นำเข้าไม่สำเร็จ';
       if (m === NEG_BLOCKED) setNegBlocked(true);
@@ -354,6 +384,10 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
                 <span><b>สร้างบิลบัดดี้ด้วย</b> ({num(buddyCount)} แถวที่ช่องทาง "ขายบัดดี้รอวางบิล")<br /><span className="text-xs text-[var(--ink-3)]">ปกติไม่ต้องติ๊ก ถ้าบิลบัดดี้เก่าดูแลในไฟล์ Buddy อยู่แล้ว</span></span>
               </label>
             )}
+            <label className={`flex items-start gap-2 rounded-xl p-2 ring-1 ring-inset ring-[var(--line)] ${urls.out || urls.in ? '' : 'opacity-60'}`}>
+              <input type="checkbox" checked={toSheet} disabled={!urls.out && !urls.in} onChange={(e) => setToSheet(e.target.checked)} className="mt-0.5 h-5 w-5 rounded" />
+              <span><b>ลงประวัติยิงใน Google Sheet ด้วย</b> (ไฟล์เบิกออก / รับเข้า){!urls.out && !urls.in && ' · ยังไม่ได้เชื่อมชีตในหน้ายิงสินค้า'}<br /><span className="text-xs text-[var(--ink-3)]">ลงชีตยิงของแต่ละสาขาตามวันที่ · แถวที่ชีตมีอยู่แล้วจะข้าม · ไม่แตะยอดคงเหลือในชีต · ต้องใช้ Apps Script v7 · ไฟล์ใหญ่ใช้เวลาหลายนาที อย่าปิดหน้านี้</span></span>
+            </label>
           </div>
         )}
 

@@ -194,10 +194,13 @@ export async function saveSheetUrls(v: { out: string; in: string }) {
   if (error) throw new Error(error.message.includes('app_settings') ? 'ฐานข้อมูลยังไม่มีตาราง app_settings' : error.message);
 }
 
-export interface SheetMsg { act: 'set' | 'cancel' | 'ping'; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string }
+/** One history row for the sheet's bulk import (Apps Script v7+). unit = price (out) / cost (in) from the file, else the sheet works it out. */
+export interface BulkRow { ts: number; branch: string; sku: string; ch: string; qty: number; unit: number | null; lot: string; user: string }
+export interface SheetMsg { act: 'set' | 'cancel' | 'ping' | 'bulk' | 'bulkClear'; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string; tag?: string; rows?: BulkRow[] }
+export interface SheetReply { ok: boolean; error?: string; after?: number; sheet?: string; version?: number; added?: number; dup?: number; noSku?: number; noBranch?: number; removed?: number }
 
 /** Post to the sheet's Apps Script. text/plain keeps it a simple request (Apps Script cannot answer a CORS preflight). */
-export async function postSheet(url: string, msg: SheetMsg): Promise<{ ok: boolean; error?: string; after?: number; sheet?: string }> {
+export async function postSheet(url: string, msg: SheetMsg): Promise<SheetReply> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error('กรุณาเข้าสู่ระบบใหม่');
