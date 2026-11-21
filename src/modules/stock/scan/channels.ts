@@ -36,7 +36,7 @@ export const OUT_CHANNELS: Channel[] = [
   { name: 'ส่งด่วน_FOOD', bg: '#0B6E4F', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'express_food' },
   { name: 'ขายหน้าร้าน', bg: '#4A3B1F', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'storefront' },
   { name: 'ขายบัดดี้รอวางบิล', bg: '#00A86B', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'buddy_credit', bill: 'buddy', branches: ['กม.9'] },
-  { name: 'ขายNikkeรอวางบิล', bg: '#111827', fg: '#F9A8D4', price: 'store', fee: 0, wt: 'credit_partner', bill: 'nike', branches: ['เอกมัย'] },
+  { name: 'ขายNikkeรอวางบิล', bg: '#7C3AED', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'credit_partner', bill: 'nike', branches: ['เอกมัย'] },
   { name: 'โอนไปสาขาอื่น', bg: '#2F5D62', fg: '#FFFFFF', price: 'none', fee: 0, wt: 'transfer_to_branch' },
   { name: 'ขายไลน์แอด', bg: '#BFE1F6', fg: '#0B5394', price: 'store', fee: 0, wt: 'online_line' },
   { name: 'รพส.ลาดพร้าว', bg: '#5B2C83', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'credit_partner' },
