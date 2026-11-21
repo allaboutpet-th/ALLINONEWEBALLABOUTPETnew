@@ -115,6 +115,20 @@ function downloadTemplate(branches: { name: string }[]) {
   writeFile(wb, 'แม่แบบ-นำเข้าประวัติ-เบิกออก-รับเข้า.xlsx');
 }
 
+/** Remove everything an earlier import of the same file wrote (history rows and their Buddy bills). Stock counts are not touched by those rows. */
+async function clearImport(tag: string) {
+  for (;;) {
+    const { data, error } = await supabase.from('stock_movements').select('id').like('reason', `%${tag}%`).limit(500);
+    if (error) throw new Error(error.message);
+    const ids = (data ?? []).map((r) => (r as { id: string }).id);
+    if (!ids.length) return;
+    const b = await supabase.from('partner_bills').delete().in('stock_movement_id', ids);
+    if (b.error) throw new Error(`ลบบิลบัดดี้เดิม: ${b.error.message}`);
+    const m = await supabase.from('stock_movements').delete().in('id', ids);
+    if (m.error) throw new Error(`ลบประวัติเดิม: ${m.error.message}`);
+  }
+}
+
 interface Row { sheet: string; mode: Mode; item: SItem; date: Date; qty: number; ch: Channel | null; chName: string; branch: string; price: number | null; lot: string; who: string }
 
 export function HistoryImport({ onClose }: { onClose: () => void }) {
@@ -175,20 +189,27 @@ export function HistoryImport({ onClose }: { onClose: () => void }) {
     try {
       const tag = `นำเข้า[${file}]`;
       const { count } = await supabase.from('stock_movements').select('id', { count: 'exact', head: true }).like('reason', `%${tag}%`);
-      if (count && !window.confirm(`ไฟล์ "${file}" เคยนำเข้าแล้ว ${count} รายการ นำเข้าซ้ำ?`)) { setBusy(false); return; }
+      if (count) {
+        if (!window.confirm(`ไฟล์ "${file}" เคยนำเข้าแล้ว ${num(count)} รายการ (อาจค้างครึ่งทางจากครั้งก่อน)\n\nกด OK = ลบของเดิมจากไฟล์นี้ทั้งหมด (รวมบิลบัดดี้ที่สร้างจากไฟล์นี้) แล้วนำเข้าใหม่ ไม่ซ้ำ\nกด Cancel = ยกเลิก`)) { setBusy(false); return; }
+        await clearImport(tag);
+      }
       const pid = buddyBills && buddyCount ? await buddyId() : null;
       let bills = 0;
       for (let i = 0; i < parsed.ok.length; i += 200) {
         const chunk = parsed.ok.slice(i, i + 200);
-        const units = chunk.map((x) => x.price ?? (x.mode === 'out' && x.ch ? unitPrice(x.item, x.ch) : 0));
+        const units = chunk.map((x) => { const u = x.price ?? (x.mode === 'out' && x.ch ? unitPrice(x.item, x.ch) : 0); return Number.isFinite(u) ? u : 0; });
         const rows = chunk.map((x, k) => {
           const isBuddy = buddyBills && x.ch?.wt === 'buddy_credit';
           return {
             product_id: x.item.id, branch_id: x.branch, movement_type: x.mode === 'out' ? 'withdraw' : 'receive', quantity: x.qty, created_at: x.date.toISOString(), created_by: user?.id ?? null,
             reason: `${x.mode === 'out' ? 'ยิงเบิก' : 'ยิงรับ'} · ${x.chName || '-'}${x.lot ? ` · ล็อต${x.lot}` : ''}${x.who ? ` · ${x.who}` : ''} · ${tag}`,
-            ...(x.mode === 'out'
-              ? { withdraw_type: x.ch?.wt ?? null, unit_price: units[k], total_amount: units[k] * x.qty, ...(isBuddy && pid ? { partner_id: pid } : {}) }
-              : { unit_cost: units[k] || null }),
+            // Every row carries the same keys: a bulk insert sends null for a key missing on some rows,
+            // and unit_price / total_amount are NOT NULL.
+            withdraw_type: x.mode === 'out' ? x.ch?.wt ?? null : null,
+            unit_price: x.mode === 'out' ? units[k] : 0,
+            total_amount: x.mode === 'out' ? units[k] * x.qty : 0,
+            unit_cost: x.mode === 'in' ? units[k] || null : null,
+            partner_id: isBuddy && pid ? pid : null,
           };
         });
         const { data, error } = await supabase.from('stock_movements').insert(rows).select('id');
