@@ -339,3 +339,42 @@ export async function postSheet(url: string, msg: SheetMsg): Promise<SheetReply>
   if (!out.ok) throw new Error(out.error || 'บันทึกลงชีตไม่สำเร็จ');
   return out;
 }
+
+// ---------- Lot expiry ----------
+
+/** Set (or clear) the expiry date of one lot. "YYYY-MM-DD" or null. */
+export async function setLotExpiry(lotId: string, date: string | null) {
+  const { error } = await supabase.from('lots').update({ expiry_date: date }).eq('id', lotId);
+  if (error) throw new Error(error.message);
+}
+/** The same change on the in-memory list. */
+export const withExpiry = (items: SItem[], itemId: string, lotId: string, date: string | null): SItem[] =>
+  items.map((i) => (i.id !== itemId ? i : { ...i, lots: i.lots.map((l) => (l.id === lotId ? { ...l, expiry: date } : l)) }));
+
+// ---------- Transfer between branches ----------
+
+export interface TransferLine { item: SItem; qty: number }
+/**
+ * Move stock from one branch to another: a withdrawal "โอนไปสาขาอื่น" at `from` and a receipt "โอนย้ายจากสาขาอื่น" at `to`,
+ * tagged with the same time so both are found together. The scan sheets get the same two rows (เบิกออก / รับเข้า).
+ * Returns the lot changes to apply on screen.
+ */
+export async function transferStock(lines: TransferLine[], from: { id: string; name: string }, to: { id: string; name: string }, who: string, userId: string | null) {
+  const urls = await loadSheetUrls();
+  const out: { item: SItem; taken: Part[]; put: Part[] }[] = [];
+  const sheetErr: string[] = [];
+  for (const ln of lines) {
+    const ts = Date.now();
+    const chOut: Channel = { name: 'โอนไปสาขาอื่น', bg: '', fg: '', price: 'none', wt: 'transfer_to_branch' };
+    const chIn: Channel = { name: 'โอนย้ายจากสาขาอื่น', bg: '', fg: '' };
+    const taken = await take(ln.item, from.id, ln.qty, { type: 'withdraw', wt: 'transfer_to_branch', unit: 0, reason: `ยิงเบิก · ${chOut.name} · ล็อตใหม่ · ${who} · ไป ${to.name} · ${tsTag(ts)}` }, userId);
+    const putParts = await put(ln.item, to.id, ln.qty, { type: 'receive', reason: `ยิงรับ · ${chIn.name} · ล็อตใหม่ · ${who} · จาก ${from.name} · ${tsTag(ts)}` }, userId);
+    out.push({ item: ln.item, taken, put: putParts });
+    const sku = ln.item.sku || ln.item.barcode;
+    // A short wait between lines keeps each sheet row's time (to the second) different.
+    if (urls.out.trim()) await postSheet(urls.out.trim(), { act: 'set', ts, counter: 1, branch: from.name, ch: chOut.name, lot: 'ใหม่', sku, qty: ln.qty, user: `เว็บ:${who}` }).catch((e) => sheetErr.push(`เบิกออก ${ln.item.name}: ${e instanceof Error ? e.message : ''}`));
+    if (urls.in.trim()) await postSheet(urls.in.trim(), { act: 'set', ts, counter: 1, branch: to.name, ch: chIn.name, lot: 'ใหม่', sku, qty: ln.qty, user: `เว็บ:${who}` }).catch((e) => sheetErr.push(`รับเข้า ${ln.item.name}: ${e instanceof Error ? e.message : ''}`));
+    await new Promise((r) => setTimeout(r, 1100));
+  }
+  return { moved: out, sheetErr };
+}

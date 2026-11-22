@@ -15,6 +15,6 @@ export function parseReason(reason: string | null) {
   const counter = parts.find((p) => p.startsWith('เคาต์เตอร์ '))?.slice(11) ?? '';
   const viaSheet = parts.includes('ชีต');
   const rest = parts.slice(2).filter((p) => !p.startsWith('ล็อต') && !p.startsWith('นำเข้า[') && !/^#\d+$/.test(p) && !p.startsWith('เคาต์เตอร์ ') && p !== 'ชีต');
-  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), counter, viaSheet, cancelled: c ? Number(c[1]) : 0, cancelledBy: c?.[2]?.trim() ?? '', back: !!r, backBy: r?.[2]?.trim() ?? '' };
+  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), counter, viaSheet, cancelled: c ? Number(c[1]) : 0, cancelledBy: c?.[2]?.trim() ?? '', back: !!r, backBy: r?.[2]?.trim() ?? '', reason: r?.[1] ?? '' };
 }
 

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, History, Loader2, Pencil, SlidersHorizontal } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, History, Loader2, Pencil, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { lotLabel, lotsIn, priceOf, qtyOf, type SItem } from './data';
 import { Thumb, baht, num, useStock } from './parts';
-import { OUT_CHANNELS } from './scan/channels';
+import { IN_CHANNELS, OUT_CHANNELS } from './scan/channels';
+import { parseReason } from './scan/reason';
+import { setLotExpiry, withExpiry } from './scan/scanDb';
 
 interface Move {
   id: string; created_at: string; movement_type: string; quantity: number; unit_price: number | null; unit_cost: number | null;
@@ -20,8 +22,14 @@ const fee = (name: string) => OUT_CHANNELS.find((c) => c.name === name)?.fee ?? 
  * stock per branch and lot, and every scan in/out (when, who, which branch, which channel).
  */
 export function ProductDetail({ item, onClose, onEdit }: { item: SItem; onClose: () => void; onEdit?: () => void }) {
-  const { branchList, demo } = useStock();
+  const { branchList, demo, canEdit, mutate } = useStock();
   const p = priceOf(item);
+  const [expErr, setExpErr] = useState('');
+  const saveExpiry = async (lotId: string, d: string) => {
+    setExpErr('');
+    try { if (!demo) await setLotExpiry(lotId, d || null); mutate((it) => withExpiry(it, item.id, lotId, d || null)); }
+    catch (e) { setExpErr(e instanceof Error ? e.message : 'บันทึกวันหมดอายุไม่สำเร็จ'); }
+  };
   const [moves, setMoves] = useState<Move[]>([]);
   const [loading, setLoading] = useState(!demo);
   const [more, setMore] = useState(false);
@@ -100,6 +108,7 @@ export function ProductDetail({ item, onClose, onEdit }: { item: SItem; onClose:
 
         {/* Stock per branch and lot */}
         <section>
+          {expErr && <p className="mb-2 rounded-lg bg-red-500/10 p-2 text-xs text-[var(--danger)]">{expErr}</p>}
           <h3 className="mb-2 text-sm font-bold text-[var(--ink)]">คงเหลือแต่ละสาขา · รวม <span className={`num ${total < 0 ? 'text-[var(--danger)]' : ''}`}>{num(total)}</span> ชิ้น</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {branchList.map((b) => {
@@ -109,7 +118,15 @@ export function ProductDetail({ item, onClose, onEdit }: { item: SItem; onClose:
                 <div key={b.id} className="rounded-xl bg-[var(--bg)] p-2.5 ring-1 ring-inset ring-[var(--line)]">
                   <p className="text-xs font-bold text-[var(--ink-3)]">{b.name}</p>
                   <p className={`num text-2xl font-black ${q < 0 ? 'text-[var(--danger)]' : q === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]'}`}>{num(q)}</p>
-                  {lots.map((l) => <p key={l.id} className="num truncate text-[11px] text-[var(--ink-3)]">{lotLabel(l)} · {num(l.qty)}{l.expiry ? ` · EXP ${l.expiry}` : ''}</p>)}
+                  {lots.map((l) => (
+                    <div key={l.id} className="mt-1 text-[11px] text-[var(--ink-3)]">
+                      <p className="num truncate">{lotLabel(l)} · {num(l.qty)} ชิ้น</p>
+                      {canEdit
+                        ? <label className="flex items-center gap-1">EXP <input type="date" defaultValue={l.expiry ?? ''} onChange={(e) => saveExpiry(l.id, e.target.value)} aria-label={`วันหมดอายุ ${lotLabel(l)}`}
+                            className="h-7 min-w-0 flex-1 rounded-md border-0 bg-[var(--surface)] px-1 text-[11px] ring-1 ring-inset ring-[var(--line)]" /></label>
+                        : l.expiry && <p className="num">EXP {new Date(l.expiry).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit' })}</p>}
+                    </div>
+                  ))}
                   {pb && (pb.out > 0 || pb.in > 0) && <p className="num mt-1 text-[11px] font-semibold text-[var(--ink-2)]"><span className="text-red-600">ออก {num(pb.out)}</span> · <span className="text-emerald-600">เข้า {num(pb.in)}</span></p>}
                 </div>
               );
@@ -136,16 +153,21 @@ export function ProductDetail({ item, onClose, onEdit }: { item: SItem; onClose:
                 </thead>
                 <tbody>
                   {shown.map((m) => {
-                    const t = m.movement_type;
-                    const ui = t === 'withdraw' ? { label: 'เบิกออก', icon: ArrowUpFromLine, color: '#DC2626', sign: '−' } : t === 'receive' ? { label: 'รับเข้า', icon: ArrowDownToLine, color: '#16A34A', sign: '+' } : { label: 'ออดิต', icon: SlidersHorizontal, color: '#7C3AED', sign: '±' };
-                    const who = m.creator?.nickname || m.creator?.full_name || '—';
+                    const t = m.movement_type, r = parseReason(m.reason), off = r.cancelled > 0;
+                    const ui = r.back ? { label: r.reason === 'หักจากยกเลิก' ? 'หักคืนจากยกเลิก' : 'คืนจากยกเลิก', icon: Undo2, color: '#059669', sign: r.reason === 'หักจากยกเลิก' ? '−' : '+' }
+                      : t === 'withdraw' ? { label: 'เบิกออก', icon: ArrowUpFromLine, color: '#DC2626', sign: '−' } : t === 'receive' ? { label: 'รับเข้า', icon: ArrowDownToLine, color: '#16A34A', sign: '+' } : { label: 'ออดิต', icon: SlidersHorizontal, color: '#7C3AED', sign: '±' };
+                    const who = r.backBy || r.who || m.creator?.nickname || m.creator?.full_name || '—';
+                    const c = [...OUT_CHANNELS, ...IN_CHANNELS].find((x) => x.name === r.ch);
+                    const detail = r.scan || r.back
+                      ? <span className="inline-flex flex-wrap items-center gap-1">{r.ch && <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{r.ch}</span>}{r.lot && <span>ล็อต{r.lot}</span>}{r.counter && <span>· {r.counter}</span>}{r.viaSheet && <span className="text-emerald-600">· ยิงในชีต</span>}{r.file && <span className="text-sky-600">· นำเข้า</span>}{off && <span className="font-bold text-[var(--danger)] [text-decoration:none]">ยกเลิกแล้ว{r.cancelledBy ? ` โดย ${r.cancelledBy}` : ''}</span>}</span>
+                      : (m.reason ?? '—');
                     return (
-                      <tr key={m.id} className="border-t border-[var(--line)]">
+                      <tr key={m.id} className={`border-t border-[var(--line)] ${off ? 'opacity-55 [&>td]:line-through' : r.back ? 'bg-emerald-500/5' : ''}`}>
                         <td className="num whitespace-nowrap px-3 py-2 text-[var(--ink-2)]">{new Date(m.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</td>
                         <td className="px-2"><span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold" style={{ color: ui.color, background: `${ui.color}14` }}><ui.icon size={12} />{ui.label}</span></td>
                         <td className="whitespace-nowrap px-2 font-semibold text-[var(--ink)]">{bname(m.branch_id)}</td>
-                        <td className="max-w-[240px] truncate px-2 text-[var(--ink-2)]" title={m.reason ?? ''}>{(m.reason ?? '').replace(/^ยิง(เบิก|รับ) · /, '') || '—'}</td>
-                        <td className="num px-2 text-right font-black" style={{ color: ui.color }}>{ui.sign}{num(m.quantity)}</td>
+                        <td className="max-w-[300px] px-2 text-[var(--ink-2)]" title={m.reason ?? ''}>{detail}</td>
+                        <td className="num px-2 text-right font-black" style={{ color: ui.color }}>{ui.sign}{num(off ? r.cancelled : m.quantity)}</td>
                         <td className="num px-2 text-right text-[var(--ink-2)]">{t === 'withdraw' ? (m.unit_price ? baht(m.unit_price) : '—') : m.unit_cost ? baht(m.unit_cost) : '—'}</td>
                         <td className="whitespace-nowrap px-3 font-semibold text-[var(--ink)]">{who}</td>
                       </tr>

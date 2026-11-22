@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { BarChart3, FlaskConical, Handshake, RefreshCw, ScanBarcode, Sheet } from 'lucide-react';
+import { BarChart3, ClipboardList, FlaskConical, Handshake, RefreshCw, ScanBarcode, Sheet } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { setHash } from '@/lib/hash';
@@ -12,14 +12,16 @@ import { Scan } from './Scan';
 import { StockSheet } from './StockSheet';
 import { BuddySheet } from './BuddySheet';
 import { DailySummary } from './DailySummary';
+import { Plan } from './Plan';
 import { SheetSyncCtx, useSheetSync } from './scan/sheetSync';
 
-type Tab = 'scan' | 'sheet' | 'buddy' | 'summary';
-const TABS: { key: Tab; label: string; icon: typeof Sheet }[] = [
-  { key: 'scan', label: 'ยิงสินค้า', icon: ScanBarcode },
-  { key: 'sheet', label: 'สต๊อก', icon: Sheet },
-  { key: 'buddy', label: 'บัดดี้ / Nikke', icon: Handshake },
-  { key: 'summary', label: 'สรุปรายวัน', icon: BarChart3 },
+type Tab = 'scan' | 'sheet' | 'buddy' | 'summary' | 'plan';
+const TABS: { key: Tab; label: string; short: string; icon: typeof Sheet }[] = [
+  { key: 'scan', label: 'ยิงสินค้า', short: 'ยิง', icon: ScanBarcode },
+  { key: 'sheet', label: 'สต๊อก', short: 'สต๊อก', icon: Sheet },
+  { key: 'buddy', label: 'บัดดี้ / Nikke', short: 'บัดดี้', icon: Handshake },
+  { key: 'summary', label: 'สรุปรายวัน', short: 'สรุป', icon: BarChart3 },
+  { key: 'plan', label: 'วางแผน', short: 'วางแผน', icon: ClipboardList },
 ];
 
 export function Stock() {
@@ -109,14 +111,14 @@ export function Stock() {
 
           {/* Tabs: pinned under the page header (57px) so switching never needs scrolling back up · 60px tall with its padding */}
           <div className="sticky top-[calc(env(safe-area-inset-top)+57px)] z-40 -mx-2 bg-[var(--bg)]/90 px-2 py-1 backdrop-blur">
-          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-4 gap-1 sm:max-w-2xl rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-5 gap-1 sm:max-w-3xl rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
             {TABS.map((t) => {
               const on = t.key === tab;
               return (
                 <button key={t.key} role="tab" aria-selected={on} onClick={() => go(t.key)}
                   className={`relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-medium transition-colors ${on ? 'text-[var(--brand-600)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}>
                   {on && <motion.span layoutId="stock-tab" className="absolute inset-0 rounded-xl bg-[var(--brand-50)]" transition={{ type: 'spring', stiffness: 480, damping: 38 }} />}
-                  <t.icon size={17} className="relative hidden shrink-0 sm:block" /><span className="relative truncate px-0.5">{t.label}</span>
+                  <t.icon size={17} className="relative hidden shrink-0 sm:block" /><span className="relative truncate px-0.5"><span className="sm:hidden">{t.short}</span><span className="hidden sm:inline">{t.label}</span></span>
                 </button>
               );
             })}
@@ -140,6 +142,7 @@ export function Stock() {
                 {tab === 'sheet' && <StockSheet />}
                 {tab === 'buddy' && <BuddySheet />}
                 {tab === 'summary' && <DailySummary />}
+                {tab === 'plan' && <Plan />}
               </motion.div>
             </AnimatePresence>
           )}
