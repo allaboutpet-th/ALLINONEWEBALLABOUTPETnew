@@ -3,7 +3,7 @@ import { History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from '../parts';
 import { IN_CHANNELS, OUT_CHANNELS } from './channels';
-import { applyParts, cancelMove, loadSheetUrls, postSheet, type Mode, type SheetSync } from './scanDb';
+import { RETURN_IN, RETURN_OUT, applyParts, cancelMove, loadSheetUrls, postSheet, type Mode, type SheetSync } from './scanDb';
 
 interface Move { id: string; created_at: string; created_by: string | null; product_id: string; quantity: number; unit_price: number | null; total_amount: number | null; reason: string | null; withdraw_type: string | null }
 
@@ -15,12 +15,15 @@ const when = (d: string) => new Date(d).toLocaleString('th-TH', { day: '2-digit'
 
 /** "ยิงเบิก · Shopee · ล็อตใหม่ · นิด · นำเข้า[file.xlsx]" → channel, lot, who, imported file. */
 function parse(reason: string | null) {
-  const c = (reason ?? '').match(/^ยกเลิก\((\d+)\)(?: โดย ([^·]+?))? · /);
-  const parts = (reason ?? '').slice(c ? c[0].length : 0).split(' · ').map((s) => s.trim());
+  // "คืนจากยกเลิก · โดย นิด · ยิงเบิก · …" = the row that put stock back after a cancel
+  const r = (reason ?? '').match(/^(คืนจากยกเลิก|หักจากยกเลิก)(?: · โดย ([^·]+?))? · /);
+  const body = r ? (reason ?? '').slice(r[0].length) : reason ?? '';
+  const c = body.match(/^ยกเลิก\((\d+)\)(?: โดย ([^·]+?))? · /);
+  const parts = body.slice(c ? c[0].length : 0).split(' · ').map((s) => s.trim());
   const file = parts.find((p) => p.startsWith('นำเข้า['))?.slice(7, -1) ?? '';
   const lot = parts.find((p) => p.startsWith('ล็อต'))?.slice(4) ?? '';
   const rest = parts.slice(2).filter((p) => !p.startsWith('ล็อต') && !p.startsWith('นำเข้า[') && !/^#\d+$/.test(p));
-  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), cancelled: c ? Number(c[1]) : 0, cancelledBy: c?.[2]?.trim() ?? '' };
+  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), cancelled: c ? Number(c[1]) : 0, cancelledBy: c?.[2]?.trim() ?? '', back: !!r, backBy: r?.[2]?.trim() ?? '' };
 }
 
 /**
@@ -63,7 +66,9 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
     setBusy(true); setErr('');
     const { data, error } = await supabase.from('stock_movements')
       .select('id, created_at, created_by, product_id, quantity, unit_price, total_amount, reason, withdraw_type')
-      .eq('branch_id', branch).eq('movement_type', mode === 'out' ? 'withdraw' : 'receive')
+      .eq('branch_id', branch)
+      // scans of this type, plus the rows that put stock back when one was cancelled
+      .or(mode === 'out' ? `movement_type.eq.withdraw,and(movement_type.eq.adjust,reason.like.${RETURN_OUT}*)` : `movement_type.eq.receive,and(movement_type.eq.adjust,reason.like.${RETURN_IN}*)`)
       .order('created_at', { ascending: false }).range(from, from + PAGE - 1);
     setBusy(false);
     if (error) { setErr(error.message); return; }
@@ -116,6 +121,22 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
       <ul className="divide-y divide-[var(--line)]">
         {shown.map((m) => {
           const i = byId.get(m.product_id), p = parse(m.reason), c = chans.find((x) => x.name === p.ch), off = p.cancelled > 0;
+          if (p.back) return (
+            <li key={m.id} className="flex items-center gap-3 bg-emerald-500/5 px-4 py-2.5">
+              {i ? <Thumb item={i} size={40} className="!rounded-xl" /> : <span className="h-10 w-10 shrink-0 rounded-xl bg-[var(--bg)]" />}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-[var(--ink)]">{i?.name ?? 'สินค้าที่ถูกลบแล้ว'}</p>
+                <p className="num flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--ink-3)]">
+                  <span>{when(m.created_at)}</span>
+                  <span>· {i?.sku || i?.barcode || '-'}</span>
+                  <span className="rounded bg-emerald-500/15 px-1.5 py-px text-[11px] font-bold text-emerald-700 dark:text-emerald-300">{mode === 'out' ? 'คืนสต๊อกจากยกเลิก' : 'หักสต๊อกจากยกเลิก'}</span>
+                  {p.ch && <span>· {p.ch}</span>}
+                  {(p.backBy || (m.created_by && names[m.created_by])) && <span>· โดย <b className="font-semibold text-[var(--ink-2)]">{p.backBy || names[m.created_by!]}</b></span>}
+                </p>
+              </div>
+              <p className={`num shrink-0 text-base font-bold ${mode === 'out' ? 'text-emerald-600' : 'text-[var(--danger)]'}`}>{mode === 'out' ? '+' : '−'}{num(m.quantity)}</p>
+            </li>
+          );
           const qty = off ? p.cancelled : m.quantity, amount = off ? Number(m.unit_price ?? 0) * qty : Number(m.total_amount ?? 0);
           return (
             <li key={m.id} className={`flex items-center gap-3 px-4 py-2.5 ${off ? 'bg-[var(--bg)]/60 opacity-60' : ''}`}>

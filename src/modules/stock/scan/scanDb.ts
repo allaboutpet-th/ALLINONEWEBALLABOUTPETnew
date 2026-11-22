@@ -130,6 +130,28 @@ export async function takeOut(item: SItem, branch: string, qty: number, ch: Chan
 export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null, ts?: number) =>
   put(item, branch, qty, { type: 'receive', reason: `ยิงรับ · ${ch.name} · ล็อต${lot}${ts ? ` · ${tsTag(ts)}` : ''}` }, userId);
 
+/** Counter-entry reasons: a cancel adds a row that puts the stock back, shown in the history next to the struck-through scan. */
+export const RETURN_OUT = 'คืนจากยกเลิก';   // a cancelled เบิกออก: + back into stock
+export const RETURN_IN = 'หักจากยกเลิก';    // a cancelled รับเข้า: − out of stock
+
+/**
+ * Mark a movement cancelled and log the stock put back:
+ * the scan row stays (0 pieces, ฿0, "ยกเลิก(n) โดย … · …") and a new 'adjust' row records the n pieces returned,
+ * "คืนจากยกเลิก · โดย … · <scan reason>", so the history shows both.
+ */
+async function markCancelled(id: string, n: number, by: string) {
+  const { data } = await supabase.from('stock_movements').select('product_id, lot_id, branch_id, movement_type, reason, unit_cost').eq('id', id).maybeSingle();
+  const m = data as { product_id: string; lot_id: string | null; branch_id: string; movement_type: string; reason: string | null; unit_cost: number | null } | null;
+  if (!m) return;
+  await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${cancelTag(n, by)} · ${m.reason ?? ''}` }).eq('id', id);
+  const { data: s } = await supabase.auth.getSession();
+  await supabase.from('stock_movements').insert({
+    product_id: m.product_id, lot_id: m.lot_id, branch_id: m.branch_id, movement_type: 'adjust', quantity: n, unit_cost: m.unit_cost,
+    reason: `${m.movement_type === 'receive' ? RETURN_IN : RETURN_OUT}${by ? ` · โดย ${by.replace(/·/g, '')}` : ''} · ${m.reason ?? ''}`,
+    created_by: s.session?.user.id ?? null,
+  });
+}
+
 /** Cancel one saved movement as if undone in the web: stock back to its lot, row kept as "ยกเลิก(n) · …" at 0 pieces, bill removed. */
 export async function cancelMove(id: string, by = ''): Promise<{ productId: string; lotId: string | null; qty: number; mode: Mode } | null> {
   const { data } = await supabase.from('stock_movements').select('id, product_id, lot_id, quantity, movement_type, reason').eq('id', id).maybeSingle();
@@ -138,7 +160,7 @@ export async function cancelMove(id: string, by = ''): Promise<{ productId: stri
   const mode: Mode = m.movement_type === 'receive' ? 'in' : 'out';
   if (m.lot_id) { const now = await reread(m.lot_id, 0); await setLot(m.lot_id, mode === 'out' ? now + m.quantity : now - m.quantity); }
   await supabase.from('partner_bills').delete().eq('stock_movement_id', id);
-  await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${cancelTag(m.quantity, by)} · ${m.reason ?? ''}` }).eq('id', id);
+  await markCancelled(id, m.quantity, by);
   return { productId: m.product_id, lotId: m.lot_id, qty: m.quantity, mode };
 }
 
@@ -239,9 +261,7 @@ export async function reverse(mode: Mode, parts: Part[], qty: number, by = ''): 
         await supabase.from('partner_bills').delete().eq('stock_movement_id', p.moveId); // Buddy / Nikke bill, if any
         // Keep the row as a cancelled record (shown struck through in the history): 0 pieces and ฿0 so no report counts it,
         // the original quantity kept in the reason as "ยกเลิก(n) · …".
-        const { data: m } = await supabase.from('stock_movements').select('reason').eq('id', p.moveId).maybeSingle();
-        const reason = (m as { reason: string | null } | null)?.reason ?? '';
-        await supabase.from('stock_movements').update({ quantity: 0, total_amount: 0, reason: `${cancelTag(p.take, by)} · ${reason}` }).eq('id', p.moveId);
+        await markCancelled(p.moveId, p.take, by);
       } else {
         await supabase.from('stock_movements').update({ quantity: p.take - back }).eq('id', p.moveId);
         const { data: b } = await supabase.from('partner_bills').select('id, unit_price').eq('stock_movement_id', p.moveId).maybeSingle();
