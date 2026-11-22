@@ -4,7 +4,7 @@ import { Check, ChevronDown, Copy, Download, Eye, EyeOff, FileSpreadsheet, Histo
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
-import { Thumb, baht, num, useStock } from './parts';
+import { ExpiryChip, Thumb, baht, num, useStock } from './parts';
 import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
@@ -166,7 +166,7 @@ export function StockSheet() {
   return (
     <div className="space-y-3 pb-8">
       {/* Toolbar: the search row stays under the pinned tabs (57px header + 60px tabs + gap) while scrolling */}
-      <div className="sticky top-[calc(env(safe-area-inset-top)+121px)] z-30 -mx-1 rounded-2xl bg-[var(--surface)]/95 p-3 px-4 shadow-sm ring-1 ring-inset ring-[var(--line)] backdrop-blur">
+      <div className="sticky top-[calc(env(safe-area-inset-top)+121px)] z-30 -mx-1 rounded-2xl bg-[var(--surface)]/95 p-2.5 sm:p-3 sm:px-4 shadow-sm ring-1 ring-inset ring-[var(--line)] backdrop-blur">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl bg-[var(--bg)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
             <Search size={18} className="shrink-0 text-[var(--ink-3)]" />
@@ -174,17 +174,20 @@ export function StockSheet() {
               className="h-11 min-w-0 flex-1 border-0 bg-transparent p-0 text-[15px] text-[var(--ink)] [box-shadow:none!important] focus:ring-0" />
             {q && <button onClick={() => setQ('')} aria-label="ล้างคำค้น" className="text-[var(--ink-3)]"><X size={16} /></button>}
           </label>
-          <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="บริษัท" className="h-11 max-w-[220px] flex-1 basis-40 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]">
+          {/* phone: the three pickers share one row so the pinned bar stays short */}
+          <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:w-auto sm:flex-1 sm:gap-2">
+          <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="บริษัท" className="h-10 min-w-0 truncate pl-2 pr-7 text-xs sm:h-11 sm:pl-3 sm:text-sm max-w-[220px] flex-1 basis-40 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]">
             <option value="">ทุกบริษัท ({companies.length})</option>
             {companies.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
-          <select value={view} onChange={(e) => setView(e.target.value)} aria-label="ดูสาขา" className="h-11 flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
+          <select value={view} onChange={(e) => setView(e.target.value)} aria-label="ดูสาขา" className="h-10 min-w-0 truncate pl-2 pr-7 text-xs sm:h-11 sm:pl-3 sm:text-sm flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
             <option value="">ดูทุกสาขา</option>
             {branchList.map((b) => <option key={b.id} value={b.id}>สาขา {b.name}</option>)}
           </select>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="เรียง" className="h-11 flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="เรียง" className="h-10 min-w-0 truncate pl-2 pr-7 text-xs sm:h-11 sm:pl-3 sm:text-sm flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
             <option value="name">เรียงตามบริษัท</option><option value="low">คงเหลือน้อย → มาก</option><option value="high">คงเหลือมาก → น้อย</option>
           </select>
+          </div>
         </div>
       </div>
       <div className="rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-inset ring-[var(--line)]">
@@ -247,7 +250,7 @@ export function StockSheet() {
                   <span className="num ml-auto text-sm font-semibold text-white/85">{g.rows.length} รายการ · {num(g.rows.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span>
                 </button>
                 {rows.length > 0 && (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
                     {rows.map((i) => <Card key={i.id} i={i} prices={prices} branches={branchList} view={view} canEdit={canEdit}
                       onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} />)}
                   </div>
@@ -378,44 +381,76 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
 }
 
 /** Big-picture card: large photo, prices, one box per branch (tap a number to audit). */
+/**
+ * Big-picture card, laid out like the stock sheet's cards: photo · name · SKU · ทุน | ร้าน · S L T · big count ·
+ * count per branch (tap to audit) · status and the next lot to expire. Colour follows the status so empty/negative stand out.
+ */
 function Card({ i, prices, branches, view, canEdit, onAudit, onEdit, onOpen }: {
   i: SItem; prices: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
   onAudit: (b: string, v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void;
 }) {
   const p = priceOf(i);
-  const total = qtyOf(i, null);
-  const stUi = STATUS.find((s) => s.key === statusOf(i, view || null))!;
+  const vb = view || null;
+  const total = qtyOf(i, vb);
+  const st = statusOf(i, vb), stUi = STATUS.find((s) => s.key === st)!;
+  const label = st === 'out' ? 'สินค้าหมด' : st === 'neg' ? 'ติดลบ' : st === 'low' ? 'ใกล้หมด' : 'มีของ';
   const m = (v: number) => (v ? v.toLocaleString('th-TH', { maximumFractionDigits: 2 }) : '—');
+  // Lots that still hold stock here, soonest expiry first: the sheet's "ล็อต / EXP" line.
+  const lots = i.lots.filter((l) => (!vb || l.branch_id === vb) && l.qty > 0).sort((a, b) => (a.expiry ?? '9999').localeCompare(b.expiry ?? '9999'));
+  const next = lots[0];
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:shadow-md">
-      <div className="relative aspect-square bg-white p-2">
+    <article className="group flex flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md">
+      <div className="relative aspect-[4/3] bg-white p-2">
         <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="block h-full w-full"><Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" /></button>
-        <span className="absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-bold text-white shadow" style={{ background: stUi.color }}>{stUi.label}</span>
-        {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-[var(--ink-2)] shadow ring-1 ring-black/5 hover:text-[var(--ink)]"><Pencil size={14} /></button>}
+        {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-[var(--ink-2)] opacity-0 shadow ring-1 ring-black/5 transition group-hover:opacity-100 hover:text-[var(--ink)] focus:opacity-100"><Pencil size={14} /></button>}
       </div>
-      <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">
-        <div>
-          <button onClick={onOpen} className="text-left"><h3 className="line-clamp-2 min-h-[2.5em] text-[14px] font-bold leading-tight text-[var(--ink)] hover:underline sm:text-[15px]">{i.name}</h3></button>
-          <CopySku code={i.sku || i.barcode} className="text-[11px]" />
+
+      <div className="flex flex-1 flex-col">
+        {/* name + SKU */}
+        <div className="border-t border-[var(--line)] bg-[#8E7CC3]/10 px-2.5 py-2 text-center">
+          <button onClick={onOpen} className="w-full"><h3 className="line-clamp-2 min-h-[2.5em] text-[13px] font-bold leading-tight text-[var(--ink)] hover:underline sm:text-[14px]">{i.name}</h3></button>
         </div>
+        <div className="flex justify-center border-t border-[var(--line)] bg-amber-300/15 py-0.5"><CopySku code={i.sku || i.barcode} className="text-[11px]" /></div>
+
+        {/* prices */}
         {prices && (
-          <div className="num space-y-0.5 rounded-xl bg-[var(--bg)] px-2 py-1.5 text-[11px] leading-snug text-[var(--ink-2)]">
-            <p className="flex justify-between gap-1"><span>ทุน <b className="text-[var(--ink)]">{m(p.cost)}</b></span><span>ร้าน <b className="text-[13px] text-[var(--ink)]">{m(p.store)}</b></span></p>
-            <p className="flex justify-between gap-1"><span style={{ color: '#EE4D2D' }}>S {m(p.online.shopee)}</span><span style={{ color: '#1A3DD8' }}>L {m(p.online.lazada)}</span><span>T {m(p.online.tiktok)}</span></p>
+          <div className="num border-t border-[var(--line)] bg-[#8E7CC3]/5 px-2 py-1.5 text-center leading-snug">
+            <p className="text-[13px] font-bold text-[var(--ink)]">ทุน {m(p.cost)} <span className="text-[var(--ink-3)]">|</span> ร้าน {m(p.store)}</p>
+            <p className="mt-0.5 flex justify-center gap-2 text-[11px] font-semibold">
+              <span style={{ color: '#EE4D2D' }}>S {m(p.online.shopee)}</span><span style={{ color: '#1A3DD8' }}>L {m(p.online.lazada)}</span><span className="text-[var(--ink-2)]">T {m(p.online.tiktok)}</span>
+            </p>
           </div>
         )}
-        <div className="mt-auto grid gap-1" style={{ gridTemplateColumns: `repeat(${branches.length}, minmax(0, 1fr))` }}>
-          {branches.map((b) => (
-            <div key={b.id} className={`overflow-hidden rounded-lg text-center ring-1 ring-inset ${view === b.id ? 'bg-teal-500/10 ring-teal-500/40' : 'bg-[var(--bg)] ring-[var(--line)]'}`}>
-              <p className="truncate px-0.5 pt-1 text-[10px] font-bold text-[var(--ink-3)]">{b.name}</p>
-              <Cell tag="div" td="" value={qtyOf(i, b.id)} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} />
-            </div>
-          ))}
+
+        {/* the big count */}
+        <div className="border-t border-[var(--line)] py-2 text-center">
+          <p className="num text-4xl font-black leading-none" style={{ color: st === 'ok' ? 'var(--ink)' : stUi.color }}>{num(total)}</p>
+          <p className="mt-1 text-[11px] text-[var(--ink-3)]">{vb ? `สาขา ${branches.find((b) => b.id === vb)?.name ?? ''}` : 'รวมทุกสาขา'}</p>
         </div>
-        <p className="flex items-baseline justify-between border-t border-[var(--line)] pt-1.5">
-          <span className="text-xs font-bold text-[var(--ink-3)]">รวม</span>
-          <span className={`num text-2xl font-black ${total < 0 ? 'text-[#B91C1C]' : total === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]'}`}>{num(total)}</span>
-        </p>
+
+        {/* per branch: tap to audit */}
+        <div className="grid gap-px border-t border-[var(--line)] bg-[var(--line)]" style={{ gridTemplateColumns: `repeat(${branches.length}, minmax(0, 1fr))` }}>
+          {branches.map((b) => {
+            const q = qtyOf(i, b.id);
+            return (
+              <div key={b.id} className={`text-center ${view === b.id ? 'bg-teal-500/10' : 'bg-[var(--surface)]'}`}>
+                <p className="truncate px-0.5 pt-1 text-[10px] font-bold text-[var(--ink-3)]" title={b.name}>{b.name}</p>
+                <div className={q < 0 ? 'text-[#B91C1C]' : q === 0 ? 'text-[var(--ink-3)]' : ''}><Cell tag="div" td="" value={q} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} /></div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* status + lot / EXP */}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-1 border-t border-[var(--line)] px-2 py-1.5">
+          <span className="rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ color: stUi.color, background: `color-mix(in srgb, ${stUi.color} 12%, transparent)` }}>{label}</span>
+          {next ? (
+            <span className="flex min-w-0 items-center gap-1 text-[11px] text-[var(--ink-3)]">
+              <span className="truncate" title={lots.map((l) => `${l.name} (${l.qty})`).join(', ')}>ล็อต {next.name}{lots.length > 1 ? ` +${lots.length - 1}` : ''}</span>
+              <ExpiryChip date={next.expiry} />
+            </span>
+          ) : <span className="text-[11px] text-[var(--ink-3)]">ไม่มีล็อตที่มีของ</span>}
+        </div>
       </div>
     </article>
   );
