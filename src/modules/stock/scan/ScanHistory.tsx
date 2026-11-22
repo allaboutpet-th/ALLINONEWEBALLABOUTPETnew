@@ -3,28 +3,15 @@ import { History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from '../parts';
 import { IN_CHANNELS, OUT_CHANNELS } from './channels';
-import { RETURN_IN, RETURN_OUT, applyParts, cancelMove, loadSheetUrls, postSheet, type Mode, type SheetSync } from './scanDb';
+import type { SyncState } from './sheetSync';
+import { parseReason } from './reason';
+import { RETURN_IN, RETURN_OUT, applyParts, cancelMove, loadSheetUrls, postSheet, type Mode } from './scanDb';
 
 interface Move { id: string; created_at: string; created_by: string | null; product_id: string; quantity: number; unit_price: number | null; total_amount: number | null; reason: string | null; withdraw_type: string | null }
 
 const PAGE = 100;
 
-/** Last check of the scan sheets for rows cancelled there (checking = running now, error = why it failed). */
-export interface SyncState { at: number; status: Partial<Record<Mode, SheetSync>>; checking?: boolean; error?: string }
 const when = (d: string) => new Date(d).toLocaleString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-
-/** "ยิงเบิก · Shopee · ล็อตใหม่ · นิด · นำเข้า[file.xlsx]" → channel, lot, who, imported file. */
-function parse(reason: string | null) {
-  // "คืนจากยกเลิก · โดย นิด · ยิงเบิก · …" = the row that put stock back after a cancel
-  const r = (reason ?? '').match(/^(คืนจากยกเลิก|หักจากยกเลิก)(?: · โดย ([^·]+?))? · /);
-  const body = r ? (reason ?? '').slice(r[0].length) : reason ?? '';
-  const c = body.match(/^ยกเลิก\((\d+)\)(?: โดย ([^·]+?))? · /);
-  const parts = body.slice(c ? c[0].length : 0).split(' · ').map((s) => s.trim());
-  const file = parts.find((p) => p.startsWith('นำเข้า['))?.slice(7, -1) ?? '';
-  const lot = parts.find((p) => p.startsWith('ล็อต'))?.slice(4) ?? '';
-  const rest = parts.slice(2).filter((p) => !p.startsWith('ล็อต') && !p.startsWith('นำเข้า[') && !/^#\d+$/.test(p));
-  return { ch: parts[1] && parts[1] !== '-' ? parts[1] : '', lot, who: rest[0] ?? '', file, scan: /^ยิง/.test(parts[0] ?? ''), cancelled: c ? Number(c[1]) : 0, cancelledBy: c?.[2]?.trim() ?? '', back: !!r, backBy: r?.[2]?.trim() ?? '' };
-}
 
 /**
  * Scan history of one branch (newest first), like the history under the sheet's scan box:
@@ -106,21 +93,31 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
         </button>
       </header>
       {sync && (() => {
-        const st = sync.status[mode];
-        const t = sync.at ? new Date(sync.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : '';
+        const st = sync.status[mode], sc = sync.scans?.[mode];
+        const t = (x: number) => new Date(x).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
         const line = 'border-b border-[var(--line)] px-4 py-1.5 text-xs';
-        if (sync.checking) return <p className={`${line} flex items-center gap-1.5 text-[var(--ink-3)]`}><Loader2 size={12} className="animate-spin" />กำลังเช็กแถวที่ยกเลิกในชีต…{t && ` (ครั้งก่อน ${t})`}</p>;
-        if (sync.error) return <p className={`${line} bg-red-500/5 font-semibold text-[var(--danger)]`}>เช็กชีตไม่สำเร็จ: {sync.error}</p>;
-        if (!st) return <p className={`${line} text-[var(--ink-3)]`}>ยังไม่ได้เชื่อมชีต{mode === 'out' ? 'เบิกออก' : 'รับเข้า'} · ยกเลิกในชีตจะไม่ถึงเว็บ (กดยกเลิกที่แถวในเว็บแทนได้)</p>;
-        return st.ok
-          ? <p className={`${line} text-[var(--ink-3)]`}>เช็กการยกเลิกในชีตล่าสุด {t} · ชีตมีแถวยกเลิก {num(st.rows ?? 0)} แถว (14 วัน){st.matched ? ` · ยกเลิกตามในเว็บ ${num(st.matched)} รายการ` : ''}{st.missed ? ` · หาในเว็บไม่เจอ ${num(st.missed)} แถว (ยิงในชีตโดยตรง หรือเวลาไม่ตรง)` : ''}</p>
-          : <p className={`${line} bg-red-500/5 font-semibold text-[var(--danger)]`}>ยกเลิกในชีตยังไม่ถึงเว็บ: {st.msg}</p>;
+        if (sync.checking) return <p className={`${line} flex items-center gap-1.5 text-[var(--ink-3)]`}><Loader2 size={12} className="animate-spin" />กำลังซิงก์กับชีต…{sync.at ? ` (ครั้งก่อน ${t(sync.at)})` : ''}</p>;
+        if (sync.error) return <p className={`${line} bg-red-500/5 font-semibold text-[var(--danger)]`}>ซิงก์ชีตไม่สำเร็จ: {sync.error}</p>;
+        if (sync.waiting) return <p className={`${line} text-[var(--ink-3)]`}>อีกเครื่องกำลังซิงก์กับชีตอยู่ ({t(sync.at)}) · ข้อมูลจะขึ้นเองเมื่อเสร็จ</p>;
+        if (!st && !sc) return <p className={`${line} text-[var(--ink-3)]`}>ยังไม่ได้เชื่อมชีต{mode === 'out' ? 'เบิกออก' : 'รับเข้า'} · กดยกเลิกที่แถวในเว็บได้</p>;
+        const bad = [st && !st.ok && `ยกเลิก: ${st.msg}`, sc && !sc.ok && `ยิงในชีต: ${sc.msg}`, sync.pushError && `ส่งยอด: ${sync.pushError}`].filter(Boolean);
+        const parts = [
+          `ซิงก์ชีตล่าสุด ${t(sync.at)}`,
+          st?.ok && (st.matched ? `ยกเลิกตามชีต ${num(st.matched)}` : `ชีตมีแถวยกเลิก ${num(st.rows ?? 0)} (14 วัน)`),
+          st?.ok && st.missed ? `หาในเว็บไม่เจอ ${num(st.missed)}` : '',
+          sc?.ok && (sc.applied ? `ดึงรายการที่ยิงในชีต ${num(sc.applied)}` : 'ไม่มีรายการใหม่จากชีต'),
+          sync.push && `ส่งยอดลงไฟล์สต๊อก ${t(sync.push.at)}${sync.push.skipped ? ' (ไม่มีอะไรเปลี่ยน)' : ''}`,
+        ].filter(Boolean);
+        return <>
+          <p className={`${line} text-[var(--ink-3)]`}>{parts.join(' · ')}</p>
+          {bad.length > 0 && <p className={`${line} bg-red-500/5 font-semibold text-[var(--danger)]`}>{bad.join(' · ')}</p>}
+        </>;
       })()}
       {err && <p className="px-4 py-3 text-sm text-[var(--danger)]">{err}</p>}
       {!err && !busy && rows.length === 0 && <p className="px-4 py-8 text-center text-sm text-[var(--ink-3)]">{demo ? 'โหมดตัวอย่างไม่มีประวัติ' : 'ยังไม่มีประวัติ'}</p>}
       <ul className="divide-y divide-[var(--line)]">
         {shown.map((m) => {
-          const i = byId.get(m.product_id), p = parse(m.reason), c = chans.find((x) => x.name === p.ch), off = p.cancelled > 0;
+          const i = byId.get(m.product_id), p = parseReason(m.reason), c = chans.find((x) => x.name === p.ch), off = p.cancelled > 0;
           if (p.back) return (
             <li key={m.id} className="flex items-center gap-3 bg-emerald-500/5 px-4 py-2.5">
               {i ? <Thumb item={i} size={40} className="!rounded-xl" /> : <span className="h-10 w-10 shrink-0 rounded-xl bg-[var(--bg)]" />}
@@ -149,6 +146,8 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
                   {p.ch && <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>}
                   {p.lot && <span>· ล็อต{p.lot}</span>}
                   {(p.who || (m.created_by && names[m.created_by])) && <span>· ยิงโดย <b className="font-semibold text-[var(--ink-2)]">{p.who || names[m.created_by!]}</b></span>}
+                  {p.counter && <span>· {p.counter}</span>}
+                  {p.viaSheet && <span className="rounded bg-emerald-500/10 px-1.5 py-px text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">ยิงในชีต</span>}
                   {off && <span className="rounded bg-red-500/10 px-1.5 py-px text-[11px] font-bold text-[var(--danger)] [text-decoration:none]">ยกเลิกแล้ว{p.cancelledBy ? ` โดย ${p.cancelledBy}` : ''}</span>}
                   {p.file && <span className="rounded bg-sky-500/10 px-1.5 py-px text-[11px] font-semibold text-sky-700 dark:text-sky-300" title={p.file}>นำเข้า</span>}
                   {!p.scan && !p.file && m.reason && <span className="truncate">· {m.reason}</span>}

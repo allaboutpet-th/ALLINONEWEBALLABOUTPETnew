@@ -120,15 +120,21 @@ async function billParts(item: SItem, branch: string, parts: Part[], unit: numbe
 /** Tag that ties a web scan to its row in the scan sheet (the sheet keeps the scan time to the second). */
 export const tsTag = (ts: number) => `#${Math.floor(ts / 1000)}`;
 
-export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null, ts?: number) {
+/** Extra facts kept in a scan's reason: when (ties it to the sheet row), who, at which counter, and whether it was scanned in the sheet. */
+export interface ScanOpts { ts?: number; who?: string; counter?: string; sheet?: boolean; unit?: number }
+/** "ยิงเบิก · Shopee · ล็อตใหม่ · นิด · เคาต์เตอร์ Store · ชีต · #1763700000" */
+const scanReason = (verb: string, ch: Channel, lot: string, o: ScanOpts) =>
+  [verb, ch.name, `ล็อต${lot}`, o.who?.replace(/·/g, '').trim(), o.counter && `เคาต์เตอร์ ${o.counter}`, o.sheet && 'ชีต', o.ts && tsTag(o.ts)].filter(Boolean).join(' · ');
+
+export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null, o: ScanOpts = {}) {
   const pid = ch.bill ? await partnerId(ch.bill) : null;
-  const unit = unitPrice(item, ch);
-  const parts = await take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit, reason: `ยิงเบิก · ${ch.name} · ล็อต${lot}${ts ? ` · ${tsTag(ts)}` : ''}`, partnerId: pid }, userId);
+  const unit = o.unit ?? unitPrice(item, ch);
+  const parts = await take(item, branch, qty, { type: 'withdraw', wt: ch.wt, unit, reason: scanReason('ยิงเบิก', ch, lot, o), partnerId: pid }, userId);
   if (ch.bill) await billParts(item, branch, parts, unit, lot, ch, pid);
   return parts;
 }
-export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null, ts?: number) =>
-  put(item, branch, qty, { type: 'receive', reason: `ยิงรับ · ${ch.name} · ล็อต${lot}${ts ? ` · ${tsTag(ts)}` : ''}` }, userId);
+export const putIn = (item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null, o: ScanOpts = {}) =>
+  put(item, branch, qty, { type: 'receive', reason: scanReason('ยิงรับ', ch, lot, o) }, userId);
 
 /** Counter-entry reasons: a cancel adds a row that puts the stock back, shown in the history next to the struck-through scan. */
 export const RETURN_OUT = 'คืนจากยกเลิก';   // a cancelled เบิกออก: + back into stock
@@ -320,7 +326,7 @@ export async function saveSheetUrls(v: { out: string; in: string }) {
 export interface BulkRow { ts: number; branch: string; sku: string; ch: string; qty: number; unit: number | null; lot: string; user: string }
 /** One product's count per branch name, for the sheet's syncStock (Apps Script v8+). alt = the other code (barcode) the sheet may use. */
 export interface StockRow { sku: string; alt: string; qty: Record<string, number> }
-export interface SheetMsg { act: 'set' | 'cancel' | 'ping' | 'bulk' | 'bulkClear' | 'syncStock' | 'cancelled'; days?: number; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string; tag?: string; rows?: BulkRow[] | StockRow[] }
+export interface SheetMsg { act: 'set' | 'cancel' | 'ping' | 'bulk' | 'bulkClear' | 'syncStock' | 'cancelled' | 'sheetScans'; days?: number; since?: number; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string; tag?: string; rows?: BulkRow[] | StockRow[] }
 export interface SheetReply { ok: boolean; error?: string; after?: number; sheet?: string; version?: number; added?: number; dup?: number; noSku?: number; noBranch?: number; removed?: number; updated?: number; changed?: number; missing?: number; missingSample?: string[]; unknownBranch?: string[]; rows?: SheetCancel[] }
 
 /** Post to the sheet's Apps Script. text/plain keeps it a simple request (Apps Script cannot answer a CORS preflight). */

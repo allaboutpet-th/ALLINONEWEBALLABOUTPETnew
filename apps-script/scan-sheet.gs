@@ -1,5 +1,5 @@
 /**
- * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v10.1: บันทึกว่าใครยกเลิก · v10: ยกเลิกในชีต → เว็บยกเลิกตาม · v9: เคาต์เตอร์ตามสาขา + ขายNikkeรอวางบิล (เอกมัย) · v8.1: ยิงบาร์โค้ดที่มี 0 นำหน้าได้ แม้ SKU ไม่มี 0 · v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
+ * All About Pet — ระบบยิงบาร์โค้ด เบิกออก / รับเข้า  (v11: ยิงในชีต → ลงเว็บด้วย · v10.1: บันทึกว่าใครยกเลิก · v10: ยกเลิกในชีต → เว็บยกเลิกตาม · v9: เคาต์เตอร์ตามสาขา + ขายNikkeรอวางบิล (เอกมัย) · v8.1: ยิงบาร์โค้ดที่มี 0 นำหน้าได้ แม้ SKU ไม่มี 0 · v8: + ส่งยอดสต๊อกจากเว็บทับไฟล์สต๊อก · v7: 4 เคาต์เตอร์ต่อสาขา + รับประวัติที่นำเข้าจากเว็บ)
  * ใช้โค้ดชุดเดียวกันทั้งไฟล์ "2-เบิกออก" และ "3-รับเข้า" (ไฟล์รู้เองว่าเป็นโหมดไหนจากชีต ตั้งค่า!B2)
  * แต่ละสาขามีชีตยิงของตัวเอง ชื่อขึ้นต้นว่า "ยิงบาร์โค้ด" (ช่อง C4 = ชื่อสาขาของชีตนั้น)
  *
@@ -20,6 +20,9 @@
  * ประวัติที่นำเข้าจากเว็บ (v7): สถานะขึ้นว่า "นำเข้า · <ชื่อไฟล์>" · ไม่แตะยอดคงเหลือ และไม่ลงไฟล์ Buddy
  *   ยกเลิกแถวนำเข้า = ขีดฆ่าอย่างเดียว ไม่คืนสต๊อก · นำเข้าไฟล์เดิมซ้ำ = ลบของเดิมจากไฟล์นั้นก่อน ไม่ซ้ำ
  *
+ * ยิงในชีต (v11): รายการที่ยิงในช่องเหลืองของชีต (ไม่ได้มาจากเว็บ) → เว็บดึงไปตัด/เพิ่มสต๊อกในเว็บด้วย (เฉพาะที่ยิงหลังเปิดใช้)
+ *   แก้จำนวนในชีต → เว็บปรับตาม · ยกเลิกในชีต → เว็บยกเลิกตาม (v10)
+ *
  * ยกเลิกในชีต (v10): ติ๊ก "ยกเลิก" / พิมพ์ 0 ในชีต → หน้ายิงในเว็บดึงแถวที่ยกเลิก (14 วันล่าสุด) ไปยกเลิกในเว็บด้วย คืนสต๊อก + ขีดฆ่า
  *
  * ยอดสต๊อกตรงกับเว็บ (v8): หน้าสต๊อกในเว็บ → ปุ่ม "ส่งยอดลงชีต" = เขียนยอดคงเหลือทุกสินค้าทุกสาขาจากเว็บ ทับชีต ยอดคงเหลือ ในไฟล์สต๊อก
@@ -32,7 +35,7 @@
  * ยิงจากเว็บ: ดูส่วน "รับรายการที่ยิงจากเว็บ" ท้ายไฟล์ (ถ้าเคยทำเว็บแอปไว้แล้ว: ทำให้ใช้งานได้ → จัดการ → แก้ไข ✏ → เวอร์ชัน "ใหม่" → ทำให้ใช้งานได้)
  */
 
-const VERSION = 10; // 10.1: ใครยกเลิก (โน้ตในช่องสถานะ) · 10: ส่งแถวที่ยกเลิกในชีตให้เว็บ · 9: เคาต์เตอร์ตามสาขา + Nikke · 8.1: เทียบ SKU ไม่สน 0 นำหน้า
+const VERSION = 11; // 11: ส่งรายการที่ยิงในชีตให้เว็บ · 10.1: ใครยกเลิก (โน้ตในช่องสถานะ) · 10: ส่งแถวที่ยกเลิกในชีตให้เว็บ · 9: เคาต์เตอร์ตามสาขา + Nikke · 8.1: เทียบ SKU ไม่สน 0 นำหน้า
 const SCAN = 'ยิงบาร์โค้ด', CFG = 'ตั้งค่า', CH = 'ช่องทาง';
 const CNT = ' · ';           // ชื่อชีตเคาต์เตอร์: "ยิงบาร์โค้ด กม.9 · Store"
 const cleanName_ = s => String(s).replace(/[\s.]/g, '').toLowerCase();
@@ -480,6 +483,7 @@ function doPost(e) {
     const cf = conf_();
     if (body.act === 'ping') return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), mode: cf.mode, version: VERSION });
     if (body.act === 'cancelled') return json_(cancelled_(body, cf)); // อ่านอย่างเดียว ไม่ต้องรอคิว
+    if (body.act === 'sheetScans') return json_(sheetScans_(body, cf));
     const lock = LockService.getScriptLock();
     lock.waitLock(30000);
     try {
@@ -672,6 +676,33 @@ function cancelled_(body, cf) {
       if (d[i][L.status - 1] !== 'ยกเลิกแล้ว') continue;
       const by = (String(notes[i][0]).match(/ยกเลิกโดย (.+?) ·/) || [])[1] || '';
       rows.push({ ts: tt.getTime(), branch: d[i][1].trim(), sku: norm_(d[i][3]), qty: Number(String(d[i][5]).replace(/,/g, '')) || 0, by: by });
+    }
+  });
+  return { ok: true, mode: cf.mode, rows: rows };
+}
+
+// ================= รายการที่ยิงในชีต → เว็บ =================
+/**
+ * แถว "บันทึกแล้ว" ที่ยิงในชีตเอง (ผู้ยิงไม่ได้ขึ้นต้นว่า "เว็บ") ตั้งแต่ body.since (ms) และไม่เกิน 3 วัน
+ * [{ ts, branch, sku, ch, qty, unit, lot, user, counter }] · unit = ราคา/ชิ้น (เบิกออก) หรือ ทุน/ชิ้น (รับเข้า) ตามที่ชีตคิด
+ */
+function sheetScans_(body, cf) {
+  const OUT = cf.mode === 'OUT', L = layout_(cf), uIdx = OUT ? 15 : 11, rows = [];
+  const cutoff = Math.max(Number(body.since) || 0, Date.now() - 3 * 864e5);
+  scanSheets_().forEach(sh => {
+    const last = sh.getLastRow();
+    if (last < FIRST) return;
+    const n = Math.min(last - FIRST + 1, 1500);
+    const t = sh.getRange(FIRST, 1, n, 1).getValues(), v = sh.getRange(FIRST, 1, n, L.width).getValues(), d = sh.getRange(FIRST, 1, n, L.width).getDisplayValues();
+    const label = countersFor_(sh.getRange('C4').getDisplayValue().trim())[counterOf_(sh) - 1] || '';
+    for (let i = 0; i < n; i++) {
+      const tt = t[i][0];
+      if (!(tt instanceof Date)) continue;
+      if (tt.getTime() < cutoff) break; // ประวัติเรียงใหม่→เก่า
+      const r = d[i];
+      if (r[L.status - 1] !== 'บันทึกแล้ว' || /^เว็บ/.test(r[uIdx])) continue;
+      rows.push({ ts: tt.getTime(), branch: r[1].trim(), sku: norm_(r[3]), ch: r[4].trim(), qty: Number(String(r[5]).replace(/,/g, '')) || 0,
+        unit: Number(v[i][6]) || 0, lot: String(r[L.lot - 1]).trim(), user: r[uIdx].trim(), counter: label });
     }
   });
   return { ok: true, mode: cf.mode, rows: rows };

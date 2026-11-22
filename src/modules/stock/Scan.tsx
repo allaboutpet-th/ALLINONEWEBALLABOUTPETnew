@@ -7,8 +7,9 @@ import { fifo, lotsIn, qtyOf, receiveTarget, search, type SItem, type SLot } fro
 import { Thumb, baht, ease, num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor, type Channel } from './scan/channels';
 import { NegCallout } from './scan/NegCallout';
-import { ScanHistory, type SyncState } from './scan/ScanHistory';
-import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, pullSheetCancels, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
+import { ScanHistory } from './scan/ScanHistory';
+import { SHEET_CANCEL, useSheetSyncState } from './scan/sheetSync';
+import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
 
 interface Line {
   key: string; ts: number; mode: Mode; branch: string; branchName: string; ch: Channel; lot: Lot; item: SItem;
@@ -25,8 +26,6 @@ const lsKeys = (branch: string, n: number) => {
   return { mode: `${p}:mode`, ch: (m: Mode) => `${p}:ch:${m}`, lot: (m: Mode) => `${p}:lot:${m}` };
 };
 const LS_BRANCH = 'aap:scan:branch';
-/** Window event: scans cancelled in the sheet, so open counters drop those lines. */
-const SHEET_CANCEL = 'aap:sheet-cancel';
 const LS_COUNTER = (branch: string) => `aap:scan:${branch}:counter`;
 /** Digits-only code without leading zeros; other codes unchanged. */
 const noZeros = (c: string) => (/^\d+$/.test(c) ? c.replace(/^0+(?=\d)/, '') : c);
@@ -54,7 +53,7 @@ let seq = 0;
  * writes to its own scan sheet. Counters opened once stay mounted so they keep saving while another is in front.
  */
 export function Scan() {
-  const { branchList, items, demo, mutate } = useStock();
+  const { branchList } = useStock();
   const { activeBranch } = useAuth();
   const [branch, setBranchState] = useState<string>(() => ls.get(LS_BRANCH) || activeBranch?.id || branchList[0]?.id || '');
   useEffect(() => { if (!branchList.some((b) => b.id === branch) && branchList[0]) setBranchState(branchList[0].id); }, [branchList, branch]);
@@ -73,38 +72,8 @@ export function Scan() {
   const front = info[key];
   const savedAll = Object.values(info).reduce((s, x) => s + x.saved, 0);
 
-  // Rows cancelled in the scan sheets (tick "ยกเลิก" / type 0 there) → cancel the same scans here: every minute and on return to the tab.
-  const [pulled, setPulled] = useState(0);
-  const [sync, setSync] = useState<SyncState | null>(null);
-  const pullNow = useRef<() => void>(() => {});
-  const itemsRef = useRef(items); itemsRef.current = items;
-  const branchesRef = useRef(branchList); branchesRef.current = branchList;
-  const mutateRef = useRef(mutate); mutateRef.current = mutate;
-  useEffect(() => {
-    if (demo) return;
-    let busy = false;
-    const run = async () => {
-      if (busy || document.hidden) return;
-      if (!itemsRef.current.length) { setSync((o) => ({ at: o?.at ?? 0, status: o?.status ?? {}, checking: false, error: 'รอโหลดสินค้า…' })); return; }
-      busy = true;
-      setSync((o) => ({ at: o?.at ?? 0, status: o?.status ?? {}, checking: true }));
-      try {
-        const { changes: res, status } = await pullSheetCancels(await loadSheetUrls(), itemsRef.current, branchesRef.current);
-        setSync({ at: Date.now(), status, checking: false });
-        if (!res.length) return;
-        mutateRef.current((it) => res.reduce((acc, c) => (c.lotId ? applyParts(acc, c.productId, c.mode, [{ lotId: c.lotId, take: c.qty }], -1) : acc), it));
-        window.dispatchEvent(new CustomEvent(SHEET_CANCEL, { detail: res }));
-        setPulled((n) => n + res.length);
-      } catch (e) {
-        setSync((o) => ({ at: Date.now(), status: o?.status ?? {}, checking: false, error: e instanceof Error ? e.message : 'เช็กชีตไม่สำเร็จ' }));
-      } finally { busy = false; }
-    };
-    pullNow.current = run;
-    const first = window.setTimeout(run, 3000), every = window.setInterval(run, 60000);
-    const onShow = () => { if (!document.hidden) run(); };
-    document.addEventListener('visibilitychange', onShow);
-    return () => { window.clearTimeout(first); window.clearInterval(every); document.removeEventListener('visibilitychange', onShow); };
-  }, [demo]);
+  // Sync with the Google Sheets runs for the whole stock page (Stock.tsx): cancels, sheet scans, stock push.
+  const { sync, checkNow } = useSheetSyncState();
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-stretch gap-2">
@@ -130,7 +99,7 @@ export function Scan() {
         const [b, c] = k.split(':');
         return <div key={k} hidden={k !== key}><Counter id={k} n={Number(c)} branch={b} label={countersFor(nameOf(b))[Number(c) - 1] ?? ''} active={k === key} report={report} /></div>;
       })}
-      {branch && <ScanHistory mode={front?.mode ?? 'out'} branch={branch} refresh={savedAll + pulled} sync={sync} onCheck={() => pullNow.current()} />}
+      {branch && <ScanHistory mode={front?.mode ?? 'out'} branch={branch} refresh={savedAll + (sync?.bump ?? 0)} sync={sync} onCheck={checkNow} />}
     </div>
   );
 }
@@ -145,6 +114,7 @@ function Counter({ id, n, branch, label, active, report }: { id: string; n: numb
   const LS = useMemo(() => lsKeys(branch, n), [branch, n]);
   const { items, branchList, demo, canEdit, mutate, userName } = useStock();
   const { user } = useAuth();
+  const me = userName.replace(/^เว็บ:/, '');
   const [mode, setModeState] = useState<Mode>(() => (ls.get(LS.mode) === 'in' ? 'in' : 'out'));
   const bname = branchList.find((b) => b.id === branch)?.name ?? '';
   const chansOf = (m: Mode) => channelsFor(m === 'out' ? OUT_CHANNELS : IN_CHANNELS, bname);
@@ -285,7 +255,7 @@ function Counter({ id, n, branch, label, active, report }: { id: string; n: numb
       try {
         if (diff > 0) {
           const parts = demo ? demoParts(l, item, diff)
-            : l.mode === 'out' ? await takeOut(item, l.branch, diff, l.ch, l.lot, user?.id ?? null, l.ts) : await putIn(item, l.branch, diff, l.ch, l.lot, user?.id ?? null, l.ts);
+            : l.mode === 'out' ? await takeOut(item, l.branch, diff, l.ch, l.lot, user?.id ?? null, { ts: l.ts, who: me, counter: label }) : await putIn(item, l.branch, diff, l.ch, l.lot, user?.id ?? null, { ts: l.ts, who: me, counter: label });
           editItems((it) => applyParts(it, item.id, l.mode, parts, 1));
           const cur = get(key)!;
           patch(key, { done: cur.done + diff, parts: [...cur.parts, ...parts], state: 'ok', err: undefined });
