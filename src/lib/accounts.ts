@@ -15,15 +15,35 @@ const write = (a: SavedAccount[]) => { try { localStorage.setItem(KEY, JSON.stri
 export const savedAccounts = () => read().sort((a, b) => b.at - a.at);
 
 /** Remember (or refresh) the signed-in account. Called on every sign-in and token refresh. */
-export function rememberAccount(s: Session | null, profile?: { full_name?: string | null; nickname?: string | null; avatar_url?: string | null } | null) {
+export function rememberAccount(s: Session | null, profile?: { id?: string; full_name?: string | null; nickname?: string | null; avatar_url?: string | null } | null) {
   if (!s?.user || !s.refresh_token) return;
   const list = read(), old = list.find((a) => a.id === s.user.id);
+  // Right after a switch the screen can still hold the previous account's profile: only use a profile that is this account's.
+  const p = profile && profile.id === s.user.id ? profile : null;
   const me: SavedAccount = {
     id: s.user.id, email: s.user.email ?? old?.email ?? '', token: s.refresh_token, at: Date.now(),
-    name: profile?.nickname || profile?.full_name || old?.name || s.user.email?.split('@')[0] || '',
-    avatar: profile?.avatar_url ?? old?.avatar ?? null,
+    name: p?.nickname || p?.full_name || old?.name || s.user.email?.split('@')[0] || '',
+    avatar: p ? p.avatar_url ?? null : old?.avatar ?? null,
   };
   write([me, ...list.filter((a) => a.id !== me.id)].slice(0, 8));
+}
+
+/** Fresh name and photo for every remembered account, from their profiles (fixes a photo saved on the wrong account). */
+export async function refreshAccountInfo() {
+  const list = read();
+  if (!list.length) return;
+  const { data } = await supabase.from('profiles').select('id, full_name, nickname, avatar_url').in('id', list.map((a) => a.id));
+  const by = new Map(((data ?? []) as { id: string; full_name: string | null; nickname?: string | null; avatar_url: string | null }[]).map((p) => [p.id, p]));
+  let changed = false;
+  const next = list.map((a) => {
+    const p = by.get(a.id);
+    if (!p) return a;
+    const name = p.nickname || p.full_name || a.name, avatar = p.avatar_url ?? null;
+    if (name === a.name && avatar === a.avatar) return a;
+    changed = true;
+    return { ...a, name, avatar };
+  });
+  if (changed) write(next);
 }
 
 export function forgetAccount(id: string) { write(read().filter((a) => a.id !== id)); }

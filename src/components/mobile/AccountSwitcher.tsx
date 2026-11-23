@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Loader2, LogOut, Plus, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { ACCOUNTS_EVENT, addAccount, forgetAccount, savedAccounts, switchAccount, type SavedAccount } from '@/lib/accounts';
+import { ACCOUNTS_EVENT, addAccount, forgetAccount, refreshAccountInfo, savedAccounts, switchAccount, type SavedAccount } from '@/lib/accounts';
 import { Sheet } from './ui';
 
 /** Accounts remembered on this device: tap to switch at once, add another, forget one, or sign out. */
@@ -11,6 +11,7 @@ export function AccountSwitcher({ open, onClose }: { open: boolean; onClose: () 
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   useEffect(() => { const f = () => setList(savedAccounts()); window.addEventListener(ACCOUNTS_EVENT, f); f(); return () => window.removeEventListener(ACCOUNTS_EVENT, f); }, [open]);
+  useEffect(() => { if (open) refreshAccountInfo().catch(() => {}); }, [open]);
   const me = session?.user?.id;
 
   const go = async (a: SavedAccount) => {
