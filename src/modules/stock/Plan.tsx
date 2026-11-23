@@ -86,10 +86,10 @@ function Reorder() {
       .sort((a, b) => (a.i.brand || '').localeCompare(b.i.brand || '', 'th') || a.daysLeft - b.daysLeft);
   }, [items, sold, branch, cover, company]);
   const companies = useMemo(() => [...new Set(list.map((r) => r.i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => a.localeCompare(b, 'th')), [list]);
-  const cost = list.reduce((s, r) => s + r.order * (r.i.lots.at(-1)?.cost ?? 0), 0);
+  const cost = list.reduce((s, r) => s + r.order * (r.i.lots[r.i.lots.length - 1]?.cost ?? 0), 0);
 
   const exportXlsx = () => {
-    const rows = list.map((r) => ({ บริษัท: r.i.brand, SKU: r.i.sku || r.i.barcode, ชื่อสินค้า: r.i.name, 'ขาย 30 วัน': r.s30, 'เฉลี่ย/วัน': Math.round(r.perDay * 10) / 10, คงเหลือ: r.stock, 'พอขายอีก (วัน)': Number.isFinite(r.daysLeft) ? Math.floor(r.daysLeft) : '', 'ควรสั่ง': r.order, 'ทุน/ชิ้น': r.i.lots.at(-1)?.cost ?? 0 }));
+    const rows = list.map((r) => ({ บริษัท: r.i.brand, SKU: r.i.sku || r.i.barcode, ชื่อสินค้า: r.i.name, 'ขาย 30 วัน': r.s30, 'เฉลี่ย/วัน': Math.round(r.perDay * 10) / 10, คงเหลือ: r.stock, 'พอขายอีก (วัน)': Number.isFinite(r.daysLeft) ? Math.floor(r.daysLeft) : '', 'ควรสั่ง': r.order, 'ทุน/ชิ้น': r.i.lots[r.i.lots.length - 1]?.cost ?? 0 }));
     const ws = utils.json_to_sheet(rows), wb = utils.book_new(); utils.book_append_sheet(wb, ws, 'ใบสั่ง');
     writeFile(wb, `ใบสั่งสินค้า-${branchList.find((b) => b.id === branch)?.name ?? 'ทุกสาขา'}-${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
@@ -179,7 +179,7 @@ function Expiring() {
             <Thumb item={i} size={40} className="!rounded-xl" />
             <div className="min-w-0 flex-1 basis-48">
               <p className="line-clamp-1 text-sm font-semibold text-[var(--ink)]">{i.name}</p>
-              <p className="num text-xs text-[var(--ink-3)]">{b.name} · ล็อต {n.lot || '-'} · คงเหลือ <b className="text-[var(--ink)]">{num(q)}</b></p>
+              <p className="num text-xs text-[var(--ink-3)]">{b.name} · {n.left || '-'} | {n.right || '-'} · คงเหลือ <b className="text-[var(--ink)]">{num(q)}</b></p>
             </div>
             <ExpiryChip date={n.exp} />
             {canEdit && <input type="date" defaultValue={n.exp ?? ''} onChange={(e) => save(i, b.id, e.target.value)} aria-label="แก้วันหมดอายุ" className="h-9 rounded-lg border-0 bg-[var(--bg)] px-2 text-sm ring-1 ring-inset ring-[var(--line)]" />}
