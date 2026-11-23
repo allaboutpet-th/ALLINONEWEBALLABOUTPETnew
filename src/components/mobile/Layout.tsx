@@ -1,6 +1,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Home, Fingerprint, ScanLine, Receipt, User, LayoutGrid, Camera, ChevronDown, Sun, Moon, PanelLeftClose } from 'lucide-react';
+import { Home, Fingerprint, ScanLine, Receipt, User, LayoutGrid, Camera, ChevronDown, Sun, Moon, PanelLeftClose, ArrowLeftRight } from 'lucide-react';
+import { AccountSwitcher } from './AccountSwitcher';
 import { useTheme } from '@/lib/theme';
 import { useBrandLogo } from '@/lib/brand';
 import { useAuth } from '@/lib/auth';
@@ -76,6 +77,7 @@ function SideNav({ current, onNavigate, slim, onSlim }: { current: string; onNav
   const [logo, uploadLogo] = useBrandLogo();
   const [logoErr, setLogoErr] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const [switching, setSwitching] = useState(false);
   const canEditLogo = access.system_settings === 'full';
   const shown = new Set(PRIMARY.map((p) => p.key));
   const [closed, setClosed] = useState<Record<string, boolean>>({});
@@ -163,6 +165,10 @@ function SideNav({ current, onNavigate, slim, onSlim }: { current: string; onNav
           </span>
           {!slim && <span className="min-w-0"><span className="block truncate text-sm font-semibold text-[var(--ink)]">{profile?.full_name ?? ''}</span><span className="block truncate text-xs text-[var(--ink-3)]">{profile?.position ?? 'บัญชีของฉัน'}</span></span>}
         </button>
+        <button onClick={() => setSwitching(true)} aria-label="สลับบัญชี" title="สลับบัญชี / เพิ่มบัญชี" className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--bg)] ${slim ? 'mx-auto' : ''}`}>
+          <ArrowLeftRight size={18} />
+        </button>
+        <AccountSwitcher open={switching} onClose={() => setSwitching(false)} />
         <button onClick={toggleTheme} aria-label="สลับโหมดสว่าง/มืด" title="โหมดสว่าง/มืด" className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink-2)] hover:bg-[var(--bg)] ${slim ? 'mx-auto' : ''}`}>
           <motion.span key={theme} initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</motion.span>
         </button>

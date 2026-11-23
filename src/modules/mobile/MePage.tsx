@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ChevronRight, BadgeCheck, UserRound, History, Receipt, Wallet, Settings, LogOut, Moon, SlidersHorizontal, Palette, Check } from 'lucide-react';
+import { ChevronRight, BadgeCheck, Users, UserRound, History, Receipt, Wallet, Settings, LogOut, Moon, SlidersHorizontal, Palette, Check } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from '@/lib/auth';
 import { useTheme, THEME_PRESETS } from '@/lib/theme';
 import { useNav } from '@/components/mobile/Layout';
 import { MenuGroup, MenuRow, Sheet } from '@/components/mobile/ui';
+import { AccountSwitcher } from '@/components/mobile/AccountSwitcher';
 import { setHash } from '@/lib/hash';
 
 const maskPhone = (p: string | null) => (p && p.length >= 6 ? `${p.slice(0, 2)}*-***-${p.slice(-4)}` : p || '-');
@@ -16,6 +17,7 @@ export function MePage() {
   const preset = THEME_PRESETS.find((p) => p.name === preferences.themePreset) ?? THEME_PRESETS[0];
   const { go } = useNav();
   const [confirm, setConfirm] = useState(false);
+  const [switching, setSwitching] = useState(false);
   if (!profile) return null;
 
   const branch = branches.find((b) => b.id === profile.default_branch_id);
@@ -71,6 +73,7 @@ export function MePage() {
         </MenuGroup>
 
         <MenuGroup>
+          <MenuRow icon={Users} label="สลับบัญชี / เพิ่มบัญชี" onClick={() => setSwitching(true)} />
           <MenuRow icon={LogOut} label="ออกจากระบบ" onClick={() => setConfirm(true)} />
         </MenuGroup>
       </div>
@@ -107,8 +110,9 @@ export function MePage() {
         ))}
       </Sheet>
 
+      <AccountSwitcher open={switching} onClose={() => setSwitching(false)} />
       <Sheet open={confirm} onClose={() => setConfirm(false)} title="ออกจากระบบ?">
-        <p className="text-[var(--ink-2)]">คุณต้องเข้าสู่ระบบใหม่ด้วยอีเมลและรหัสผ่านในครั้งถัดไป</p>
+        <p className="text-[var(--ink-2)]">บัญชีนี้จะถูกเอาออกจากรายการสลับบัญชีในเครื่องนี้ ครั้งหน้าต้องใส่อีเมลและรหัสผ่านใหม่ · ถ้าแค่อยากเปลี่ยนคน ใช้ "สลับบัญชี" แทน</p>
         <div className="mt-5 grid grid-cols-2 gap-3">
           <button onClick={() => setConfirm(false)} className="m-btn m-btn-ghost">ยกเลิก</button>
           <button onClick={() => signOut()} className="m-btn m-btn-danger">ออกจากระบบ</button>

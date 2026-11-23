@@ -10,6 +10,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { REMEMBER_KEY } from './supabase';
+import { rememberAccount, signOutAndForget } from './accounts';
 import type {
   AccessLevel,
   Branch,
@@ -150,6 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
       (async () => {
         setSession(newSession);
+        rememberAccount(newSession); // keep its newest login for quick switching
         if (newSession?.user) {
           await loadProfileAndMeta(newSession.user.id);
         } else {
@@ -203,11 +205,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
+    await signOutAndForget(); // this account leaves the quick-switch list on this device
     setActiveBranchIdState(null);
     localStorage.removeItem(STORAGE_KEY_BRANCH);
     localStorage.removeItem(REMEMBER_KEY);
   }, []);
+
+  // Name and photo for the quick-switch list.
+  useEffect(() => { if (session && profile) rememberAccount(session, profile); }, [session, profile]);
 
   const refreshProfile = useCallback(async () => {
     if (!session?.user) return;

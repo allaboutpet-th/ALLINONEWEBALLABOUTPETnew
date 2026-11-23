@@ -7,6 +7,7 @@ import * as Icons from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
 import { supabase } from '@/lib/supabase';
+import { signOutAndForget } from '@/lib/accounts';
 import { BranchSwitcher } from './BranchSwitcher';
 import { Sidebar } from './Sidebar';
 import { UserGuide } from './UserGuide';
@@ -49,7 +50,7 @@ export function AppShell({ activeModule, onNavigate, children }: AppShellProps) 
   })).filter((g) => g.items.length > 0);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await signOutAndForget();
   };
 
   // Sidebar visibility logic
