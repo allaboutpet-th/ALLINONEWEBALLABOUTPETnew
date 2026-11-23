@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, History, Loader2, Pencil, SlidersHorizontal, Undo2 } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
-import { lotLabel, lotsIn, priceOf, qtyOf, type SItem } from './data';
+import { priceOf, qtyOf, type SItem } from './data';
 import { Thumb, baht, num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS } from './scan/channels';
 import { parseReason } from './scan/reason';
-import { setLotExpiry, withExpiry } from './scan/scanDb';
+import { useNotes } from './notes';
 
 interface Move {
   id: string; created_at: string; movement_type: string; quantity: number; unit_price: number | null; unit_cost: number | null;
@@ -22,14 +22,9 @@ const fee = (name: string) => OUT_CHANNELS.find((c) => c.name === name)?.fee ?? 
  * stock per branch and lot, and every scan in/out (when, who, which branch, which channel).
  */
 export function ProductDetail({ item, onClose, onEdit }: { item: SItem; onClose: () => void; onEdit?: () => void }) {
-  const { branchList, demo, canEdit, mutate } = useStock();
+  const { branchList, demo, canEdit } = useStock();
   const p = priceOf(item);
-  const [expErr, setExpErr] = useState('');
-  const saveExpiry = async (lotId: string, d: string) => {
-    setExpErr('');
-    try { if (!demo) await setLotExpiry(lotId, d || null); mutate((it) => withExpiry(it, item.id, lotId, d || null)); }
-    catch (e) { setExpErr(e instanceof Error ? e.message : 'บันทึกวันหมดอายุไม่สำเร็จ'); }
-  };
+  const notes = useNotes();
   const [moves, setMoves] = useState<Move[]>([]);
   const [loading, setLoading] = useState(!demo);
   const [more, setMore] = useState(false);
@@ -108,25 +103,20 @@ export function ProductDetail({ item, onClose, onEdit }: { item: SItem; onClose:
 
         {/* Stock per branch and lot */}
         <section>
-          {expErr && <p className="mb-2 rounded-lg bg-red-500/10 p-2 text-xs text-[var(--danger)]">{expErr}</p>}
           <h3 className="mb-2 text-sm font-bold text-[var(--ink)]">คงเหลือแต่ละสาขา · รวม <span className={`num ${total < 0 ? 'text-[var(--danger)]' : ''}`}>{num(total)}</span> ชิ้น</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {branchList.map((b) => {
-              const q = qtyOf(item, b.id), lots = lotsIn(item, b.id).filter((l) => l.qty !== 0);
+              const q = qtyOf(item, b.id);
               const pb = perBranch.find((x) => x.id === b.id);
               return (
                 <div key={b.id} className="rounded-xl bg-[var(--bg)] p-2.5 ring-1 ring-inset ring-[var(--line)]">
                   <p className="text-xs font-bold text-[var(--ink-3)]">{b.name}</p>
                   <p className={`num text-2xl font-black ${q < 0 ? 'text-[var(--danger)]' : q === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]'}`}>{num(q)}</p>
-                  {lots.map((l) => (
-                    <div key={l.id} className="mt-1 text-[11px] text-[var(--ink-3)]">
-                      <p className="num truncate">{lotLabel(l)} · {num(l.qty)} ชิ้น</p>
-                      {canEdit
-                        ? <label className="flex items-center gap-1">EXP <input type="date" defaultValue={l.expiry ?? ''} onChange={(e) => saveExpiry(l.id, e.target.value)} aria-label={`วันหมดอายุ ${lotLabel(l)}`}
-                            className="h-7 min-w-0 flex-1 rounded-md border-0 bg-[var(--surface)] px-1 text-[11px] ring-1 ring-inset ring-[var(--line)]" /></label>
-                        : l.expiry && <p className="num">EXP {new Date(l.expiry).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit' })}</p>}
-                    </div>
-                  ))}
+                  {(() => { const n = notes?.get(item.id, b.id); return n && (n.note || n.lot || n.exp) ? (
+                    <button onClick={() => notes!.open(item)} className="mt-1 block w-full text-left text-[11px] text-[var(--ink-3)] hover:underline">
+                      {n.note && <span className="block truncate font-semibold text-amber-700">! {n.note}</span>}
+                      {(n.lot || n.exp) && <span className="num block truncate">ล็อต {n.lot || '-'}{n.exp ? ` · EXP ${new Date(n.exp).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit' })}` : ''}</span>}
+                    </button>) : canEdit && notes ? <button onClick={() => notes.open(item)} className="mt-1 text-[11px] text-[var(--brand-600)] hover:underline">+ หมายเหตุ / ล็อต / EXP</button> : null; })()}
                   {pb && (pb.out > 0 || pb.in > 0) && <p className="num mt-1 text-[11px] font-semibold text-[var(--ink-2)]"><span className="text-red-600">ออก {num(pb.out)}</span> · <span className="text-emerald-600">เข้า {num(pb.in)}</span></p>}
                 </div>
               );

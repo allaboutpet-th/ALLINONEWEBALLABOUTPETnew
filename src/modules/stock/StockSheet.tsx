@@ -1,10 +1,11 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
-import { ExpiryChip, Thumb, baht, num, useStock } from './parts';
+import { Thumb, baht, num, useStock } from './parts';
+import { useNotes } from './notes';
 import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
@@ -22,6 +23,7 @@ const STATUS: { key: Status; label: string; color: string }[] = [
   { key: 'ok', label: 'มีของ', color: '#15803D' },
 ];
 const LS = 'aap:stocksheet';
+const fab = 'grid h-11 w-11 place-items-center rounded-full bg-[var(--surface)]/95 text-[var(--ink-2)] shadow-lg ring-1 ring-[var(--line)] backdrop-blur transition hover:text-[var(--ink)]';
 const load = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') as Partial<{ status: Status; company: string; view: string; prices: boolean; sort: Sort; layout: Layout }>; } catch { return {}; } };
 
 const statusOf = (i: SItem, b: string | null): Exclude<Status, 'all'> => {
@@ -86,6 +88,29 @@ export function StockSheet() {
     return keys.map((k) => ({ name: k, rows: m.get(k)! }));
   }, [shown, dq, sort]);
   const totals = useMemo(() => ({ qty: shown.reduce((s, i) => s + qtyOf(i, vb), 0), value: shown.reduce((s, i) => s + valueOf(i, vb), 0) }), [shown, vb]);
+
+  // ---------- quick moves: top / bottom / a company, and sideways in the table ----------
+  const tableRef = useRef<HTMLDivElement>(null);
+  const [goto, setGoto] = useState<number | 'end' | null>(null);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const jump = (gi: number) => {
+    const before = groups.slice(0, gi).reduce((t, g) => t + g.rows.length + 1, 0);
+    setLimit((l) => Math.max(l, before + 80)); setGoto(gi); setJumpOpen(false);
+  };
+  const toTop = () => { window.scrollTo({ top: 0, behavior: 'smooth' }); tableRef.current?.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const toEnd = () => { setLimit(shown.length + groups.length + 10); setGoto('end'); };
+  useEffect(() => {
+    if (goto === null) return;
+    const t = window.setTimeout(() => {
+      if (goto === 'end') {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+        const el = tableRef.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      } else document.getElementById(`stk-grp-${goto}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setGoto(null);
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [goto, limit]);
+  const side = (d: number) => tableRef.current?.scrollBy({ left: d, behavior: 'smooth' });
 
   // Render rows a batch at a time; more appear while scrolling.
   useEffect(() => {
@@ -243,7 +268,7 @@ export function StockSheet() {
             const rows = isClosed ? [] : g.rows.slice(0, Math.max(0, budget));
             budget -= rows.length + 1;
             return (
-              <section key={g.name}>
+              <section key={g.name} id={`stk-grp-${groups.indexOf(g)}`} className="scroll-mt-[210px]">
                 <button onClick={() => setClosed((st) => { const n = new Set(st); if (n.has(g.name)) n.delete(g.name); else n.add(g.name); return n; })}
                   className="mb-2 flex w-full items-center gap-2 rounded-xl bg-[#8E7CC3] px-4 py-2.5 text-left text-base font-black text-white shadow-sm">
                   <ChevronDown size={18} className={`transition-transform ${isClosed ? '-rotate-90' : ''}`} />บริษัท {g.name}
@@ -262,7 +287,7 @@ export function StockSheet() {
         </div>
       ) : (
       <div className="overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
-        <div className="max-h-[calc(100dvh-210px)] overflow-auto overscroll-contain">
+        <div ref={tableRef} className="max-h-[calc(100dvh-210px)] overflow-auto overscroll-contain [scrollbar-width:auto]">
           <table className="w-full min-w-max border-separate border-spacing-0 text-sm">
             <thead className="sticky top-0 z-20">
               <tr className="text-xs font-bold text-white">
@@ -287,7 +312,7 @@ export function StockSheet() {
                 const rows = isClosed ? [] : g.rows.slice(0, Math.max(0, budget));
                 budget -= rows.length + 1;
                 return [
-                  <tr key={`g-${g.name}`}>
+                  <tr key={`g-${g.name}`} id={`stk-grp-${groups.indexOf(g)}`} className="scroll-mt-10">
                     <td colSpan={cols} className="border-b border-[var(--line)] bg-[#EDE9FE] p-0 dark:bg-[#2E1065]">
                       <button onClick={() => setClosed((s) => { const n = new Set(s); if (n.has(g.name)) n.delete(g.name); else n.add(g.name); return n; })}
                         className="sticky left-0 flex items-center gap-2 px-3 py-2 text-left text-sm font-black text-[#4C1D95] dark:text-[#DDD6FE]">
@@ -307,6 +332,29 @@ export function StockSheet() {
       </div>
       )}
 
+      {/* Quick moves: a floating column at the bottom right (above the phone's bottom bar) */}
+      <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+92px)] right-3 z-40 flex flex-col items-end gap-1.5 lg:bottom-6 lg:right-6">
+        {jumpOpen && (
+          <div className="mb-1 max-h-[55vh] w-64 overflow-auto rounded-2xl bg-[var(--surface)] p-1 shadow-xl ring-1 ring-[var(--line)]">
+            <p className="px-3 py-2 text-xs font-bold text-[var(--ink-3)]">ไปที่บริษัท</p>
+            {groups.map((g, gi) => (
+              <button key={g.name} onClick={() => jump(gi)} className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-[var(--bg)]">
+                <span className="truncate font-semibold text-[var(--ink)]">{g.name}</span><span className="num shrink-0 text-xs text-[var(--ink-3)]">{g.rows.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {layout === 'rows' && (
+          <div className="flex gap-1.5">
+            <button onClick={() => side(-400)} aria-label="เลื่อนซ้าย" title="เลื่อนตารางไปซ้าย" className={fab}><ChevronLeft size={20} /></button>
+            <button onClick={() => side(400)} aria-label="เลื่อนขวา" title="เลื่อนตารางไปขวา" className={fab}><ChevronRight size={20} /></button>
+          </div>
+        )}
+        <button onClick={toTop} aria-label="ขึ้นบนสุด" title="ขึ้นบนสุด" className={fab}><ArrowUpToLine size={19} /></button>
+        <button onClick={() => setJumpOpen((o) => !o)} aria-label="ไปที่บริษัท" title="ไปที่บริษัท" className={`${fab} ${jumpOpen ? '!bg-[var(--ink)] !text-[var(--surface)]' : ''}`}><Building2 size={19} /></button>
+        <button onClick={toEnd} aria-label="ลงล่างสุด" title="ลงล่างสุด" className={fab}><ArrowDownToLine size={19} /></button>
+      </div>
+
       {finding && <ImageFinder onClose={() => setFinding(false)} />}
       {importing && <HistoryImport onClose={() => setImporting(false)} />}
       {opened && <ProductDetail item={opened} onClose={() => setOpenId(null)} onEdit={canEdit ? () => { setOpenId(null); edit(opened); } : undefined} />}
@@ -324,6 +372,18 @@ export function StockSheet() {
 }
 
 type PriceKey = 'cost' | 'store' | 'shopee' | 'lazada' | 'tiktok';
+
+/** "!" when a branch has a หมายเหตุ for this product (only the viewed branch when one is picked); tap to read or edit. */
+function NoteFlag({ i, view, branches }: { i: SItem; view: string; branches: { id: string; name: string }[] }) {
+  const notes = useNotes();
+  if (!notes) return null;
+  const on = notes.noted(i.id).filter((b) => !view || b === view);
+  if (!on.length) return null;
+  return (
+    <button onClick={() => notes.open(i)} title={on.map((b) => `${branches.find((x) => x.id === b)?.name}: ${notes.get(i.id, b).note}`).join('\n')} aria-label="ดูหมายเหตุ"
+      className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-amber-400 px-1 text-xs font-black text-white">!{on.length > 1 ? on.length : ''}</button>
+  );
+}
 
 /** SKU you can tap to copy (shows "คัดลอกแล้ว" for a moment). */
 function CopySku({ code, className = '' }: { code: string; className?: string }) {
@@ -359,6 +419,7 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
       <td className={`sticky left-[52px] z-[5] ${td} w-[150px] max-w-[150px] px-2 py-1 sm:w-auto sm:max-w-[300px]`}>
         <div className="flex items-center gap-1">
           <div className="min-w-0 sm:min-w-[150px]"><button onClick={onOpen} className="text-left hover:underline"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span></button><CopySku code={i.sku || i.barcode} className="text-[10px] sm:hidden" /></div>
+          <NoteFlag i={i} view={view} branches={branches} />
           {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="ml-auto shrink-0 rounded-md p-1 text-[var(--ink-3)] opacity-0 hover:bg-[var(--bg)] hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100"><Pencil size={13} /></button>}
         </div>
       </td>
@@ -395,15 +456,25 @@ function Card({ i, prices, branches, view, canEdit, onAudit, onEdit, onOpen }: {
   const st = statusOf(i, vb), stUi = STATUS.find((s) => s.key === st)!;
   const label = st === 'out' ? 'สินค้าหมด' : st === 'neg' ? 'ติดลบ' : st === 'low' ? 'ใกล้หมด' : 'มีของ';
   const m = (v: number) => (v ? v.toLocaleString('th-TH', { maximumFractionDigits: 2 }) : '—');
-  // Lots that still hold stock here, soonest expiry first: the sheet's "ล็อต / EXP" line.
-  const lots = i.lots.filter((l) => (!vb || l.branch_id === vb) && l.qty > 0).sort((a, b) => (a.expiry ?? '9999').localeCompare(b.expiry ?? '9999'));
-  const next = lots[0];
+  // Hand-written card notes (the sheet's ล็อต / EXP cells and หมายเหตุ): the viewed branch, else the first branch that has one.
+  const notes = useNotes();
+  const bn = (bid: string) => branches.find((b) => b.id === bid)?.name ?? '';
+  const withNote = notes ? (vb ? [vb] : branches.map((b) => b.id)).filter((bid) => { const n = notes.get(i.id, bid); return n.lot || n.exp; }) : [];
+  const shownNote = withNote[0] ? notes!.get(i.id, withNote[0]) : null;
+  const flagged = notes ? notes.noted(i.id).filter((bid) => !vb || bid === vb) : [];
+  const box = notes?.box(i.id) ?? '';
+  const exp = shownNote?.exp ? new Date(shownNote.exp).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '';
+  const expDays = shownNote?.exp ? Math.ceil((new Date(shownNote.exp).getTime() - Date.now()) / 864e5) : null;
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md">
       <div className="relative aspect-[4/3] bg-white p-2">
         <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="block h-full w-full"><Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" /></button>
         {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-[var(--ink-2)] opacity-0 shadow ring-1 ring-black/5 transition group-hover:opacity-100 hover:text-[var(--ink)] focus:opacity-100"><Pencil size={14} /></button>}
       </div>
+      {/* ขนาดกล่อง: the row the sheet leaves under the photo */}
+      <button onClick={() => notes?.open(i)} className="border-t border-[var(--line)] px-2 py-1 text-center text-[11px] text-[var(--ink-3)] hover:bg-[var(--bg)]">
+        {box ? <>ขนาดกล่อง <b className="text-[var(--ink-2)]">{box}</b></> : <span className="opacity-60">+ ขนาดกล่อง</span>}
+      </button>
 
       <div className="flex flex-1 flex-col">
         {/* name + SKU */}
@@ -423,7 +494,11 @@ function Card({ i, prices, branches, view, canEdit, onAudit, onEdit, onOpen }: {
         )}
 
         {/* the big count */}
-        <div className="border-t border-[var(--line)] py-2 text-center">
+        <div className="relative border-t border-[var(--line)] py-2 text-center">
+          {flagged.length > 0 && (
+            <button onClick={() => notes?.open(i)} title={flagged.map((bid) => `${bn(bid)}: ${notes!.get(i.id, bid).note}`).join('\n')} aria-label="ดูหมายเหตุ"
+              className="absolute left-2 top-2 grid h-7 min-w-7 place-items-center rounded-full bg-amber-400 px-1.5 text-sm font-black text-white shadow">!{flagged.length > 1 ? flagged.length : ''}</button>
+          )}
           <p className="num text-4xl font-black leading-none" style={{ color: st === 'ok' ? 'var(--ink)' : stUi.color }}>{num(total)}</p>
           <p className="mt-1 text-[11px] text-[var(--ink-3)]">{vb ? `สาขา ${branches.find((b) => b.id === vb)?.name ?? ''}` : 'รวมทุกสาขา'}</p>
         </div>
@@ -444,12 +519,14 @@ function Card({ i, prices, branches, view, canEdit, onAudit, onEdit, onOpen }: {
         {/* status + lot / EXP */}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-1 border-t border-[var(--line)] px-2 py-1.5">
           <span className="rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ color: stUi.color, background: `color-mix(in srgb, ${stUi.color} 12%, transparent)` }}>{label}</span>
-          {next ? (
-            <span className="flex min-w-0 items-center gap-1 text-[11px] text-[var(--ink-3)]">
-              <span className="truncate" title={lots.map((l) => `${l.name} (${l.qty})`).join(', ')}>ล็อต {next.name}{lots.length > 1 ? ` +${lots.length - 1}` : ''}</span>
-              <ExpiryChip date={next.expiry} />
-            </span>
-          ) : <span className="text-[11px] text-[var(--ink-3)]">ไม่มีล็อตที่มีของ</span>}
+          <button onClick={() => notes?.open(i)} title={withNote.map((bid) => { const n = notes!.get(i.id, bid); return `${bn(bid)}: ล็อต ${n.lot || '-'} · EXP ${n.exp ?? '-'}`; }).join('\n')}
+            className="flex min-w-0 items-center gap-1 rounded-md px-1 text-[11px] text-[var(--ink-3)] hover:bg-[var(--bg)]">
+            {shownNote ? <>
+              <span className="truncate">{!vb && withNote.length > 0 ? `${bn(withNote[0])} · ` : ''}ล็อต {shownNote.lot || '-'}</span>
+              {exp && <span className={`whitespace-nowrap font-semibold ${expDays !== null && expDays <= 30 ? 'text-[var(--danger)]' : expDays !== null && expDays <= 90 ? 'text-amber-600' : ''}`}>EXP {exp}</span>}
+              {withNote.length > 1 && <span>+{withNote.length - 1}</span>}
+            </> : <span className="opacity-60">+ ล็อต / EXP</span>}
+          </button>
         </div>
       </div>
     </article>

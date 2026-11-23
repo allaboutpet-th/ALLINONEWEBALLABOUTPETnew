@@ -3,9 +3,10 @@ import { ArrowRight, CalendarClock, Download, Loader2, PackageSearch, RefreshCw,
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { daysTo, lotLabel, qtyOf, type SItem } from './data';
+import { daysTo, qtyOf, type SItem } from './data';
 import { ExpiryChip, FindProduct, Thumb, baht, num, useStock } from './parts';
-import { applyParts, setLotExpiry, transferStock, withExpiry } from './scan/scanDb';
+import { applyParts, transferStock } from './scan/scanDb';
+import { SQL_HINT, useNotes } from './notes';
 
 type Sub = 'reorder' | 'expiry' | 'transfer';
 const SUBS: { key: Sub; label: string; icon: typeof Truck }[] = [
@@ -140,49 +141,54 @@ function Reorder() {
 
 // ---------- ใกล้หมดอายุ ----------
 
-/** Lots that still hold stock and expire within N days (or already have), soonest first. Expiry can be fixed right here. */
+/** Products whose card EXP (per branch, hand-written) falls within N days or has passed, soonest first. Edit right here. */
 function Expiring() {
-  const { items, branchList, canEdit, demo, mutate } = useStock();
+  const { items, branchList, canEdit } = useStock();
+  const notes = useNotes();
   const [days, setDays] = useState(() => Number(ls.get('aap:plan:days')) || 60);
   const [branch, setBranch] = useState('');
+  const [onlyStock, setOnlyStock] = useState(true);
   const [err, setErr] = useState('');
-  const rows = useMemo(() => items.flatMap((i) => i.lots.filter((l) => l.qty > 0 && l.expiry && (!branch || l.branch_id === branch) && daysTo(l.expiry) <= days).map((l) => ({ i, l, d: daysTo(l.expiry!) })))
-    .sort((a, b) => a.d - b.d), [items, days, branch]);
-  const noExp = useMemo(() => items.reduce((s, i) => s + i.lots.filter((l) => l.qty > 0 && !l.expiry && (!branch || l.branch_id === branch)).length, 0), [items, branch]);
-  const save = async (itemId: string, lotId: string, d: string) => {
+  const rows = useMemo(() => !notes ? [] : items.flatMap((i) => branchList.filter((b) => !branch || b.id === branch).map((b) => ({ i, b, n: notes.get(i.id, b.id), q: qtyOf(i, b.id) }))
+    .filter((r) => r.n.exp && daysTo(r.n.exp) <= days && (!onlyStock || r.q > 0)).map((r) => ({ ...r, d: daysTo(r.n.exp!) })))
+    .sort((a, b) => a.d - b.d), [items, days, branch, branchList, notes, onlyStock]);
+  const save = async (i: SItem, b: string, d: string) => {
+    if (!notes) return;
     setErr('');
-    try { if (!demo) await setLotExpiry(lotId, d || null); mutate((it) => withExpiry(it, itemId, lotId, d || null)); } catch (e) { setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'); }
+    try { await notes.save(i.id, b, { ...notes.get(i.id, b), exp: d || null }); } catch (e) { setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'); }
   };
-  const value = rows.reduce((s, r) => s + r.l.qty * r.l.cost, 0);
   return (
     <div className="space-y-3">
       <div className={`${card} flex flex-wrap items-center gap-2 p-3`}>
         <label className="flex items-center gap-1.5 text-sm text-[var(--ink-2)]">หมดอายุภายใน
           <select value={days} onChange={(e) => { setDays(Number(e.target.value)); ls.set('aap:plan:days', e.target.value); }} className={sel}>
-            {[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} วัน</option>)}
+            {[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d} วัน</option>)}
           </select>
         </label>
         <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="สาขา" className={sel}>
           <option value="">ทุกสาขา</option>{branchList.map((b) => <option key={b.id} value={b.id}>สาขา {b.name}</option>)}
         </select>
-        <p className="ml-auto text-sm text-[var(--ink-2)]"><b>{num(rows.length)}</b> ล็อต · ทุนรวม <b>{baht(value)}</b></p>
+        <label className="flex items-center gap-1.5 text-sm text-[var(--ink-2)]"><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} className="h-4 w-4 rounded" />เฉพาะที่ยังมีของ</label>
+        <p className="ml-auto text-sm text-[var(--ink-2)]"><b>{num(rows.length)}</b> รายการ</p>
       </div>
+      {notes?.missing && <p className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">{SQL_HINT}</p>}
       {err && <p className="rounded-xl bg-red-500/10 p-3 text-sm text-[var(--danger)]">{err}</p>}
       <div className={`${card} divide-y divide-[var(--line)]`}>
-        {rows.map(({ i, l, d }) => (
-          <div key={l.id} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${d < 0 ? 'bg-red-500/5' : ''}`}>
+        {rows.map(({ i, b, n, q, d }) => (
+          <div key={`${i.id}:${b.id}`} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${d < 0 ? 'bg-red-500/5' : ''}`}>
             <Thumb item={i} size={40} className="!rounded-xl" />
             <div className="min-w-0 flex-1 basis-48">
               <p className="line-clamp-1 text-sm font-semibold text-[var(--ink)]">{i.name}</p>
-              <p className="num text-xs text-[var(--ink-3)]">{branchList.find((b) => b.id === l.branch_id)?.name} · {lotLabel(l)} · เหลือ <b className="text-[var(--ink)]">{num(l.qty)}</b> ชิ้น</p>
+              <p className="num text-xs text-[var(--ink-3)]">{b.name} · ล็อต {n.lot || '-'} · คงเหลือ <b className="text-[var(--ink)]">{num(q)}</b></p>
             </div>
-            <ExpiryChip date={l.expiry} />
-            {canEdit && <input type="date" defaultValue={l.expiry ?? ''} onChange={(e) => save(i.id, l.id, e.target.value)} aria-label="แก้วันหมดอายุ" className="h-9 rounded-lg border-0 bg-[var(--bg)] px-2 text-sm ring-1 ring-inset ring-[var(--line)]" />}
+            <ExpiryChip date={n.exp} />
+            {canEdit && <input type="date" defaultValue={n.exp ?? ''} onChange={(e) => save(i, b.id, e.target.value)} aria-label="แก้วันหมดอายุ" className="h-9 rounded-lg border-0 bg-[var(--bg)] px-2 text-sm ring-1 ring-inset ring-[var(--line)]" />}
+            <button onClick={() => notes?.open(i)} className="min-h-[36px] rounded-lg px-2 text-xs font-semibold text-[var(--brand-600)] hover:bg-[var(--bg)]">หมายเหตุ/ล็อต</button>
           </div>
         ))}
-        {rows.length === 0 && <p className="px-4 py-10 text-center text-sm text-[var(--ink-3)]">ไม่มีล็อตที่หมดอายุภายใน {days} วัน</p>}
+        {rows.length === 0 && <p className="px-4 py-10 text-center text-sm text-[var(--ink-3)]">ไม่มีสินค้าที่หมดอายุภายใน {days} วัน</p>}
       </div>
-      {noExp > 0 && <p className="px-1 text-xs text-[var(--ink-3)]">อีก {num(noExp)} ล็อตที่มีของยังไม่ได้ใส่วันหมดอายุ · ใส่ได้ที่การ์ดสินค้า (กดรูป → คงเหลือแต่ละสาขา → EXP)</p>}
+      <p className="px-1 text-xs text-[var(--ink-3)]">วันหมดอายุมาจากช่อง EXP ในการ์ดสินค้า (แยกตามสาขา) · ใส่ได้ที่การ์ด (ช่อง "+ ล็อต / EXP") หรือในหน้ารายละเอียดสินค้า</p>
     </div>
   );
 }

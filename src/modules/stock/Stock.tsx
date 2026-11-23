@@ -13,6 +13,7 @@ import { StockSheet } from './StockSheet';
 import { BuddySheet } from './BuddySheet';
 import { DailySummary } from './DailySummary';
 import { Plan } from './Plan';
+import { NotesProvider } from './notes';
 import { SheetSyncCtx, useSheetSync } from './scan/sheetSync';
 
 type Tab = 'scan' | 'sheet' | 'buddy' | 'summary' | 'plan';
@@ -101,6 +102,7 @@ export function Stock() {
     <MotionConfig reducedMotion="user">
       <StockCtx.Provider value={api}>
       <SheetSyncCtx.Provider value={sheetSync}>
+      <NotesProvider on={!demo && !loading}>
         <div className="space-y-4">
           <header className="flex items-center justify-between gap-3">
             <h1 className="text-2xl font-bold text-[var(--ink)]">สต็อกสินค้า</h1>
@@ -149,6 +151,7 @@ export function Stock() {
         </div>
 
         {editing !== undefined && <ProductForm item={editing} onClose={() => setEditing(undefined)} />}
+      </NotesProvider>
       </SheetSyncCtx.Provider>
       </StockCtx.Provider>
     </MotionConfig>
