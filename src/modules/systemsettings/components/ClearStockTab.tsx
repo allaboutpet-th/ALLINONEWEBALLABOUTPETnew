@@ -3,6 +3,7 @@ import { AlertTriangle, Zap, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { Card, CardBody, Button, Modal } from '@/components/ui';
+import { pushStockNow } from '@/modules/stock/scan/sheetSync';
 
 export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
   const { activeBranch, branches, user } = useAuth();
@@ -11,7 +12,7 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
   const [confirmText, setConfirmText] = useState('');
   const [showConfirm, setShowConfirm] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [result, setResult] = useState<{ affected: number } | null>(null);
+  const [result, setResult] = useState<{ affected: number; sheet?: { ok: boolean; msg: string } } | null>(null);
   const [affectedCount, setAffectedCount] = useState<number | null>(null);
 
   const CONFIRM_PHRASE = 'CLEAR ALL STOCK';
@@ -47,7 +48,9 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
         p_old_value: JSON.stringify({ scope, branch_id: scope === 'single' ? selectedBranchId : null, lots_cleared: n }),
         p_new_value: JSON.stringify({ cleared_at: new Date().toISOString(), cleared_by: user?.id }),
       });
-      setResult({ affected: n });
+      // The stock file follows: write the (now 0) counts over it, all branches.
+      const sheet = await pushStockNow(branches.filter((b) => b.is_active).map((b) => ({ id: b.id, name: b.name })));
+      setResult({ affected: n, sheet });
       setShowConfirm(false);
       setConfirmText('');
     } catch {
@@ -127,6 +130,7 @@ export function ClearStockTab({ canEdit }: { canEdit: boolean }) {
                   {result.affected >= 0 ? `ล้างสต๊อกเรียบร้อย — ตั้งเป็น 0 แล้ว ${result.affected} ล็อต` : 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง'}
                 </p>
                 <p className="text-sm text-surface-400">บันทึก audit log แล้ว</p>
+                {result.sheet && <p className={`text-sm ${result.sheet.ok ? 'text-success-600' : 'text-error-600'}`}>Google Sheet: {result.sheet.msg}</p>}
               </div>
             </div>
           </CardBody>

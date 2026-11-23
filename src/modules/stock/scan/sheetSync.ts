@@ -202,3 +202,30 @@ export function useSheetSync(on: boolean, items: SItem[], branches: { id: string
   const checkNow = useCallback(() => run.current(), []);
   return { sync, checkNow };
 }
+
+/**
+ * Write the database's stock over the stock file right now, from anywhere (no stock page needed): every product,
+ * every branch. Used after ล้างสต๊อก so the sheet goes to 0 too. Needs the stock-page sheet link and Apps Script v8+.
+ */
+export async function pushStockNow(branches: { id: string; name: string }[]): Promise<{ ok: boolean; msg: string }> {
+  const urls = await loadSheetUrls();
+  const url = (urls.out || urls.in).trim();
+  if (!url) return { ok: false, msg: 'ยังไม่ได้เชื่อมชีต (หน้า ยิงสินค้า → ⚙)' };
+  const products: { id: string; sku: string | null; barcode: string | null }[] = [];
+  for (let k = 0; ; k += 1000) {
+    const { data, error } = await supabase.from('products').select('id, sku, barcode').neq('status', 'inactive').order('id').range(k, k + 999);
+    if (error) return { ok: false, msg: error.message };
+    products.push(...((data ?? []) as typeof products));
+    if (!data || data.length < 1000) break;
+  }
+  const counts = await freshCounts();
+  const rows: StockRow[] = products.filter((p) => p.sku || p.barcode).map((p) => ({
+    sku: (p.sku || p.barcode)!, alt: p.sku && p.barcode && p.barcode !== p.sku ? p.barcode : '',
+    qty: Object.fromEntries(branches.map((b) => [b.name, counts.get(p.id)?.get(b.id) ?? 0])),
+  }));
+  try {
+    const r = await postSheet(url, { act: 'syncStock', rows });
+    ls.set(PUSH_KEY, '');
+    return { ok: true, msg: `ไฟล์สต๊อกอัปเดตแล้ว ${r.updated ?? 0} สินค้า (เปลี่ยน ${r.changed ?? 0} ช่อง)` };
+  } catch (e) { return { ok: false, msg: e instanceof Error ? e.message : 'ส่งยอดไม่สำเร็จ' }; }
+}
