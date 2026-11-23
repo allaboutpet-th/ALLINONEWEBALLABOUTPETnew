@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
@@ -10,6 +10,7 @@ import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
 import { HistoryImport } from './HistoryImport';
+import { TIERS, tierUi, useSalesTiers, type Tier } from './salesClass';
 import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet, type StockRow } from './scan/scanDb';
 
 type Status = 'all' | 'neg' | 'out' | 'low' | 'ok';
@@ -48,6 +49,9 @@ export function StockSheet() {
   const [showBox, setShowBox] = useState(saved.showBox ?? true);
   const [sort, setSort] = useState<Sort>(saved.sort ?? 'name');
   const [layout, setLayout] = useState<Layout>(saved.layout ?? 'rows');
+  const [tierSel, setTierSel] = useState<'' | Tier>('');
+  const [tools, setTools] = useState(false);
+  const tiers = useSalesTiers(true);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(120);
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -64,7 +68,7 @@ export function StockSheet() {
 
   useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ status, company, view, prices, showBox, sort, layout })); } catch { /* private mode */ } }, [status, company, view, prices, showBox, sort, layout]);
   useEffect(() => { loadSheetUrls().then((u) => { urls.current = u; }).catch(() => {}); }, []);
-  useEffect(() => { setLimit(120); }, [dq, status, company, view, sort]);
+  useEffect(() => { setLimit(120); }, [dq, status, company, view, sort, tierSel]);
   useEffect(() => { if (toast) { const t = window.setTimeout(() => setToast(null), 3500); return () => window.clearTimeout(t); } }, [toast]);
 
   const vb = view || null;
@@ -75,11 +79,16 @@ export function StockSheet() {
     for (const i of base) c[statusOf(i, vb)]++;
     return c;
   }, [base, vb]);
+  const tierCounts = useMemo(() => {
+    const c: Record<Tier, number> = { best: 0, mid: 0, dead: 0 };
+    for (const i of base) { const t = tiers.tier(i.id, vb, qtyOf(i, vb)); if (t) c[t]++; }
+    return c;
+  }, [base, tiers, vb]);
   const shown = useMemo(() => {
-    const list = base.filter((i) => status === 'all' || statusOf(i, vb) === status);
+    const list = base.filter((i) => (status === 'all' || statusOf(i, vb) === status) && (!tierSel || tiers.tier(i.id, vb, qtyOf(i, vb)) === tierSel));
     if (sort !== 'name') list.sort((a, b) => (sort === 'low' ? qtyOf(a, vb) - qtyOf(b, vb) : qtyOf(b, vb) - qtyOf(a, vb)));
     return list;
-  }, [base, status, sort, vb]);
+  }, [base, status, sort, vb, tierSel, tiers]);
   // Group by company (searching keeps best matches first inside each group).
   const groups = useMemo(() => {
     const m = new Map<string, SItem[]>();
@@ -225,7 +234,13 @@ export function StockSheet() {
               {s.label}<span className={`num rounded-full px-1.5 text-xs ${status === s.key ? 'bg-white/25' : 'bg-[var(--surface)]'}`}>{num(counts[s.key])}</span>
             </button>
           ))}
-          <span className="ml-auto flex flex-wrap items-center gap-1">
+          <select value={tierSel} onChange={(e) => setTierSel(e.target.value as '' | Tier)} aria-label="ยอดขาย" title="ขายดี = ยิงออก 15 ครั้งขึ้นไปใน 30 วัน · ปานกลาง = มียิงออกใน 2 เดือน · ค้างคลัง = ไม่มียิงออกเลย 2 เดือน (ไม่นับขายบัดดี้/Nikke/โอน/ออดิต)"
+            className={`h-9 rounded-full border-0 pl-3 pr-7 text-sm font-semibold ring-1 ring-inset ${tierSel ? 'text-white ring-0' : 'bg-[var(--bg)] text-[var(--ink-2)] ring-[var(--line)]'}`} style={tierSel ? { background: tierUi(tierSel).color } : undefined}>
+            <option value="">ยอดขาย: ทั้งหมด</option>
+            {TIERS.map((t) => <option key={t.key} value={t.key}>{t.label} ({tiers.ready ? num(tierCounts[t.key]) : '…'})</option>)}
+          </select>
+          <button onClick={() => setTools((v) => !v)} aria-expanded={tools} className="ml-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--bg)] px-3 text-sm font-semibold text-[var(--ink-2)] sm:hidden"><SlidersHorizontal size={15} />เครื่องมือ</button>
+          <span className={`${tools ? 'flex' : 'hidden sm:flex'} w-full flex-wrap items-center gap-1 sm:ml-auto sm:w-auto`}>
             <span className="mr-1 inline-flex rounded-xl bg-[var(--bg)] p-0.5 ring-1 ring-inset ring-[var(--line)]" role="radiogroup" aria-label="มุมมอง">
               {([['rows', 'แถว', Rows3], ['cards', 'ภาพใหญ่', LayoutGrid]] as const).map(([k, label, Icon]) => (
                 <button key={k} role="radio" aria-checked={layout === k} onClick={() => setLayout(k)}
@@ -252,7 +267,7 @@ export function StockSheet() {
       {negBlocked && <NegCallout onClose={() => setNegBlocked(false)} />}
 
       {/* Summary */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 [&>div]:min-w-[132px] [&>div]:flex-1 sm:[&>div]:min-w-0">
         {[['รายการ', num(shown.length)], ['คงเหลือรวม', `${num(totals.qty)} ชิ้น`], ['มูลค่าทุน', baht(Math.round(totals.value))], ['ติดลบ / หมด', `${num(counts.neg)} / ${num(counts.out)}`]].map(([k, v]) => (
           <div key={k} className="rounded-2xl bg-[var(--surface)] px-3 py-2 ring-1 ring-inset ring-[var(--line)]">
             <p className="text-xs font-semibold text-[var(--ink-3)]">{k}</p><p className="num truncate text-lg font-black text-[var(--ink)]">{v}</p>
@@ -279,9 +294,9 @@ export function StockSheet() {
                   <span className="num ml-auto text-sm font-semibold text-white/85">{g.rows.length} รายการ · {num(g.rows.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span>
                 </button>
                 {rows.length > 0 && (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] sm:gap-3">
                     {rows.map((i) => <Card key={i.id} i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
-                      onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} />)}
+                      onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />)}
                   </div>
                 )}
               </section>
@@ -326,7 +341,7 @@ export function StockSheet() {
                     </td>
                   </tr>,
                   ...rows.map((i, n) => <Row key={i.id} i={i} zebra={n % 2 === 1} prices={prices} branches={branchList} view={view} canEdit={canEdit}
-                    onAudit={(b, v) => run(audit(i, b, v))} onPrice={(k, v) => run(setPrice(i, k, v))} onMin={(v) => run(setMin(i, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} />),
+                    onAudit={(b, v) => run(audit(i, b, v))} onPrice={(k, v) => run(setPrice(i, k, v))} onMin={(v) => run(setMin(i, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />),
                 ];
               })}
             </tbody>
@@ -407,9 +422,9 @@ function CopySku({ code, className = '' }: { code: string; className?: string })
   );
 }
 
-function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMin, onEdit, onOpen }: {
+function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMin, onEdit, onOpen, tier }: {
   i: SItem; zebra: boolean; prices: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
-  onAudit: (b: string, v: number) => Promise<unknown>; onPrice: (k: PriceKey, v: number) => Promise<unknown>; onMin: (v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void;
+  onAudit: (b: string, v: number) => Promise<unknown>; onPrice: (k: PriceKey, v: number) => Promise<unknown>; onMin: (v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void; tier: Tier | null;
 }) {
   const p = priceOf(i);
   const total = qtyOf(i, null);
@@ -424,7 +439,8 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
         <div className="flex items-center gap-1">
           <div className="min-w-0 sm:min-w-[150px]"><button onClick={onOpen} className="text-left hover:underline"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span></button><CopySku code={i.sku || i.barcode} className="text-[10px] sm:hidden" /></div>
           <NoteFlag i={i} view={view} branches={branches} />
-          {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="ml-auto shrink-0 rounded-md p-1 text-[var(--ink-3)] opacity-0 hover:bg-[var(--bg)] hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100"><Pencil size={13} /></button>}
+          {tier && <span title={tierUi(tier).label} className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: tierUi(tier).color }} />}
+        {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="ml-auto shrink-0 rounded-md p-1 text-[var(--ink-3)] opacity-0 hover:bg-[var(--bg)] hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100"><Pencil size={13} /></button>}
         </div>
       </td>
       <td className={`${td} hidden whitespace-nowrap px-1 sm:table-cell`}><CopySku code={i.sku || i.barcode} className="text-xs" /></td>
@@ -450,9 +466,9 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
  * Big-picture card, laid out like the stock sheet's cards: photo · name · SKU · ทุน | ร้าน · S L T · big count ·
  * count per branch (tap to audit) · status and the next lot to expire. Colour follows the status so empty/negative stand out.
  */
-function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, onOpen }: {
+function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, onOpen, tier }: {
   i: SItem; prices: boolean; showBox: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
-  onAudit: (b: string, v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void;
+  onAudit: (b: string, v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void; tier: Tier | null;
 }) {
   const p = priceOf(i);
   const vb = view || null;

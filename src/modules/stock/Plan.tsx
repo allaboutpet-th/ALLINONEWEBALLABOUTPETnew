@@ -7,6 +7,7 @@ import { daysTo, qtyOf, type SItem } from './data';
 import { ExpiryChip, FindProduct, Thumb, baht, num, useStock } from './parts';
 import { applyParts, transferStock } from './scan/scanDb';
 import { SQL_HINT, useNotes } from './notes';
+import { TIERS, tierUi, useSalesTiers, type Tier } from './salesClass';
 
 type Sub = 'reorder' | 'expiry' | 'transfer';
 const SUBS: { key: Sub; label: string; icon: typeof Truck }[] = [
@@ -54,6 +55,8 @@ function Reorder() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [company, setCompany] = useState('');
+  const [tierSel, setTierSel] = useState<'' | Tier>('');
+  const tiers = useSalesTiers(true);
 
   const load = useCallback(async () => {
     if (demo) { setSold(new Map()); return; }
@@ -82,9 +85,10 @@ function Reorder() {
       const order = need || (s30 === 0 && low ? Math.max(i.min * 2 - stock, 0) : 0);
       const daysLeft = perDay > 0 ? Math.max(0, stock) / perDay : Infinity;
       return { i, s30, perDay, stock, order, daysLeft, low };
-    }).filter((r) => r.order > 0 || (r.low && r.s30 > 0)).filter((r) => !company || (r.i.brand || 'ไม่ระบุบริษัท') === company)
+    }).filter((r) => r.order > 0 || (r.low && r.s30 > 0))  .filter((r) => !company || (r.i.brand || 'ไม่ระบุบริษัท') === company)
+      .map((r) => ({ ...r, tier: tiers.tier(r.i.id, branch || null, r.stock) })).filter((r) => !tierSel || r.tier === tierSel)
       .sort((a, b) => (a.i.brand || '').localeCompare(b.i.brand || '', 'th') || a.daysLeft - b.daysLeft);
-  }, [items, sold, branch, cover, company]);
+  }, [items, sold, branch, cover, company, tierSel, tiers]);
   const companies = useMemo(() => [...new Set(list.map((r) => r.i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => a.localeCompare(b, 'th')), [list]);
   const cost = list.reduce((s, r) => s + r.order * (r.i.lots[r.i.lots.length - 1]?.cost ?? 0), 0);
 
@@ -108,6 +112,9 @@ function Reorder() {
         <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="บริษัท" className={`${sel} max-w-[200px]`}>
           <option value="">ทุกบริษัท ({companies.length})</option>{companies.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
+        <select value={tierSel} onChange={(e) => setTierSel(e.target.value as '' | Tier)} aria-label="ระดับการขาย" className={sel}>
+          <option value="">ทุกระดับการขาย</option>{TIERS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+        </select>
         <span className="ml-auto flex items-center gap-1">
           <button onClick={load} aria-label="โหลดใหม่" className="grid h-10 w-10 place-items-center rounded-xl text-[var(--ink-3)] hover:bg-[var(--bg)]">{busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}</button>
           <button onClick={exportXlsx} disabled={!list.length} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--ink)] px-3 text-sm font-semibold text-[var(--surface)] disabled:opacity-40"><Download size={15} />ใบสั่ง (Excel)</button>
@@ -123,7 +130,7 @@ function Reorder() {
           <tbody>
             {list.slice(0, 500).map((r) => (
               <tr key={r.i.id} className="border-t border-[var(--line)]">
-                <td className="px-3 py-2"><span className="flex items-center gap-2"><Thumb item={r.i} size={34} className="!rounded-lg" /><span className="min-w-0"><span className="line-clamp-1 font-semibold text-[var(--ink)]">{r.i.name}</span><span className="num block text-[11px] text-[var(--ink-3)]">{r.i.brand} · {r.i.sku || r.i.barcode}</span></span></span></td>
+                <td className="px-3 py-2"><span className="flex items-center gap-2"><Thumb item={r.i} size={34} className="!rounded-lg" /><span className="min-w-0"><span className="line-clamp-1 font-semibold text-[var(--ink)]">{r.i.name}</span><span className="num flex items-center gap-1.5 text-[11px] text-[var(--ink-3)]">{r.tier && <b className="rounded-full px-1.5 py-px text-[10px] text-white" style={{ background: tierUi(r.tier).color }}>{tierUi(r.tier).label}</b>}{r.i.brand} · {r.i.sku || r.i.barcode}</span></span></span></td>
                 <td className="num px-2 text-right">{num(r.s30)}</td>
                 <td className="num px-2 text-right">{r.perDay ? r.perDay.toFixed(1) : '—'}</td>
                 <td className={`num px-2 text-right font-bold ${r.stock <= 0 ? 'text-[var(--danger)]' : ''}`}>{num(r.stock)}</td>
