@@ -326,7 +326,7 @@ export async function saveSheetUrls(v: { out: string; in: string }) {
 export interface BulkRow { ts: number; branch: string; sku: string; ch: string; qty: number; unit: number | null; lot: string; user: string }
 /** One product's count per branch name, for the sheet's syncStock (Apps Script v8+). alt = the other code (barcode) the sheet may use. */
 export interface StockRow { sku: string; alt: string; qty: Record<string, number> }
-export interface SheetMsg { act: 'set' | 'cancel' | 'ping' | 'bulk' | 'bulkClear' | 'syncStock' | 'cancelled' | 'sheetScans'; days?: number; since?: number; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string; tag?: string; rows?: BulkRow[] | StockRow[] }
+export interface SheetMsg { act: 'set' | 'cancel' | 'ping' | 'bulk' | 'bulkClear' | 'syncStock' | 'cancelled' | 'sheetScans' | 'clearHistory'; days?: number; since?: number; ts?: number; counter?: number; branch?: string; ch?: string; lot?: string; sku?: string; qty?: number; user?: string; tag?: string; rows?: BulkRow[] | StockRow[] }
 export interface SheetReply { ok: boolean; error?: string; after?: number; sheet?: string; version?: number; added?: number; dup?: number; noSku?: number; noBranch?: number; removed?: number; updated?: number; changed?: number; missing?: number; missingSample?: string[]; unknownBranch?: string[]; rows?: SheetCancel[] }
 
 /** Post to the sheet's Apps Script. text/plain keeps it a simple request (Apps Script cannot answer a CORS preflight). */
