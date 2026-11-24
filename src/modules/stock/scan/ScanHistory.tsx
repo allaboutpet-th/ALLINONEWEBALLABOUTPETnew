@@ -1,8 +1,9 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from '../parts';
-import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor } from './channels';
+import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor, type Channel } from './channels';
 import type { SyncState } from './sheetSync';
 import { parseReason } from './reason';
 import { RETURN_IN, RETURN_OUT, applyParts, cancelMove, changeChannel, loadSheetUrls, postSheet, type Mode } from './scanDb';
@@ -158,12 +159,7 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
                   <span>{when(m.created_at)}</span>
                   <span>· {i?.sku || i?.barcode || '-'}</span>
                   {p.ch && (canEdit && !off && !demo && p.scan && m.quantity > 0
-                    ? <span className="relative inline-flex items-center rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined} title="แตะเพื่อเปลี่ยนช่องทาง (ไม่ต้องยกเลิก)">
-                        {chaning === m.id ? <Loader2 size={11} className="mr-1 animate-spin" /> : null}{p.ch} <span aria-hidden className="ml-0.5 opacity-70">▾</span>
-                        <select value={p.ch} disabled={!!chaning} onChange={(e) => recat(m, e.target.value)} aria-label={`เปลี่ยนช่องทางของ ${i?.name ?? ''}`} style={{ color: '#111827', background: '#FFFFFF' }} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-                          {channelsFor(chans, branchName(branch)).concat(chans.some((x) => x.name === p.ch) && !channelsFor(chans, branchName(branch)).some((x) => x.name === p.ch) ? chans.filter((x) => x.name === p.ch) : []).map((x) => <option key={x.name} value={x.name} style={{ color: '#111827', background: '#FFFFFF' }}>{x.name}</option>)}
-                        </select>
-                      </span>
+                    ? <ChannelPicker current={p.ch} list={channelsFor(chans, branchName(branch)).concat(c && !channelsFor(chans, branchName(branch)).some((x) => x.name === p.ch) ? [c] : [])} busy={chaning === m.id} disabled={!!chaning} onPick={(n) => recat(m, n)} />
                     : <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>)}
                   {p.lot && <span>· ล็อต{p.lot}</span>}
                   {(p.who || (m.created_by && names[m.created_by])) && <span>· ยิงโดย <b className="font-semibold text-[var(--ink-2)]">{p.who || names[m.created_by!]}</b></span>}
@@ -194,5 +190,50 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
         </button>
       )}
     </section>
+  );
+}
+
+/** The channel badge of a saved scan; tap it to open a panel of colour chips and pick the right channel. */
+function ChannelPicker({ current, list, busy, disabled, onPick }: { current: string; list: Channel[]; busy: boolean; disabled: boolean; onPick: (name: string) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number; up: boolean } | null>(null);
+  const cur = list.find((x) => x.name === current);
+  useEffect(() => {
+    if (!at) return;
+    const off = () => setAt(null), key = (e: KeyboardEvent) => e.key === 'Escape' && off();
+    window.addEventListener('scroll', off, true); window.addEventListener('resize', off); window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('scroll', off, true); window.removeEventListener('resize', off); window.removeEventListener('keydown', key); };
+  }, [at]);
+  const open = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect(), up = window.innerHeight - r.bottom < 340 && r.top > 340;
+    setAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - 276)), y: up ? r.top - 6 : r.bottom + 6, up });
+  };
+  return (
+    <>
+      <button type="button" disabled={disabled} onClick={open} title="แตะเพื่อเปลี่ยนช่องทาง (ไม่ต้องยกเลิก)" aria-label={`ช่องทาง ${current} แตะเพื่อเปลี่ยน`}
+        className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-px text-[11px] font-bold shadow-sm ring-1 ring-black/10 transition hover:brightness-110 active:scale-95 disabled:opacity-60" style={cur ? { background: cur.bg, color: cur.fg } : undefined}>
+        {busy ? <Loader2 size={11} className="animate-spin" /> : null}{current}<ChevronDown size={12} className="opacity-80" />
+      </button>
+      {at && createPortal(
+        <>
+          <div className="fixed inset-0 z-[70]" onClick={() => setAt(null)} />
+          <div role="listbox" aria-label="เลือกช่องทาง" className="fixed z-[71] w-[268px] max-w-[calc(100vw-16px)] animate-[pop_.14s_ease-out] rounded-2xl bg-[var(--surface)] p-2.5 shadow-2xl ring-1 ring-[var(--line)]"
+            style={{ left: at.x, top: at.up ? undefined : at.y, bottom: at.up ? window.innerHeight - at.y : undefined }}>
+            <p className="mb-2 px-1 text-xs font-bold text-[var(--ink-3)]">เปลี่ยนช่องทางเป็น</p>
+            <div className="grid max-h-[300px] grid-cols-2 gap-1.5 overflow-y-auto">
+              {list.map((x) => {
+                const on = x.name === current;
+                return (
+                  <button key={x.name} type="button" role="option" aria-selected={on} onClick={() => { setAt(null); onPick(x.name); }}
+                    className={`flex min-h-[38px] items-center gap-1 rounded-xl px-2.5 py-1.5 text-left text-[12px] font-bold leading-tight shadow-sm transition hover:-translate-y-px hover:shadow-md active:scale-95 ${on ? 'ring-2 ring-[var(--ink)] ring-offset-1 ring-offset-[var(--surface)]' : 'ring-1 ring-black/10'}`} style={{ background: x.bg, color: x.fg }}>
+                    <span className="min-w-0 flex-1 break-words">{x.name}</span>{on && <Check size={14} className="shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </>,
+        document.body,
+      )}
+    </>
   );
 }
