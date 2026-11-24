@@ -160,8 +160,8 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
                   {p.ch && (canEdit && !off && !demo && p.scan && m.quantity > 0
                     ? <span className="relative inline-flex items-center rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined} title="แตะเพื่อเปลี่ยนช่องทาง (ไม่ต้องยกเลิก)">
                         {chaning === m.id ? <Loader2 size={11} className="mr-1 animate-spin" /> : null}{p.ch} <span aria-hidden className="ml-0.5 opacity-70">▾</span>
-                        <select value={p.ch} disabled={!!chaning} onChange={(e) => recat(m, e.target.value)} aria-label={`เปลี่ยนช่องทางของ ${i?.name ?? ''}`} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-                          {channelsFor(chans, branchName(branch)).concat(chans.some((x) => x.name === p.ch) && !channelsFor(chans, branchName(branch)).some((x) => x.name === p.ch) ? chans.filter((x) => x.name === p.ch) : []).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+                        <select value={p.ch} disabled={!!chaning} onChange={(e) => recat(m, e.target.value)} aria-label={`เปลี่ยนช่องทางของ ${i?.name ?? ''}`} style={{ color: '#111827', background: '#FFFFFF' }} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+                          {channelsFor(chans, branchName(branch)).concat(chans.some((x) => x.name === p.ch) && !channelsFor(chans, branchName(branch)).some((x) => x.name === p.ch) ? chans.filter((x) => x.name === p.ch) : []).map((x) => <option key={x.name} value={x.name} style={{ color: '#111827', background: '#FFFFFF' }}>{x.name}</option>)}
                         </select>
                       </span>
                     : <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>)}
