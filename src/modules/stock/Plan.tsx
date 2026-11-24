@@ -57,6 +57,7 @@ function Reorder() {
   const [company, setCompany] = useState('');
   const [tierSel, setTierSel] = useState<'' | Tier>('');
   const tiers = useSalesTiers(true);
+  const notes = useNotes();
 
   const load = useCallback(async () => {
     if (demo) { setSold(new Map()); return; }
@@ -78,7 +79,7 @@ function Reorder() {
 
   const list = useMemo(() => {
     if (!sold) return [];
-    return items.map((i) => {
+    return items.filter((i) => !notes?.off(i.id)).map((i) => {
       const s30 = sold.get(i.id) ?? 0, perDay = s30 / 30, stock = qtyOf(i, branch || null);
       const need = Math.max(0, Math.ceil(perDay * cover) - stock);
       const low = stock <= 0 || (i.min > 0 && stock <= i.min);
@@ -88,7 +89,7 @@ function Reorder() {
     }).filter((r) => r.order > 0 || (r.low && r.s30 > 0))  .filter((r) => !company || (r.i.brand || 'ไม่ระบุบริษัท') === company)
       .map((r) => ({ ...r, tier: tiers.tier(r.i.id, branch || null, r.stock) })).filter((r) => !tierSel || r.tier === tierSel)
       .sort((a, b) => (a.i.brand || '').localeCompare(b.i.brand || '', 'th') || a.daysLeft - b.daysLeft);
-  }, [items, sold, branch, cover, company, tierSel, tiers]);
+  }, [items, sold, branch, cover, company, tierSel, tiers, notes]);
   const companies = useMemo(() => [...new Set(list.map((r) => r.i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => a.localeCompare(b, 'th')), [list]);
   const cost = list.reduce((s, r) => s + r.order * (r.i.lots[r.i.lots.length - 1]?.cost ?? 0), 0);
 

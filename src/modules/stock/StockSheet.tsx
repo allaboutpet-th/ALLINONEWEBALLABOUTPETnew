@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
@@ -13,7 +13,7 @@ import { HistoryImport } from './HistoryImport';
 import { TIERS, tierUi, useSalesTiers, type Tier } from './salesClass';
 import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet, type StockRow } from './scan/scanDb';
 
-type Status = 'all' | 'neg' | 'out' | 'low' | 'ok';
+type Status = 'all' | 'neg' | 'out' | 'low' | 'ok' | 'off';
 type Sort = 'name' | 'low' | 'high';
 type Layout = 'rows' | 'cards';
 const STATUS: { key: Status; label: string; color: string }[] = [
@@ -22,12 +22,13 @@ const STATUS: { key: Status; label: string; color: string }[] = [
   { key: 'out', label: 'หมด', color: '#DC2626' },
   { key: 'low', label: 'ใกล้หมด', color: '#D97706' },
   { key: 'ok', label: 'มีของ', color: '#15803D' },
+  { key: 'off', label: 'ปิดใช้งาน', color: '#64748B' },
 ];
 const LS = 'aap:stocksheet';
 const fab = 'grid h-11 w-11 place-items-center rounded-full bg-[var(--surface)]/95 text-[var(--ink-2)] shadow-lg ring-1 ring-[var(--line)] backdrop-blur transition hover:text-[var(--ink)]';
 const load = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') as Partial<{ status: Status; company: string; view: string; prices: boolean; showBox: boolean; sort: Sort; layout: Layout }>; } catch { return {}; } };
 
-const statusOf = (i: SItem, b: string | null): Exclude<Status, 'all'> => {
+const statusOf = (i: SItem, b: string | null): Exclude<Status, 'all' | 'off'> => {
   const q = qtyOf(i, b);
   return q < 0 ? 'neg' : q === 0 ? 'out' : i.min > 0 && q <= i.min ? 'low' : 'ok';
 };
@@ -64,6 +65,8 @@ export function StockSheet() {
   const opened = items.find((x) => x.id === openId) ?? null;
   const urls = useRef({ out: '', in: '' });
   const { userName } = useStock();
+  const notesApi = useNotes();
+  const isOff = (id: string) => !!notesApi?.off(id);
   const more = useRef<HTMLDivElement>(null);
 
   useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ status, company, view, prices, showBox, sort, layout })); } catch { /* private mode */ } }, [status, company, view, prices, showBox, sort, layout]);
@@ -75,20 +78,20 @@ export function StockSheet() {
   const companies = useMemo(() => [...new Set(items.map((i) => i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => a.localeCompare(b, 'th')), [items]);
   const base = useMemo(() => (dq.trim() ? search(items, dq) : items).filter((i) => !company || (i.brand || 'ไม่ระบุบริษัท') === company), [items, dq, company]);
   const counts = useMemo(() => {
-    const c: Record<Status, number> = { all: base.length, neg: 0, out: 0, low: 0, ok: 0 };
-    for (const i of base) c[statusOf(i, vb)]++;
+    const c: Record<Status, number> = { all: base.length, neg: 0, out: 0, low: 0, ok: 0, off: 0 };
+    for (const i of base) { if (notesApi?.off(i.id)) c.off++; else c[statusOf(i, vb)]++; }
     return c;
-  }, [base, vb]);
+  }, [base, vb, notesApi]);
   const tierCounts = useMemo(() => {
     const c: Record<Tier, number> = { best: 0, mid: 0, dead: 0 };
     for (const i of base) { const t = tiers.tier(i.id, vb, qtyOf(i, vb)); if (t) c[t]++; }
     return c;
   }, [base, tiers, vb]);
   const shown = useMemo(() => {
-    const list = base.filter((i) => (status === 'all' || statusOf(i, vb) === status) && (!tierSel || tiers.tier(i.id, vb, qtyOf(i, vb)) === tierSel));
+    const list = base.filter((i) => (status === 'all' || (status === 'off' ? isOff(i.id) : !isOff(i.id) && statusOf(i, vb) === status)) && (!tierSel || tiers.tier(i.id, vb, qtyOf(i, vb)) === tierSel));
     if (sort !== 'name') list.sort((a, b) => (sort === 'low' ? qtyOf(a, vb) - qtyOf(b, vb) : qtyOf(b, vb) - qtyOf(a, vb)));
     return list;
-  }, [base, status, sort, vb, tierSel, tiers]);
+  }, [base, status, sort, vb, tierSel, tiers, notesApi]);
   // Group by company (searching keeps best matches first inside each group).
   const groups = useMemo(() => {
     const m = new Map<string, SItem[]>();
@@ -430,16 +433,18 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
   const total = qtyOf(i, null);
   const st = statusOf(i, view || null);
   const stUi = STATUS.find((s) => s.key === st)!;
+  const rowNotes = useNotes(), offRow = rowNotes?.off(i.id) ?? null;
   const bg = zebra ? 'bg-[var(--bg)]' : 'bg-[var(--surface)]';
   const td = `border-b border-r border-[var(--line)] ${bg}`;
   return (
-    <tr className="group">
+    <tr className={`group ${offRow ? 'opacity-50 grayscale' : ''}`}>
       <td className={`sticky left-0 z-[5] w-[52px] ${td} border-r-0 px-1.5 py-1`}><button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`}><Thumb item={i} size={40} className="!rounded-lg" /></button></td>
       <td className={`sticky left-[52px] z-[5] ${td} w-[150px] max-w-[150px] px-2 py-1 sm:w-auto sm:max-w-[300px]`}>
         <div className="flex items-center gap-1">
-          <div className="min-w-0 sm:min-w-[150px]"><button onClick={onOpen} className="text-left hover:underline"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span></button><CopySku code={i.sku || i.barcode} className="text-[10px] sm:hidden" /></div>
+          <div className="min-w-0 sm:min-w-[150px]"><button onClick={onOpen} className="text-left hover:underline"><span className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--ink)]">{i.name}</span></button>{offRow && <span className="block text-[10px] font-bold text-slate-600">⛔ ปิดใช้งาน{offRow.reason ? `: ${offRow.reason}` : ''}</span>}<CopySku code={i.sku || i.barcode} className="text-[10px] sm:hidden" /></div>
           <NoteFlag i={i} view={view} branches={branches} />
           {tier && <span title={tierUi(tier).label} className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: tierUi(tier).color }} />}
+        {canEdit && rowNotes && <button onClick={() => rowNotes.openOff(i)} aria-label={offRow ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={offRow ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`shrink-0 rounded-md p-1 ${offRow ? 'text-emerald-600' : 'text-[var(--ink-3)] opacity-0 group-hover:opacity-100 focus:opacity-100'} hover:bg-[var(--bg)]`}><Power size={13} /></button>}
         {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="ml-auto shrink-0 rounded-md p-1 text-[var(--ink-3)] opacity-0 hover:bg-[var(--bg)] hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100"><Pencil size={13} /></button>}
         </div>
       </td>
@@ -484,11 +489,15 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
   const flagged = notes ? notes.noted(i.id).filter((bid) => !vb || bid === vb) : [];
   const box = notes ? boxText(notes.box(i.id)) : '';
   const expDays = shownNote?.exp ? Math.ceil((new Date(shownNote.exp).getTime() - Date.now()) / 864e5) : null;
+  const off = notes?.off(i.id) ?? null;
   const expCls = expDays !== null && expDays <= 30 ? 'font-semibold text-[var(--danger)]' : expDays !== null && expDays <= 90 ? 'font-semibold text-amber-600' : '';
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md">
+    <article className={`group flex flex-col overflow-hidden rounded-2xl shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md ${off ? 'bg-[var(--bg)] [&_img]:grayscale' : 'bg-[var(--surface)]'}`}>
       <div className="relative aspect-[4/3] bg-white p-2">
         <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="block h-full w-full"><Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" /></button>
+        {off ? <span className="absolute left-2 top-2 z-[1] rounded-full bg-slate-600 px-2 py-0.5 text-[10px] font-black text-white shadow">ปิดใช้งาน</span>
+          : tier && <span className="absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-black text-white shadow" style={{ background: tierUi(tier).color }}>{tierUi(tier).label}</span>}
+        {canEdit && notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded-full shadow ring-1 ring-black/5 transition ${off ? 'bg-emerald-500 text-white opacity-100' : 'bg-white/90 text-[var(--ink-2)] opacity-0 hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100'}`}><Power size={14} /></button>}
         {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-[var(--ink-2)] opacity-0 shadow ring-1 ring-black/5 transition group-hover:opacity-100 hover:text-[var(--ink)] focus:opacity-100"><Pencil size={14} /></button>}
       </div>
       {/* ขนาดกล่อง (web only): the row the sheet leaves under the photo · hidden with the ซ่อนขนาดกล่อง toggle */}
@@ -498,7 +507,8 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
         </button>
       )}
 
-      <div className="flex flex-1 flex-col">
+      {off && <p className="border-t border-[var(--line)] bg-slate-500/10 px-2 py-1 text-center text-[11px] font-semibold text-slate-600 dark:text-slate-300">⛔ {off.reason || 'ปิดใช้งาน'}</p>}
+      <div className={`flex flex-1 flex-col ${off ? 'opacity-60' : ''}`}>
         {/* name + SKU */}
         <div className="border-t border-[var(--line)] bg-[#8E7CC3]/10 px-2.5 py-2 text-center">
           <button onClick={onOpen} className="w-full"><h3 className="line-clamp-2 min-h-[2.5em] text-[13px] font-bold leading-tight text-[var(--ink)] hover:underline sm:text-[14px]">{i.name}</h3></button>

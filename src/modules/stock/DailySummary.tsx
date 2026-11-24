@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight,
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from './parts';
 import { qtyOf, valueOf } from './data';
+import { useNotes } from './notes';
 import { TIERS, fetchSales, tierUi, useSalesTiers, type SaleRow, type Tier } from './salesClass';
 import { OUT_CHANNELS } from './scan/channels';
 import { parseReason } from './scan/reason';
@@ -193,6 +194,7 @@ const group = (rows: SaleRow[], branch: string) => {
 function SalesInsight({ range, branch, compare }: { range: { from: string; to: string; prev: { from: string; to: string } | null }; branch: string; compare: boolean }) {
   const { items, branchList } = useStock();
   const tiers = useSalesTiers(true);
+  const notes = useNotes();
   const [cur, setCur] = useState<SaleRow[] | null>(null);
   const [prev, setPrev] = useState<SaleRow[] | null>(null);
   const [err, setErr] = useState('');
@@ -214,7 +216,7 @@ function SalesInsight({ range, branch, compare }: { range: { from: string; to: s
   const tot = (m: Map<string, PS>) => { let shots = 0, qty = 0, baht = 0; for (const p of m.values()) { shots += p.shots; qty += p.qty; baht += p.baht; } return { shots, qty, baht, kinds: m.size }; };
   const ta = tot(A), tb = tot(B);
 
-  const info = useMemo(() => items.map((i) => ({ i, stock: qtyOf(i, vb), tier: tiers.tier(i.id, vb, qtyOf(i, vb)), s30: tiers.sales(i.id, vb) })), [items, tiers, vb]);
+  const info = useMemo(() => items.filter((i) => !notes?.off(i.id)).map((i) => ({ i, stock: qtyOf(i, vb), tier: tiers.tier(i.id, vb, qtyOf(i, vb)), s30: tiers.sales(i.id, vb) })), [items, tiers, vb, notes]);
   const tierCount = useMemo(() => { const c: Record<Tier, number> = { best: 0, mid: 0, dead: 0 }; for (const x of info) if (x.tier) c[x.tier]++; return c; }, [info]);
   const deadValue = useMemo(() => info.filter((x) => x.tier === 'dead').reduce((t, x) => t + valueOf(x.i, vb), 0), [info, vb]);
   // best sellers that will run out within a week at the 30-day pace

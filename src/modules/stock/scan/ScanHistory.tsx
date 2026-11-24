@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from '../parts';
@@ -197,11 +197,12 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
 function ChannelPicker({ current, list, busy, disabled, onPick }: { current: string; list: Channel[]; busy: boolean; disabled: boolean; onPick: (name: string) => void }) {
   const [at, setAt] = useState<{ x: number; y: number; up: boolean } | null>(null);
   const cur = list.find((x) => x.name === current);
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!at) return;
-    const off = () => setAt(null), key = (e: KeyboardEvent) => e.key === 'Escape' && off();
-    window.addEventListener('scroll', off, true); window.addEventListener('resize', off); window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('scroll', off, true); window.removeEventListener('resize', off); window.removeEventListener('keydown', key); };
+    const off = () => setAt(null), onScroll = (e: Event) => { if (!(e.target instanceof Node && panel.current?.contains(e.target))) off(); }, key = (e: KeyboardEvent) => e.key === 'Escape' && off();
+    window.addEventListener('scroll', onScroll, true); window.addEventListener('resize', off); window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', off); window.removeEventListener('keydown', key); };
   }, [at]);
   const open = (e: React.MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), up = window.innerHeight - r.bottom < 340 && r.top > 340;
@@ -216,7 +217,7 @@ function ChannelPicker({ current, list, busy, disabled, onPick }: { current: str
       {at && createPortal(
         <>
           <div className="fixed inset-0 z-[70]" onClick={() => setAt(null)} />
-          <div role="listbox" aria-label="เลือกช่องทาง" className="fixed z-[71] w-[268px] max-w-[calc(100vw-16px)] animate-[pop_.14s_ease-out] rounded-2xl bg-[var(--surface)] p-2.5 shadow-2xl ring-1 ring-[var(--line)]"
+          <div ref={panel} role="listbox" aria-label="เลือกช่องทาง" className="fixed z-[71] w-[268px] max-w-[calc(100vw-16px)] animate-[pop_.14s_ease-out] rounded-2xl bg-[var(--surface)] p-2.5 shadow-2xl ring-1 ring-[var(--line)]"
             style={{ left: at.x, top: at.up ? undefined : at.y, bottom: at.up ? window.innerHeight - at.y : undefined }}>
             <p className="mb-2 px-1 text-xs font-bold text-[var(--ink-3)]">เปลี่ยนช่องทางเป็น</p>
             <div className="grid max-h-[300px] grid-cols-2 gap-1.5 overflow-y-auto">

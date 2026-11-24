@@ -8,6 +8,7 @@ import { Thumb, baht, ease, num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor, type Channel } from './scan/channels';
 import { NegCallout } from './scan/NegCallout';
 import { ScanHistory } from './scan/ScanHistory';
+import { useNotes } from './notes';
 import { SHEET_CANCEL, useSheetSyncState } from './scan/sheetSync';
 import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
 
@@ -113,6 +114,7 @@ interface CounterInfo { count: number; mode: Mode; saved: number }
 function Counter({ id, n, branch, label, active, report }: { id: string; n: number; branch: string; label: string; active: boolean; report: (k: string, v: CounterInfo) => void }) {
   const LS = useMemo(() => lsKeys(branch, n), [branch, n]);
   const { items, branchList, demo, canEdit, mutate, userName } = useStock();
+  const notes = useNotes();
   const { user } = useAuth();
   const me = userName.replace(/^เว็บ:/, '');
   const [mode, setModeState] = useState<Mode>(() => (ls.get(LS.mode) === 'in' ? 'in' : 'out'));
@@ -296,6 +298,8 @@ function Counter({ id, n, branch, label, active, report }: { id: string; n: numb
     if (top && top.item.id === item.id && top.mode === mode && top.branch === branch && top.ch.name === ch.name && top.lot === lot && top.state !== 'cancelled' && !(top.state === 'error' && top.done === 0)) {
       setQty(top.key, top.qty + 1); show(true, `${item.name} × ${top.qty + 1}`); return;
     }
+    const off = notes?.off(item.id);
+    if (off && !window.confirm(`⚠ สินค้านี้ปิดใช้งานอยู่\n${item.name}\nเหตุผล: ${off.reason || 'ไม่ได้ระบุ'}\n\nยิงต่อหรือไม่?`)) return;
     const key = `s${Date.now()}-${++seq}`;
     const line: Line = {
       key, ts: Date.now(), mode, branch, branchName: branchList.find((b) => b.id === branch)?.name ?? '', ch, lot, item,

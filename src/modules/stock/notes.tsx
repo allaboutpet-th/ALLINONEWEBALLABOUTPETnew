@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Loader2, StickyNote } from 'lucide-react';
+import { Loader2, Power, StickyNote } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { qtyOf, type SItem } from './data';
@@ -25,6 +25,9 @@ const readBox = (v: string | null): Box => {
 /** "30×20×15 cm · 12 ชิ้น/ลัง" */
 export const boxText = (b: Box) => [[b.w, b.l, b.h].filter(Boolean).join('×'), b.size].filter(Boolean).join(' · ');
 
+/** A product switched off (kept, not deleted): shown grey in stock with the reason. */
+export interface Off { reason: string; at: string; by: string }
+
 export interface NotesApi {
   ready: boolean;
   /** The table or a column is not there yet (run the migrations). */
@@ -35,6 +38,12 @@ export interface NotesApi {
   noted: (productId: string) => string[];
   save: (productId: string, branchId: string, n: Note) => Promise<void>;
   saveBox: (productId: string, v: Box) => Promise<void>;
+  /** Switched-off info of a product, or null while it is in use. */
+  off: (productId: string) => Off | null;
+  offMissing: boolean;
+  setOff: (productId: string, v: { reason: string; by: string } | null) => Promise<void>;
+  /** Open the switch-off / switch-on dialog. */
+  openOff: (item: SItem) => void;
   /** Open the editor for one product. */
   open: (item: SItem) => void;
 }
@@ -51,6 +60,9 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
   const [ready, setReady] = useState(false);
   const [missing, setMissing] = useState(false);
   const [editing, setEditing] = useState<SItem | null>(null);
+  const [offs, setOffs] = useState<Map<string, Off>>(new Map());
+  const [offMissing, setOffMissing] = useState(false);
+  const [offItem, setOffItem] = useState<SItem | null>(null);
 
   useEffect(() => {
     if (!on) return;
@@ -75,6 +87,14 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
         if (!data || data.length < 1000) break;
       }
       setBoxes(bx);
+      const om = new Map<string, Off>();
+      for (let k = 0; ; k += 1000) {
+        const { data, error } = await supabase.from('products').select('id, disabled_at, disabled_reason, disabled_by').not('disabled_at', 'is', null).range(k, k + 999);
+        if (error) { setOffMissing(true); break; }
+        for (const r of (data ?? []) as { id: string; disabled_at: string; disabled_reason: string | null; disabled_by: string | null }[]) om.set(r.id, { reason: r.disabled_reason ?? '', at: r.disabled_at, by: r.disabled_by ?? '' });
+        if (!data || data.length < 1000) break;
+      }
+      setOffs(om);
       setReady(true);
     })();
   }, [on]);
@@ -92,6 +112,13 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
     if (error) throw new Error(/stock_notes|right_text/.test(error.message) ? SQL_HINT : error.message);
     setNotes((m) => { const c = new Map(m); const x = new Map(c.get(p) ?? []); x.set(b, { ...n, exp }); c.set(p, x); return c; });
   }, []);
+  const off = useCallback((p: string) => offs.get(p) ?? null, [offs]);
+  const setOff = useCallback(async (p: string, v: { reason: string; by: string } | null) => {
+    const at = new Date().toISOString();
+    const { error } = await supabase.from('products').update(v ? { disabled_at: at, disabled_reason: v.reason.trim() || null, disabled_by: v.by } : { disabled_at: null, disabled_reason: null, disabled_by: null }).eq('id', p);
+    if (error) throw new Error(/disabled_/.test(error.message) ? 'ฐานข้อมูลยังไม่มีคอลัมน์ปิดใช้งาน: เปิด Supabase → SQL Editor → รันไฟล์ 20261124100000_products_disabled.sql' : error.message);
+    setOffs((m) => { const c = new Map(m); if (v) c.set(p, { reason: v.reason.trim(), at, by: v.by }); else c.delete(p); return c; });
+  }, []);
   const saveBox = useCallback(async (p: string, v: Box) => {
     const empty = !boxText(v);
     const { error } = await supabase.from('products').update({ box_size: empty ? null : JSON.stringify(v) }).eq('id', p);
@@ -100,9 +127,10 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
   }, []);
 
   return (
-    <NotesCtx.Provider value={{ ready, missing, get, box, noted, save, saveBox, open: setEditing }}>
+    <NotesCtx.Provider value={{ ready, missing, get, box, noted, save, saveBox, off, offMissing, setOff, openOff: setOffItem, open: setEditing }}>
       {children}
       {editing && <NotesEditor item={editing} onClose={() => setEditing(null)} />}
+      {offItem && <OffDialog item={offItem} onClose={() => setOffItem(null)} />}
     </NotesCtx.Provider>
   );
 }
@@ -159,6 +187,45 @@ function NotesEditor({ item, onClose }: { item: SItem; onClose: () => void }) {
         </div>
         {err && <p className="rounded-xl bg-red-500/10 p-3 text-[var(--danger)]">{err}</p>}
         <p className="flex items-center gap-1.5 text-xs text-[var(--ink-3)]"><StickyNote size={13} />บันทึกเองเมื่อกดออกจากช่อง · ช่องล่างพิมพ์อะไรก็ได้ ถ้ามีวันที่ (เช่น 12/27, 31/12/2569) ระบบจะใช้เป็นวันหมดอายุ</p>
+      </div>
+    </Modal>
+  );
+}
+
+const REASONS = ['เลิกขาย', 'หมดถาวร / ไม่สั่งแล้ว', 'รอสินค้าล็อตใหม่', 'ซ้ำ / รหัสผิด', 'ผู้ผลิตเลิกผลิต'];
+
+/** Switch a product off (grey in stock, with a reason) or back on. Nothing is deleted. */
+function OffDialog({ item, onClose }: { item: SItem; onClose: () => void }) {
+  const api = useNotes()!;
+  const { userName } = useStock();
+  const cur = api.off(item.id);
+  const [reason, setReason] = useState(cur?.reason ?? '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = async (turnOff: boolean) => {
+    setBusy(true); setErr('');
+    try { await api.setOff(item.id, turnOff ? { reason, by: userName.replace(/^เว็บ:/, '') } : null); onClose(); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'); setBusy(false); }
+  };
+  return (
+    <Modal open onClose={onClose} size="md" title={cur ? 'เปิดใช้งานสินค้า' : 'ปิดใช้งานสินค้า'} subtitle={`${item.name} · ${item.sku || item.barcode}`} icon={<Thumb item={item} size={40} className="!rounded-xl" />}>
+      <div className="space-y-3 text-sm">
+        {cur ? (
+          <p className="rounded-xl bg-[var(--bg)] p-3 text-[var(--ink-2)]">ปิดไว้เมื่อ {new Date(cur.at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}{cur.by ? ` โดย ${cur.by}` : ''}<br />เหตุผล: <b>{cur.reason || 'ไม่ได้ระบุ'}</b></p>
+        ) : (
+          <p className="text-[var(--ink-3)]">สินค้ายังอยู่ในระบบและยอดสต๊อกไม่เปลี่ยน แต่จะเป็นสีเทาในหน้าสต๊อก และมีเตือนตอนยิง เปิดกลับมาใช้ได้ทุกเมื่อ</p>
+        )}
+        {!cur && (
+          <>
+            <label className="block"><span className="mb-1 block font-semibold text-[var(--ink-2)]">เหตุผล <span className="font-normal text-[var(--ink-3)]">(ไม่บังคับ)</span></span>
+              <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="เช่น เลิกขาย / ซัพไม่ผลิตแล้ว" className="w-full rounded-xl border-0 bg-[var(--bg)] p-2.5 ring-1 ring-inset ring-[var(--line)]" /></label>
+            <div className="flex flex-wrap gap-1.5">{REASONS.map((r) => <button key={r} type="button" onClick={() => setReason(r)} className="rounded-full bg-[var(--bg)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] hover:text-[var(--ink)]">{r}</button>)}</div>
+          </>
+        )}
+        {err && <p className="rounded-xl bg-red-500/10 p-3 text-[var(--danger)]">{err}</p>}
+        <button onClick={() => go(!cur)} disabled={busy} className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl text-sm font-bold text-white disabled:opacity-60 ${cur ? 'bg-[#16A34A]' : 'bg-[#475569]'}`}>
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <Power size={16} />}{cur ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้านี้'}
+        </button>
       </div>
     </Modal>
   );
