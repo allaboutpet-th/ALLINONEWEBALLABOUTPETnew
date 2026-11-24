@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from '../parts';
-import { IN_CHANNELS, OUT_CHANNELS } from './channels';
+import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor } from './channels';
 import type { SyncState } from './sheetSync';
 import { parseReason } from './reason';
-import { RETURN_IN, RETURN_OUT, applyParts, cancelMove, loadSheetUrls, postSheet, type Mode } from './scanDb';
+import { RETURN_IN, RETURN_OUT, applyParts, cancelMove, changeChannel, loadSheetUrls, postSheet, type Mode } from './scanDb';
 
 interface Move { id: string; created_at: string; created_by: string | null; product_id: string; quantity: number; unit_price: number | null; total_amount: number | null; reason: string | null; withdraw_type: string | null }
 
@@ -24,6 +24,20 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
 }) {
   const { items, branchName, branchList, demo, canEdit, mutate, userName } = useStock();
   const [undoing, setUndoing] = useState('');
+  const [chaning, setChaning] = useState('');
+  /** Pick the right channel for a saved scan: the row, its bill and the scan sheet row all follow. */
+  const recat = async (m: Move, name: string) => {
+    const ch = chans.find((x) => x.name === name), i = byId.get(m.product_id);
+    if (!ch || parseReason(m.reason).ch === name) return;
+    setChaning(m.id); setErr('');
+    try {
+      const r = await changeChannel(m.id, i, ch, mode);
+      if (!r) throw new Error('แก้รายการนี้ไม่ได้ (ยกเลิกแล้ว หรือไม่ใช่รายการที่ยิง)');
+      const p = parseReason(m.reason), tag = (m.reason ?? '').match(/#(\d+)/), url = (await loadSheetUrls())[mode].trim();
+      if (url && i && tag && !p.file) postSheet(url, { act: 'set', ts: Number(tag[1]) * 1000, counter: Math.max(0, countersFor(branchName(branch)).indexOf(p.counter)) + 1, branch: branchName(branch), ch: ch.name, lot: p.lot, sku: i.sku || i.barcode, qty: m.quantity, user: userName }).catch((e) => setErr(`แก้ในเว็บแล้ว แต่ชีตไม่รับ: ${e.message}`));
+      setRows((all) => all.map((x) => (x.id === m.id ? { ...x, reason: r.reason, withdraw_type: ch.wt ?? null, unit_price: r.unit, total_amount: r.unit * m.quantity } : x)));
+    } catch (e) { setErr(e instanceof Error ? e.message : 'เปลี่ยนช่องทางไม่สำเร็จ'); } finally { setChaning(''); }
+  };
   /** Cancel one scan from the history: stock back to its lot, row struck through, and the scan sheet told too. */
   const undo = async (m: Move) => {
     const i = byId.get(m.product_id);
@@ -143,7 +157,14 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
                 <p className="num flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--ink-3)]">
                   <span>{when(m.created_at)}</span>
                   <span>· {i?.sku || i?.barcode || '-'}</span>
-                  {p.ch && <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>}
+                  {p.ch && (canEdit && !off && !demo && p.scan && m.quantity > 0
+                    ? <span className="relative inline-flex items-center rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined} title="แตะเพื่อเปลี่ยนช่องทาง (ไม่ต้องยกเลิก)">
+                        {chaning === m.id ? <Loader2 size={11} className="mr-1 animate-spin" /> : null}{p.ch} <span aria-hidden className="ml-0.5 opacity-70">▾</span>
+                        <select value={p.ch} disabled={!!chaning} onChange={(e) => recat(m, e.target.value)} aria-label={`เปลี่ยนช่องทางของ ${i?.name ?? ''}`} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+                          {channelsFor(chans, branchName(branch)).concat(chans.some((x) => x.name === p.ch) && !channelsFor(chans, branchName(branch)).some((x) => x.name === p.ch) ? chans.filter((x) => x.name === p.ch) : []).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+                        </select>
+                      </span>
+                    : <span className="rounded px-1.5 py-px text-[11px] font-bold" style={c ? { background: c.bg, color: c.fg } : undefined}>{p.ch}</span>)}
                   {p.lot && <span>· ล็อต{p.lot}</span>}
                   {(p.who || (m.created_by && names[m.created_by])) && <span>· ยิงโดย <b className="font-semibold text-[var(--ink-2)]">{p.who || names[m.created_by!]}</b></span>}
                   {p.counter && <span>· {p.counter}</span>}

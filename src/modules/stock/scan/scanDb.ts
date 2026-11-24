@@ -170,6 +170,30 @@ export async function cancelMove(id: string, by = ''): Promise<{ productId: stri
   return { productId: m.product_id, lotId: m.lot_id, qty: m.quantity, mode };
 }
 
+/**
+ * Change the channel of a scan that is already saved (picked the wrong one): no cancel needed.
+ * Stock does not move. The row gets the new channel's type and price, the reason names the new channel,
+ * and a bill for Buddy / Nikke is removed or made to match. Out scans only get a new price; receipts just change name.
+ * Returns the new reason, or null when the row cannot be changed (cancelled, not a scan).
+ */
+export async function changeChannel(id: string, item: SItem | undefined, ch: Channel, mode: Mode): Promise<{ reason: string; unit: number } | null> {
+  const { data } = await supabase.from('stock_movements').select('id, branch_id, lot_id, quantity, reason').eq('id', id).maybeSingle();
+  const m = data as { branch_id: string; lot_id: string | null; quantity: number; reason: string | null } | null;
+  if (!m || !m.quantity || /^(ยกเลิก\(|คืนจากยกเลิก|หักจากยกเลิก)/.test(m.reason ?? '')) return null;
+  const parts = (m.reason ?? '').split(' · ');
+  if (!/^ยิง/.test(parts[0] ?? '') || parts.length < 2) return null;
+  parts[1] = ch.name;
+  const reason = parts.join(' · ');
+  if (mode === 'in') { await supabase.from('stock_movements').update({ reason }).eq('id', id); return { reason, unit: 0 }; }
+  const unit = item ? unitPrice(item, ch) : 0;
+  const pid = ch.bill ? await partnerId(ch.bill) : null;
+  const { error } = await supabase.from('stock_movements').update({ reason, withdraw_type: ch.wt ?? 'adjust', unit_price: unit, total_amount: unit * m.quantity, partner_id: pid }).eq('id', id);
+  if (error) throw new Error(error.message);
+  await supabase.from('partner_bills').delete().eq('stock_movement_id', id);
+  if (ch.bill && item) await billParts(item, m.branch_id, [{ lotId: m.lot_id ?? '', take: m.quantity, moveId: id }], unit, (parts.find((x) => x.startsWith('ล็อต')) ?? '').slice(4), ch, pid);
+  return { reason, unit };
+}
+
 export interface SheetCancel { ts: number; branch: string; sku: string; qty: number; by?: string }
 export interface SheetCancelled { productId: string; lotId: string | null; qty: number; mode: Mode; ts: number; branch: string }
 /** Result of one check of a scan sheet: rows = cancelled rows it holds (14 days), matched = web scans cancelled this time, missed = rows with no web scan found yet. */
