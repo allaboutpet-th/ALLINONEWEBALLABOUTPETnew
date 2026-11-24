@@ -467,7 +467,7 @@ function Counter({ id, n, branch, label, active, report }: { id: string; n: numb
           ) : (
             <ul className="divide-y divide-[var(--line)]">
               <AnimatePresence initial={false}>
-                {lines.map((l) => <Row key={l.key} l={l} onQty={(q) => setQty(l.key, q)} onRetrySheet={() => syncSheet(l.key)} />)}
+                {lines.map((l) => <Row key={l.key} l={l} onQty={(q) => setQty(l.key, q)} onDone={() => input.current?.focus()} onRetrySheet={() => syncSheet(l.key)} />)}
               </AnimatePresence>
             </ul>
           )}
@@ -517,7 +517,7 @@ function SheetBadge({ on, demo }: { on: boolean; demo: boolean }) {
   );
 }
 
-function Row({ l, onQty, onRetrySheet }: { l: Line; onQty: (q: number) => void; onRetrySheet: () => void }) {
+function Row({ l, onQty, onDone, onRetrySheet }: { l: Line; onQty: (q: number) => void; onDone: () => void; onRetrySheet: () => void }) {
   const dead = l.state === 'cancelled' || (l.state === 'error' && l.done === 0);
   const unit = l.mode === 'out' ? unitPrice(l.item, l.ch) : costOf(l.item);
   const time = new Date(l.ts).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -538,7 +538,7 @@ function Row({ l, onQty, onRetrySheet }: { l: Line; onQty: (q: number) => void; 
         {!dead && (
           <div className="flex items-center rounded-xl bg-[var(--bg)] ring-1 ring-inset ring-[var(--line)]">
             <button onClick={() => onQty(l.qty - 1)} aria-label="ลด" className="grid h-10 w-9 place-items-center text-[var(--ink-2)] hover:text-[var(--ink)]"><Minus size={16} /></button>
-            <span className="num w-8 text-center text-lg font-black text-[var(--ink)]">{l.qty}</span>
+            <QtyInput value={l.qty} onCommit={onQty} onDone={onDone} />
             <button onClick={() => onQty(l.qty + 1)} aria-label="เพิ่ม" className="grid h-10 w-9 place-items-center text-[var(--ink-2)] hover:text-[var(--ink)]"><Plus size={16} /></button>
           </div>
         )}
@@ -621,5 +621,27 @@ function SheetSettings({ urls, onClose, onSaved }: { urls: { out: string; in: st
       ))}
       {msg && <p className="flex items-center gap-2 rounded-xl bg-red-500/10 p-2.5 text-sm text-[var(--danger)]"><X size={15} />{msg}</p>}
     </Modal>
+  );
+}
+
+/**
+ * The quantity of a scanned line: type a number (e.g. 120 for a big delivery) instead of tapping + many times.
+ * Tap the number to select it, type, Enter (or tap away) to save; Esc undoes. Enter returns to the scan box. 0 cancels the line.
+ */
+function QtyInput({ value, onCommit, onDone }: { value: number; onCommit: (q: number) => void; onDone: () => void }) {
+  const [text, setText] = useState(String(value));
+  const [focus, setFocus] = useState(false);
+  useEffect(() => { if (!focus) setText(String(value)); }, [value, focus]);
+  const commit = () => {
+    const n = Math.floor(Number(text.replace(/,/g, '')));
+    if (!text.trim() || !Number.isFinite(n) || n < 0 || n > 99999) { setText(String(value)); return; }
+    if (n !== value) onCommit(n);
+  };
+  return (
+    <input value={text} inputMode="numeric" pattern="[0-9]*" aria-label="จำนวน" title="แตะเพื่อพิมพ์จำนวน (0 = ยกเลิกรายการ)"
+      onFocus={(e) => { setFocus(true); e.currentTarget.select(); }} onChange={(e) => setText(e.target.value.replace(/[^\d]/g, '').slice(0, 5))}
+      onBlur={() => { setFocus(false); commit(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); (e.target as HTMLInputElement).blur(); onDone(); } if (e.key === 'Escape') { setText(String(value)); (e.target as HTMLInputElement).blur(); onDone(); } }}
+      className="num h-10 w-14 rounded-lg border-0 bg-transparent p-0 text-center text-lg font-black text-[var(--ink)] [box-shadow:none!important] focus:bg-[var(--surface)] focus:ring-2 focus:ring-[var(--brand)]" />
   );
 }
