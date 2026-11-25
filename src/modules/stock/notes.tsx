@@ -82,8 +82,14 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
     (async () => {
       const m = new Map<string, Map<string, Note>>();
       for (let k = 0; ; k += 1000) {
-        const { data, error } = await supabase.from('stock_notes').select('product_id, branch_id, note, lot, right_text, left2, right2, colors, exp').range(k, k + 999);
-        if (error) { setMissing(true); break; }
+        let { data, error } = await supabase.from('stock_notes').select('product_id, branch_id, note, lot, right_text, left2, right2, colors, exp').range(k, k + 999);
+        if (error) {
+          // a newer column is not there yet (or the API has not seen it): show what the older columns hold, and say what to run
+          setMissing(true);
+          const old = await supabase.from('stock_notes').select('product_id, branch_id, note, lot, exp').range(k, k + 999);
+          if (old.error) break;
+          data = old.data as typeof data; error = null;
+        }
         for (const r of (data ?? []) as { product_id: string; branch_id: string; note: string; lot: string; right_text: string; left2: string; right2: string; colors: string; exp: string | null }[]) {
           const b = m.get(r.product_id) ?? new Map<string, Note>();
           b.set(r.branch_id, { note: r.note ?? '', left: r.lot ?? '', right: r.right_text ?? '', left2: r.left2 ?? '', right2: r.right2 ?? '', colors: readColors(r.colors), exp: r.exp });
