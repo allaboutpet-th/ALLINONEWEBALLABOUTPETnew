@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Layers, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
@@ -10,6 +10,7 @@ import { parseExp } from './noteDate';
 import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
+import { FormulaTool } from './FormulaTool';
 import { HistoryImport } from './HistoryImport';
 import { TIERS, tierUi, useSalesTiers, type Tier } from './salesClass';
 import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet, type StockRow } from './scan/scanDb';
@@ -61,6 +62,7 @@ export function StockSheet() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [formulaTool, setFormulaTool] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const noImg = useMemo(() => items.filter((i) => !i.image).length, [items]);
   const opened = items.find((x) => x.id === openId) ?? null;
@@ -261,6 +263,7 @@ export function StockSheet() {
             </button>
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
             {canEdit && !demo && <button onClick={syncSheet} disabled={syncing} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)] disabled:opacity-60">{syncing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}ส่งยอดลงชีต</button>}
+            {canEdit && notesApi && layout === 'cards' && <button onClick={() => setFormulaTool(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดสูตร</button>}
             {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
             {canEdit && <button onClick={() => edit(null)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-semibold text-white"><PackagePlus size={15} />เพิ่มสินค้า</button>}
@@ -268,6 +271,7 @@ export function StockSheet() {
         </div>
       </div>
 
+      {formulaTool && <FormulaTool onClose={() => setFormulaTool(false)} />}
       {negBlocked && <NegCallout onClose={() => setNegBlocked(false)} />}
 
       {/* Summary */}
