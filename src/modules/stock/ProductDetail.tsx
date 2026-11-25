@@ -6,7 +6,7 @@ import { priceOf, qtyOf, type SItem } from './data';
 import { Thumb, baht, num, useStock } from './parts';
 import { IN_CHANNELS, OUT_CHANNELS } from './scan/channels';
 import { parseReason } from './scan/reason';
-import { useNotes } from './notes';
+import { cellsOf, useNotes } from './notes';
 
 interface Move {
   id: string; created_at: string; movement_type: string; quantity: number; unit_price: number | null; unit_cost: number | null;
@@ -112,10 +112,10 @@ export function ProductDetail({ item, onClose, onEdit }: { item: SItem; onClose:
                 <div key={b.id} className="rounded-xl bg-[var(--bg)] p-2.5 ring-1 ring-inset ring-[var(--line)]">
                   <p className="text-xs font-bold text-[var(--ink-3)]">{b.name}</p>
                   <p className={`num text-2xl font-black ${q < 0 ? 'text-[var(--danger)]' : q === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]'}`}>{num(q)}</p>
-                  {(() => { const n = notes?.get(item.id, b.id); return n && (n.note || n.left || n.right) ? (
+                  {(() => { const n = notes?.get(item.id, b.id); return n && (n.note || cellsOf(n).some(Boolean)) ? (
                     <button onClick={() => notes!.open(item)} className="mt-1 block w-full text-left text-[11px] text-[var(--ink-3)] hover:underline">
                       {n.note && <span className="block truncate font-semibold text-amber-700">! {n.note}</span>}
-                      {(n.left || n.right) && <span className="num block truncate">{n.left || '—'} | {n.right || '—'}</span>}
+                      {cellsOf(n).some(Boolean) && <span className="num block truncate">{cellsOf(n).filter(Boolean).join(' | ')}</span>}
                     </button>) : canEdit && notes ? <button onClick={() => notes.open(item)} className="mt-1 text-[11px] text-[var(--brand-600)] hover:underline">+ หมายเหตุ / ช่องล่าง</button> : null; })()}
                   {pb && (pb.out > 0 || pb.in > 0) && <p className="num mt-1 text-[11px] font-semibold text-[var(--ink-2)]"><span className="text-red-600">ออก {num(pb.out)}</span> · <span className="text-emerald-600">เข้า {num(pb.in)}</span></p>}
                 </div>

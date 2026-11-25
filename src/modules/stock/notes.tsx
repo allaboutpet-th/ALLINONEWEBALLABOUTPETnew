@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Loader2, Power, StickyNote } from 'lucide-react';
+import { Loader2, Palette, Power, StickyNote } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { qtyOf, type SItem } from './data';
@@ -13,10 +13,17 @@ import { parseExp } from './noteDate';
  *  a date found in those cells is kept as `exp` for the expiring list.
  *  per product, web only: ขนาดกล่อง กว้าง / ยาว / สูง / ขนาด (free text each), stored as JSON in products.box_size.
  */
-export interface Note { note: string; left: string; right: string; exp: string | null }
-const EMPTY: Note = { note: '', left: '', right: '', exp: null };
-export interface Box { w: string; l: string; h: string; size: string }
-const NO_BOX: Box = { w: '', l: '', h: '', size: '' };
+export interface Note { note: string; left: string; right: string; left2: string; right2: string; colors: string[]; exp: string | null }
+const EMPTY: Note = { note: '', left: '', right: '', left2: '', right2: '', colors: ['', '', '', ''], exp: null };
+/** The four bottom cells in order: top-left, top-right, bottom-left, bottom-right. */
+export const cellsOf = (n: Note) => [n.left, n.right, n.left2, n.right2];
+export const hasCells = (n: Note) => cellsOf(n).some((t) => t.trim());
+/** Colours for a cell (first is "none"). Yellow first, then the others kept in reserve. */
+export const PALETTE = ['', '#FDE047', '#FDBA74', '#FCA5A5', '#86EFAC', '#7DD3FC', '#C4B5FD', '#F9A8D4', '#CBD5E1'];
+const readColors = (v: string | null): string[] => { try { const a = JSON.parse(v || '[]'); return [0, 1, 2, 3].map((k) => (typeof a[k] === 'string' ? a[k] : '')); } catch { return ['', '', '', '']; } };
+const firstExp = (n: Note) => { for (const t of cellsOf(n)) { const d = parseExp(t); if (d) return d; } return null; };
+export interface Box { w: string; l: string; h: string; size: string; /** สูตร: name of the formula group this product belongs to (e.g. Pro Plan UR) */ formula: string }
+const NO_BOX: Box = { w: '', l: '', h: '', size: '', formula: '' };
 const readBox = (v: string | null): Box => {
   if (!v) return NO_BOX;
   try { const o = JSON.parse(v); if (o && typeof o === 'object') return { ...NO_BOX, ...o }; } catch { /* older plain text */ }
@@ -46,13 +53,18 @@ export interface NotesApi {
   openOff: (item: SItem) => void;
   /** Open the editor for one product. */
   open: (item: SItem) => void;
+  /** Block colour of a company header (`co:<company>`) or a formula header (`fm:<company>|<formula>`), or ''. */
+  colorOf: (key: string) => string;
+  setColor: (key: string, hex: string) => Promise<void>;
 }
 const NotesCtx = createContext<NotesApi | null>(null);
 // eslint-disable-next-line react-refresh/only-export-components
 export const useNotes = () => useContext(NotesCtx);
 
 // eslint-disable-next-line react-refresh/only-export-components
-export const SQL_HINT = 'ฐานข้อมูลยังไม่มีที่เก็บหมายเหตุ/ขนาดกล่อง: เปิด Supabase → SQL Editor → รันไฟล์ 20261123100000_stock_notes_box_size.sql และ 20261123110000_stock_notes_free_text.sql';
+export const SQL_HINT = 'ฐานข้อมูลยังไม่มีที่เก็บหมายเหตุ/ขนาดกล่อง: เปิด Supabase → SQL Editor → รันไฟล์ 20261123100000_stock_notes_box_size.sql และ 20261123110000_stock_notes_free_text.sql และ 20261125100000_stock_notes_cells.sql';
+
+const COLOR_KEY = 'stock_block_colors';
 
 export function NotesProvider({ on, children }: { on: boolean; children: React.ReactNode }) {
   const [notes, setNotes] = useState<Map<string, Map<string, Note>>>(new Map());
@@ -63,17 +75,18 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
   const [offs, setOffs] = useState<Map<string, Off>>(new Map());
   const [offMissing, setOffMissing] = useState(false);
   const [offItem, setOffItem] = useState<SItem | null>(null);
+  const [colors, setColors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!on) return;
     (async () => {
       const m = new Map<string, Map<string, Note>>();
       for (let k = 0; ; k += 1000) {
-        const { data, error } = await supabase.from('stock_notes').select('product_id, branch_id, note, lot, right_text, exp').range(k, k + 999);
+        const { data, error } = await supabase.from('stock_notes').select('product_id, branch_id, note, lot, right_text, left2, right2, colors, exp').range(k, k + 999);
         if (error) { setMissing(true); break; }
-        for (const r of (data ?? []) as { product_id: string; branch_id: string; note: string; lot: string; right_text: string; exp: string | null }[]) {
+        for (const r of (data ?? []) as { product_id: string; branch_id: string; note: string; lot: string; right_text: string; left2: string; right2: string; colors: string; exp: string | null }[]) {
           const b = m.get(r.product_id) ?? new Map<string, Note>();
-          b.set(r.branch_id, { note: r.note ?? '', left: r.lot ?? '', right: r.right_text ?? '', exp: r.exp });
+          b.set(r.branch_id, { note: r.note ?? '', left: r.lot ?? '', right: r.right_text ?? '', left2: r.left2 ?? '', right2: r.right2 ?? '', colors: readColors(r.colors), exp: r.exp });
           m.set(r.product_id, b);
         }
         if (!data || data.length < 1000) break;
@@ -95,6 +108,8 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
         if (!data || data.length < 1000) break;
       }
       setOffs(om);
+      const { data: cs } = await supabase.from('app_settings').select('value').eq('key', COLOR_KEY).maybeSingle();
+      try { setColors(JSON.parse((cs as { value: string } | null)?.value || '{}')); } catch { /* none yet */ }
       setReady(true);
     })();
   }, [on]);
@@ -103,13 +118,13 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
   const box = useCallback((p: string) => boxes.get(p) ?? NO_BOX, [boxes]);
   const noted = useCallback((p: string) => [...(notes.get(p)?.entries() ?? [])].filter(([, n]) => n.note.trim()).map(([b]) => b), [notes]);
   const save = useCallback(async (p: string, b: string, n: Note) => {
-    const exp = parseExp(n.right) ?? parseExp(n.left);
+    const exp = firstExp(n);
     const { data: s } = await supabase.auth.getSession();
     const { error } = await supabase.from('stock_notes').upsert({
-      product_id: p, branch_id: b, note: n.note.trim(), lot: n.left.trim(), right_text: n.right.trim(), exp,
+      product_id: p, branch_id: b, note: n.note.trim(), lot: n.left.trim(), right_text: n.right.trim(), left2: n.left2.trim(), right2: n.right2.trim(), colors: n.colors.some(Boolean) ? JSON.stringify(n.colors) : '', exp,
       updated_at: new Date().toISOString(), updated_by: s.session?.user.id ?? null,
     });
-    if (error) throw new Error(/stock_notes|right_text/.test(error.message) ? SQL_HINT : error.message);
+    if (error) throw new Error(/stock_notes|right_text|left2|right2|colors/.test(error.message) ? SQL_HINT : error.message);
     setNotes((m) => { const c = new Map(m); const x = new Map(c.get(p) ?? []); x.set(b, { ...n, exp }); c.set(p, x); return c; });
   }, []);
   const off = useCallback((p: string) => offs.get(p) ?? null, [offs]);
@@ -119,15 +134,22 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
     if (error) throw new Error(/disabled_/.test(error.message) ? 'ฐานข้อมูลยังไม่มีคอลัมน์ปิดใช้งาน: เปิด Supabase → SQL Editor → รันไฟล์ 20261124100000_products_disabled.sql' : error.message);
     setOffs((m) => { const c = new Map(m); if (v) c.set(p, { reason: v.reason.trim(), at, by: v.by }); else c.delete(p); return c; });
   }, []);
+  const colorOf = useCallback((k: string) => colors[k] ?? '', [colors]);
+  const setColor = useCallback(async (k: string, hex: string) => {
+    const next = { ...colors }; if (hex) next[k] = hex; else delete next[k];
+    const { error } = await supabase.from('app_settings').upsert({ key: COLOR_KEY, value: JSON.stringify(next), updated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message);
+    setColors(next);
+  }, [colors]);
   const saveBox = useCallback(async (p: string, v: Box) => {
-    const empty = !boxText(v);
+    const empty = !boxText(v) && !v.formula.trim();
     const { error } = await supabase.from('products').update({ box_size: empty ? null : JSON.stringify(v) }).eq('id', p);
     if (error) throw new Error(/box_size/.test(error.message) ? SQL_HINT : error.message);
     setBoxes((m) => { const c = new Map(m); if (empty) c.delete(p); else c.set(p, v); return c; });
   }, []);
 
   return (
-    <NotesCtx.Provider value={{ ready, missing, get, box, noted, save, saveBox, off, offMissing, setOff, openOff: setOffItem, open: setEditing }}>
+    <NotesCtx.Provider value={{ ready, missing, get, box, noted, save, saveBox, off, offMissing, setOff, openOff: setOffItem, open: setEditing, colorOf, setColor }}>
       {children}
       {editing && <NotesEditor item={editing} onClose={() => setEditing(null)} />}
       {offItem && <OffDialog item={offItem} onClose={() => setOffItem(null)} />}
@@ -141,11 +163,14 @@ function NotesEditor({ item, onClose }: { item: SItem; onClose: () => void }) {
   const { branchList, canEdit } = useStock();
   const [draft, setDraft] = useState(() => Object.fromEntries(branchList.map((b) => [b.id, { ...api.get(item.id, b.id) }])) as Record<string, Note>);
   const [box, setBox] = useState<Box>(api.box(item.id));
+  const { items } = useStock();
+  const formulasOf = (brand: string) => [...new Set(items.filter((i) => i.brand === brand).map((i) => api.box(i.id).formula).filter(Boolean))];
   const [busy, setBusy] = useState('');
+  const [pal, setPal] = useState<string | null>(null);
   const [err, setErr] = useState('');
   const put = async (b: string, n: Note) => {
     const old = api.get(item.id, b);
-    if (old.note === n.note && old.left === n.left && old.right === n.right) return;
+    if (JSON.stringify(old) === JSON.stringify({ ...n, exp: old.exp })) return;
     setBusy(b); setErr('');
     try { await api.save(item.id, b, n); } catch (e) { setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'); } finally { setBusy(''); }
   };
@@ -161,6 +186,9 @@ function NotesEditor({ item, onClose }: { item: SItem; onClose: () => void }) {
         {api.missing && <p className="rounded-xl bg-amber-500/10 p-3 text-amber-800 dark:text-amber-200">{SQL_HINT}</p>}
         <div>
           <p className="mb-1 font-semibold text-[var(--ink-2)]">ขนาดกล่อง <span className="font-normal text-[var(--ink-3)]">(ใช้ทุกสาขา · ใส่ตัวเลขหรือข้อความก็ได้)</span></p>
+          <label className="mb-2 block"><span className="mb-0.5 block text-xs text-[var(--ink-3)]">สูตร (จัดกลุ่มขนาดต่าง ๆ ของสูตรเดียวกัน เช่น Pro Plan UR)</span>
+            <input list="formula-names" value={box.formula} disabled={!canEdit} onChange={(e) => setBox((b) => ({ ...b, formula: e.target.value }))} onBlur={putBox} placeholder="เช่น Pro Plan UR" className={inp} />
+            <datalist id="formula-names">{formulasOf(item.brand).map((f) => <option key={f} value={f} />)}</datalist></label>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {([['w', 'กว้าง'], ['l', 'ยาว'], ['h', 'สูง'], ['size', 'ขนาด']] as const).map(([k, label]) => (
               <label key={k} className="block"><span className="mb-0.5 block text-xs text-[var(--ink-3)]">{label}</span>
@@ -171,14 +199,28 @@ function NotesEditor({ item, onClose }: { item: SItem; onClose: () => void }) {
         <div className="space-y-2">
           {branchList.map((b) => {
             const n = draft[b.id] ?? EMPTY, set = (p: Partial<Note>) => setDraft((d) => ({ ...d, [b.id]: { ...n, ...p } }));
-            const exp = parseExp(n.right) ?? parseExp(n.left);
+            const exp = firstExp(n);
             return (
               <div key={b.id} className="rounded-xl p-2.5 ring-1 ring-inset ring-[var(--line)]">
                 <p className="mb-1.5 flex items-center gap-2 font-bold text-[var(--ink)]">{b.name} <span className="num text-xs font-normal text-[var(--ink-3)]">คงเหลือ {num(qtyOf(item, b.id))}</span>{busy === b.id && <Loader2 size={14} className="animate-spin text-[var(--ink-3)]" />}</p>
                 <input value={n.note} disabled={!canEdit} onChange={(e) => set({ note: e.target.value })} onBlur={() => put(b.id, draft[b.id])} placeholder="หมายเหตุ (ขึ้นเป็น ! บนการ์ด)" aria-label={`หมายเหตุ ${b.name}`} className={`${inp} mb-2`} />
                 <div className="grid grid-cols-2 gap-2">
-                  <input value={n.left} disabled={!canEdit} onChange={(e) => set({ left: e.target.value })} onBlur={() => put(b.id, draft[b.id])} placeholder="ช่องล่างซ้าย (เช่น ล็อต)" aria-label={`ช่องล่างซ้าย ${b.name}`} className={inp} />
-                  <input value={n.right} disabled={!canEdit} onChange={(e) => set({ right: e.target.value })} onBlur={() => put(b.id, draft[b.id])} placeholder="ช่องล่างขวา (เช่น EXP 12/27)" aria-label={`ช่องล่างขวา ${b.name}`} className={inp} />
+                  {([['left', 'ซ้ายบน (เช่น ล็อต)'], ['right', 'ขวาบน (เช่น EXP 12/27)'], ['left2', 'ซ้ายล่าง'], ['right2', 'ขวาล่าง']] as const).map(([k, ph], idx) => (
+                    <div key={k} className="relative">
+                      <input value={n[k]} disabled={!canEdit} onChange={(e) => set({ [k]: e.target.value })} onBlur={() => put(b.id, draft[b.id])} placeholder={ph} aria-label={`ช่อง${ph} ${b.name}`}
+                        className={`${inp} pr-9`} style={n.colors[idx] ? { background: n.colors[idx], color: '#111827' } : undefined} />
+                      {canEdit && <button type="button" onClick={() => setPal(pal === `${b.id}:${idx}` ? null : `${b.id}:${idx}`)} aria-label={`เลือกสีช่อง${ph}`} title="เลือกสี"
+                        className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full ring-1 ring-black/15" style={{ background: n.colors[idx] || 'conic-gradient(#FDE047,#FDBA74,#FCA5A5,#C4B5FD,#7DD3FC,#86EFAC,#FDE047)' }}><Palette size={12} className="text-black/60" /></button>}
+                      {pal === `${b.id}:${idx}` && (
+                        <div className="absolute right-0 z-10 mt-1 flex gap-1 rounded-xl bg-[var(--surface)] p-1.5 shadow-xl ring-1 ring-[var(--line)]">
+                          {PALETTE.map((c) => (
+                            <button key={c || 'none'} type="button" aria-label={c ? `สี ${c}` : 'ไม่มีสี'} onClick={() => { const colors = [...n.colors]; colors[idx] = c; const nn = { ...n, colors }; setDraft((d) => ({ ...d, [b.id]: nn })); setPal(null); put(b.id, nn); }}
+                              className={`h-6 w-6 rounded-full ring-1 ring-black/15 ${n.colors[idx] === c ? 'ring-2 ring-[var(--ink)]' : ''}`} style={{ background: c || 'repeating-linear-gradient(45deg,#fff,#fff 3px,#e5e7eb 3px,#e5e7eb 6px)' }} />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
                 {exp && <p className="num mt-1 text-xs text-[var(--ink-3)]">เจอวันหมดอายุ {new Date(exp).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })} · ใช้ในหน้า "ใกล้หมดอายุ"</p>}
               </div>

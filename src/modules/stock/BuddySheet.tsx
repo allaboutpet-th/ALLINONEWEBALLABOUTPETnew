@@ -13,6 +13,8 @@ interface Bill {
 type St = 'all' | 'unpaid' | 'paid';
 /** Year-month in local (Thai) time, so 00:30 on the 1st is not counted in the previous month. */
 const ym = (d: string) => { const t = new Date(d); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`; };
+/** Day in local (Thai) time as YYYY-MM-DD, to compare with the date pickers. */
+const ymd = (d: string) => { const t = new Date(d); return `${ym(d)}-${String(t.getDate()).padStart(2, '0')}`; };
 const LS = 'aap:buddy';
 
 /**
@@ -32,6 +34,8 @@ export function BuddySheet() {
   const [st, setSt] = useState<St>(saved.st ?? 'unpaid');
   const [month, setMonth] = useState(saved.month ?? '');
   const [branch, setBranch] = useState(saved.branch ?? '');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(300);
@@ -64,8 +68,9 @@ export function BuddySheet() {
   const shown = useMemo(() => {
     const t = dq.trim().toLowerCase();
     return bills.filter((b) => (st === 'all' || (st === 'paid') === paid(b)) && (!month || ym(b.created_at) === month) && (!branch || b.branch_id === branch)
+      && (!from || ymd(b.created_at) >= from) && (!to || ymd(b.created_at) <= to)
       && (!t || `${b.product_sku} ${b.product_name}`.toLowerCase().includes(t)));
-  }, [bills, dq, st, month, branch]);
+  }, [bills, dq, st, month, branch, from, to]);
   const sum = useMemo(() => ({ n: shown.length, qty: shown.reduce((s, b) => s + b.quantity, 0), value: shown.reduce((s, b) => s + Number(b.total_amount), 0) }), [shown]);
   const monthly = useMemo(() => Array.from({ length: 12 }, (_, i) => {
     const key = `${year}-${String(i + 1).padStart(2, '0')}`;
@@ -91,7 +96,7 @@ export function BuddySheet() {
       '#': i + 1, วันที่: new Date(b.created_at).toLocaleDateString('th-TH'), SKU: b.product_sku, ชื่อสินค้า: b.product_name, ล็อต: b.lot_label === 'old' ? 'เก่า' : 'ใหม่',
       จำนวน: b.quantity, ราคา: Number(b.unit_price), มูลค่า: Number(b.total_amount), ปีเดือน: ym(b.created_at), สาขา: bname(b.branch_id), สถานะบิล: paid(b) ? 'วางบิลแล้ว' : `${P.label} รอวางบิล`,
     })));
-    const wb = utils.book_new(); utils.book_append_sheet(wb, ws, P.label); writeFile(wb, `${P.label}-${month || 'ทั้งหมด'}.xlsx`);
+    const wb = utils.book_new(); utils.book_append_sheet(wb, ws, P.label); writeFile(wb, `${P.label}-${from || to ? `${from || '…'}_${to || '…'}` : month || 'ทั้งหมด'}.xlsx`);
   };
   const sel = 'h-10 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]';
   const openIds = shown.filter((b) => !paid(b)).map((b) => b.id);
@@ -118,6 +123,13 @@ export function BuddySheet() {
         <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="เดือน" className={sel}>
           <option value="">ทุกเดือน</option>{months.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
+        <div className="flex items-center gap-1.5 rounded-xl bg-[var(--bg)] px-2 ring-1 ring-inset ring-[var(--line)]" role="group" aria-label="ช่วงวันที่">
+          <span className="text-xs font-semibold text-[var(--ink-3)]">วันที่</span>
+          <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="จากวันที่" className="h-10 w-[130px] border-0 bg-transparent px-1 text-sm font-semibold [box-shadow:none!important]" />
+          <span className="text-[var(--ink-3)]">–</span>
+          <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="ถึงวันที่" className="h-10 w-[130px] border-0 bg-transparent px-1 text-sm font-semibold [box-shadow:none!important]" />
+          {(from || to) && <button onClick={() => { setFrom(''); setTo(''); }} aria-label="ล้างช่วงวันที่" className="grid h-7 w-7 place-items-center rounded-full text-[var(--ink-3)] hover:bg-[var(--surface)]"><X size={14} /></button>}
+        </div>
         <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="สาขา" className={sel}>
           <option value="">ทุกสาขา</option>{branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>

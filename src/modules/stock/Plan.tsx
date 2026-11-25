@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { daysTo, qtyOf, type SItem } from './data';
 import { ExpiryChip, FindProduct, Thumb, baht, num, useStock } from './parts';
 import { applyParts, transferStock } from './scan/scanDb';
-import { SQL_HINT, useNotes } from './notes';
+import { SQL_HINT, cellsOf, useNotes } from './notes';
 import { TIERS, tierUi, useSalesTiers, type Tier } from './salesClass';
 
 type Sub = 'reorder' | 'expiry' | 'transfer';
@@ -187,7 +187,7 @@ function Expiring() {
             <Thumb item={i} size={40} className="!rounded-xl" />
             <div className="min-w-0 flex-1 basis-48">
               <p className="line-clamp-1 text-sm font-semibold text-[var(--ink)]">{i.name}</p>
-              <p className="num text-xs text-[var(--ink-3)]">{b.name} · {n.left || '-'} | {n.right || '-'} · คงเหลือ <b className="text-[var(--ink)]">{num(q)}</b></p>
+              <p className="num text-xs text-[var(--ink-3)]">{b.name} · {cellsOf(n).filter(Boolean).join(' | ') || '-'} · คงเหลือ <b className="text-[var(--ink)]">{num(q)}</b></p>
             </div>
             <ExpiryChip date={n.exp} />
             {canEdit && <input type="date" defaultValue={n.exp ?? ''} onChange={(e) => save(i, b.id, e.target.value)} aria-label="แก้วันหมดอายุ" className="h-9 rounded-lg border-0 bg-[var(--bg)] px-2 text-sm ring-1 ring-inset ring-[var(--line)]" />}

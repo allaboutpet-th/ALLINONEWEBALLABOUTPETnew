@@ -1,11 +1,12 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
 import { Thumb, baht, num, useStock } from './parts';
-import { boxText, useNotes } from './notes';
+import { PALETTE, boxText, cellsOf, hasCells, useNotes } from './notes';
+import { parseExp } from './noteDate';
 import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
@@ -291,17 +292,33 @@ export function StockSheet() {
             budget -= rows.length + 1;
             return (
               <section key={g.name} id={`stk-grp-${groups.indexOf(g)}`} className="scroll-mt-[210px]">
-                <button onClick={() => setClosed((st) => { const n = new Set(st); if (n.has(g.name)) n.delete(g.name); else n.add(g.name); return n; })}
-                  className="mb-2 flex w-full items-center gap-2 rounded-xl bg-[#8E7CC3] px-4 py-2.5 text-left text-base font-black text-white shadow-sm">
-                  <ChevronDown size={18} className={`transition-transform ${isClosed ? '-rotate-90' : ''}`} />บริษัท {g.name}
-                  <span className="num ml-auto text-sm font-semibold text-white/85">{g.rows.length} รายการ · {num(g.rows.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span>
-                </button>
-                {rows.length > 0 && (
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] sm:gap-3">
-                    {rows.map((i) => <Card key={i.id} i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
-                      onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />)}
-                  </div>
-                )}
+                <BlockHeader color={notesApi?.colorOf(`co:${g.name}`) || '#8E7CC3'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`co:${g.name}`, c)}>
+                  <button onClick={() => setClosed((st) => { const n = new Set(st); if (n.has(g.name)) n.delete(g.name); else n.add(g.name); return n; })} className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left text-base font-black">
+                    <ChevronDown size={18} className={`shrink-0 transition-transform ${isClosed ? '-rotate-90' : ''}`} /><span className="truncate">บริษัท {g.name}</span>
+                    <span className="num ml-auto shrink-0 text-sm font-semibold opacity-85">{g.rows.length} รายการ · {num(g.rows.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span>
+                  </button>
+                </BlockHeader>
+                {rows.length > 0 && (() => {
+                  // products of the same สูตร (e.g. Pro Plan UR in two sizes) sit together under one coloured header; the rest follow
+                  const by = new Map<string, SItem[]>(), plain: SItem[] = [];
+                  for (const i of rows) { const f = (notesApi?.box(i.id).formula ?? '').trim(); if (f) (by.get(f) ?? by.set(f, []).get(f)!).push(i); else plain.push(i); }
+                  const card = (i: SItem) => <Card key={i.id} i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
+                    onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />;
+                  const grid = 'grid grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] sm:gap-3';
+                  return (
+                    <div className="space-y-3">
+                      {plain.length > 0 && <div className={grid}>{plain.map(card)}</div>}
+                      {[...by.entries()].map(([f, list]) => (
+                        <div key={f}>
+                          <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${f}`, c)}>
+                            <p className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-sm font-black"><span className="truncate">สูตร {f}</span><span className="num ml-auto shrink-0 text-xs font-semibold opacity-85">{list.length} ขนาด · {num(list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
+                          </BlockHeader>
+                          <div className={`${grid} rounded-xl p-2`} style={{ background: `color-mix(in srgb, ${notesApi?.colorOf(`fm:${g.name}|${f}`) || '#B4A7D6'} 14%, transparent)` }}>{list.map(card)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </section>
             );
           })}
@@ -484,7 +501,7 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
   // Hand-written card cells (หมายเหตุ and the two bottom cells): the viewed branch, else the first branch that has any.
   const notes = useNotes();
   const bn = (bid: string) => branches.find((b) => b.id === bid)?.name ?? '';
-  const withNote = notes ? (vb ? [vb] : branches.map((b) => b.id)).filter((bid) => { const n = notes.get(i.id, bid); return n.left || n.right; }) : [];
+  const withNote = notes ? (vb ? [vb] : branches.map((b) => b.id)).filter((bid) => { const n = notes.get(i.id, bid); return hasCells(n); }) : [];
   const shownNote = withNote[0] ? notes!.get(i.id, withNote[0]) : null;
   const flagged = notes ? notes.noted(i.id).filter((bid) => !vb || bid === vb) : [];
   const box = notes ? boxText(notes.box(i.id)) : '';
@@ -493,8 +510,8 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
   const expCls = expDays !== null && expDays <= 30 ? 'font-semibold text-[var(--danger)]' : expDays !== null && expDays <= 90 ? 'font-semibold text-amber-600' : '';
   return (
     <article className={`group flex flex-col overflow-hidden rounded-2xl shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md ${off ? 'bg-[var(--bg)] [&_img]:grayscale' : 'bg-[var(--surface)]'}`}>
-      <div className="relative aspect-[4/3] bg-white p-2">
-        <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="block h-full w-full"><Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" /></button>
+      <div className="relative aspect-[4/3] shrink-0 overflow-hidden bg-white">
+        <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="absolute inset-2 block"><Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" /></button>
         {off ? <span className="absolute left-2 top-2 z-[1] rounded-full bg-slate-600 px-2 py-0.5 text-[10px] font-black text-white shadow">ปิดใช้งาน</span>
           : tier && <span className="absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-black text-white shadow" style={{ background: tierUi(tier).color }}>{tierUi(tier).label}</span>}
         {canEdit && notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded-full shadow ring-1 ring-black/5 transition ${off ? 'bg-emerald-500 text-white opacity-100' : 'bg-white/90 text-[var(--ink-2)] opacity-0 hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100'}`}><Power size={14} /></button>}
@@ -553,12 +570,17 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
           <span className="rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ color: stUi.color, background: `color-mix(in srgb, ${stUi.color} 12%, transparent)` }}>{label}</span>
         </div>
         {/* the two bottom cells, like the sheet card (any text: lot, EXP …) · tap to edit */}
-        <button onClick={() => notes?.open(i)} title={withNote.map((bid) => { const n = notes!.get(i.id, bid); return `${bn(bid)}: ${n.left || '-'} | ${n.right || '-'}`; }).join('\n')}
-          className="mt-auto grid grid-cols-2 border-t border-[var(--line)] text-[11px] text-[var(--ink-2)] hover:bg-[var(--bg)]">
-          {shownNote ? <>
-            <span className="truncate border-r border-[var(--line)] px-1.5 py-1.5 text-left">{!vb ? <b className="text-[var(--ink-3)]">{bn(withNote[0])} </b> : null}{shownNote.left || '—'}</span>
-            <span className={`truncate px-1.5 py-1.5 text-right ${expCls}`}>{shownNote.right || '—'}{withNote.length > 1 ? <span className="text-[var(--ink-3)]"> +{withNote.length - 1}</span> : null}</span>
-          </> : <span className="col-span-2 py-1.5 text-center text-[var(--ink-3)] opacity-60">+ ช่องล่าง (ล็อต / EXP …)</span>}
+        <button onClick={() => notes?.open(i)} title={withNote.map((bid) => `${bn(bid)}: ${cellsOf(notes!.get(i.id, bid)).map((t) => t || '-').join(' | ')}`).join('\n')}
+          className="mt-auto grid grid-cols-2 border-t border-[var(--line)] text-[11px] text-[var(--ink-2)] hover:brightness-95">
+          {[0, 1, 2, 3].map((k) => {
+            const t = shownNote ? cellsOf(shownNote)[k] : '', col = shownNote?.colors[k] ?? '', d = t ? parseExp(t) : null, dd = d ? Math.ceil((new Date(d).getTime() - Date.now()) / 864e5) : null;
+            return (
+              <span key={k} className={`flex min-h-[30px] items-center truncate px-1.5 py-1 ${k % 2 ? 'justify-end text-right' : 'border-r border-[var(--line)]'} ${k > 1 ? 'border-t border-[var(--line)]' : ''} ${dd !== null && dd <= 30 ? 'font-bold text-[var(--danger)]' : dd !== null && dd <= 90 ? 'font-semibold text-amber-600' : ''}`}
+                style={col ? { background: col, color: dd !== null && dd <= 30 ? '#B91C1C' : '#111827' } : undefined}>
+                <span className="truncate">{k === 0 && shownNote && !vb ? <b className="opacity-60">{bn(withNote[0])} </b> : null}{t || (!shownNote && k === 0 ? <span className="text-[var(--ink-3)] opacity-60">+ ช่องล่าง</span> : '\u00a0')}{k === 3 && withNote.length > 1 ? <span className="opacity-60"> +{withNote.length - 1}</span> : null}</span>
+              </span>
+            );
+          })}
         </button>
       </div>
     </article>
@@ -597,5 +619,31 @@ function Cell({ td, value, onSave, canEdit, money, qty, bold, small, allowNeg, t
         </button>
       )}
     </Tag>
+  );
+}
+
+/** Readable text colour for a background. */
+const inkOn = (hex: string) => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? '#111827' : '#FFFFFF'; };
+const BLOCK_COLORS = ['#8E7CC3', '#6AA84F', '#3D85C6', '#E69138', '#CC4125', '#C27BA0', '#45818E', '#F1C232', '#666666', '#B4A7D6'];
+
+/** A coloured header bar (company or formula block). Staff can change its colour; saved for everyone. */
+function BlockHeader({ color, canPick, onPick, small, children }: { color: string; canPick: boolean; onPick: (c: string) => unknown; small?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`relative mb-2 flex items-center rounded-xl shadow-sm ${small ? 'mb-1.5' : ''}`} style={{ background: color, color: inkOn(color) }}>
+      {children}
+      {canPick && (
+        <button onClick={() => setOpen((v) => !v)} aria-label="เปลี่ยนสีบล็อก" title="เปลี่ยนสี" className="mx-1.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-black/15 hover:bg-black/25"><Palette size={15} /></button>
+      )}
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-1 top-full z-50 mt-1 flex max-w-[260px] flex-wrap gap-1.5 rounded-xl bg-[var(--surface)] p-2 shadow-xl ring-1 ring-[var(--line)]">
+            {BLOCK_COLORS.map((c) => <button key={c} aria-label={`สี ${c}`} onClick={() => { setOpen(false); onPick(c); }} className={`h-7 w-7 rounded-full ring-1 ring-black/15 ${c === color ? 'ring-2 ring-[var(--ink)]' : ''}`} style={{ background: c }} />)}
+            <button onClick={() => { setOpen(false); onPick(''); }} className="rounded-full bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--ink-2)]">ค่าเริ่มต้น</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
