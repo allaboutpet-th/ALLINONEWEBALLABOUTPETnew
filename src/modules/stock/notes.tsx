@@ -22,8 +22,8 @@ export const hasCells = (n: Note) => cellsOf(n).some((t) => t.trim());
 export const PALETTE = ['', '#FDE047', '#FDBA74', '#FCA5A5', '#86EFAC', '#7DD3FC', '#C4B5FD', '#F9A8D4', '#CBD5E1'];
 const readColors = (v: string | null): string[] => { try { const a = JSON.parse(v || '[]'); return [0, 1, 2, 3].map((k) => (typeof a[k] === 'string' ? a[k] : '')); } catch { return ['', '', '', '']; } };
 const firstExp = (n: Note) => { for (const t of cellsOf(n)) { const d = parseExp(t); if (d) return d; } return null; };
-export interface Box { w: string; l: string; h: string; size: string; /** สูตร: name of the formula group this product belongs to (e.g. Pro Plan UR) */ formula: string }
-const NO_BOX: Box = { w: '', l: '', h: '', size: '', formula: '' };
+export interface Box { w: string; l: string; h: string; size: string; /** สูตร: name of the formula group this product belongs to (e.g. Pro Plan UR) */ formula: string; /** place among the company's products (small first); null = by size */ ord: number | null }
+const NO_BOX: Box = { w: '', l: '', h: '', size: '', formula: '', ord: null };
 const readBox = (v: string | null): Box => {
   if (!v) return NO_BOX;
   try { const o = JSON.parse(v); if (o && typeof o === 'object') return { ...NO_BOX, ...o }; } catch { /* older plain text */ }
@@ -148,7 +148,7 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
     setColors(next);
   }, [colors]);
   const saveBox = useCallback(async (p: string, v: Box) => {
-    const empty = !boxText(v) && !v.formula.trim();
+    const empty = !boxText(v) && !v.formula.trim() && v.ord == null;
     const { error } = await supabase.from('products').update({ box_size: empty ? null : JSON.stringify(v) }).eq('id', p);
     if (error) throw new Error(/box_size/.test(error.message) ? SQL_HINT : error.message);
     setBoxes((m) => { const c = new Map(m); if (empty) c.delete(p); else c.set(p, v); return c; });

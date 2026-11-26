@@ -305,10 +305,19 @@ export async function reverse(mode: Mode, parts: Part[], qty: number, by = ''): 
 }
 
 /** Audit: set a branch's count to `target`. Returns the change made (+ in, − out). */
+/** What the branch really holds right now (other people may have scanned since this screen loaded). */
+export async function freshBranchQty(productId: string, branch: string, fallback: number): Promise<number> {
+  const { data, error } = await supabase.from('lots').select('quantity').eq('product_id', productId).eq('branch_id', branch).eq('is_active', true);
+  if (error || !data) return fallback;
+  return (data as { quantity: number }[]).reduce((t, l) => t + Number(l.quantity || 0), 0);
+}
+
 export async function auditSet(item: SItem, branch: string, target: number, userId: string | null): Promise<{ diff: number; parts: Part[] }> {
-  const diff = target - qtyOf(item, branch);
+  // The difference is worked out from the live number, not the one on screen: with several people scanning, the screen can be stale.
+  const now = await freshBranchQty(item.id, branch, qtyOf(item, branch));
+  const diff = target - now;
   if (!diff) return { diff, parts: [] };
-  const meta: MoveMeta = { type: 'adjust', reason: `ออดิตปรับสต๊อก (${qtyOf(item, branch)} → ${target})` };
+  const meta: MoveMeta = { type: 'adjust', reason: `ออดิตปรับสต๊อก (${now} → ${target})` };
   const parts = diff > 0 ? await put(item, branch, diff, meta, userId) : await take(item, branch, -diff, meta, userId);
   return { diff, parts };
 }

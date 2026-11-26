@@ -14,6 +14,7 @@ import { BuddySheet } from './BuddySheet';
 import { DailySummary } from './DailySummary';
 import { Plan } from './Plan';
 import { NotesProvider } from './notes';
+import { PresenceChips, useStockRoom } from './presence';
 import { SheetSyncCtx, useSheetSync } from './scan/sheetSync';
 
 type Tab = 'scan' | 'sheet' | 'buddy' | 'summary' | 'plan';
@@ -62,6 +63,8 @@ export function Stock() {
 
   const go = (t: Tab) => { setTab(t); setHash(`stk-${t}`); try { localStorage.setItem('aap:stock:tab', t); } catch { /* private mode */ } window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
+  const room = useStockRoom({ on: !demo && !loading && access.stock !== 'none', me: user ? { id: user.id, name: profile?.nickname || profile?.full_name || user.email?.split('@')[0] || '', avatar: profile?.avatar_url ?? null } : null, tab, reload });
+
   const api: StockApi = {
     items, demo, loading, error, branch, setBranch, branchList,
     canEdit: access.stock === 'full',
@@ -73,7 +76,7 @@ export function Stock() {
           lots: i.lots.map((l) => ({ ...l, cost: p.cost, store: p.store, online: p.online })) }));
       }
       // A real product saved while samples are shown is the first real one: reload swaps samples for real data.
-      await saveProductDb(id, p); await reload();
+      await saveProductDb(id, p); await reload(); room.changed();
     },
     quickEdit: async (ids, v) => {
       if (demo) {
@@ -83,13 +86,13 @@ export function Stock() {
         }));
         return;
       }
-      await quickEditDb(ids, v);
+      await quickEditDb(ids, v); room.changed();
       setItems((it) => it.map((i) => !ids.includes(i.id) ? i : {
         ...i, min: v.min ?? i.min, brand: v.brand ?? i.brand, category: v.category ?? i.category,
         lots: i.lots.map((l) => ({ ...l, store: v.store ?? l.store, online: { ...l.online, ...v.online } })),
       }));
     },
-    mutate: (fn) => setItems(fn),
+    mutate: (fn) => { setItems(fn); room.changed(); },
     userName: 'เว็บ:' + (profile?.nickname || profile?.full_name || user?.email?.split('@')[0] || ''),
     edit: (i) => setEditing(i),
   };
@@ -104,8 +107,9 @@ export function Stock() {
       <SheetSyncCtx.Provider value={sheetSync}>
       <NotesProvider on={!demo && !loading}>
         <div className="space-y-4">
-          <header className="flex items-center justify-between gap-3">
-            <h1 className="text-2xl font-bold text-[var(--ink)]">สต็อกสินค้า</h1>
+          <header className="flex items-center gap-3">
+            <h1 className="mr-auto text-2xl font-bold text-[var(--ink)]">สต็อกสินค้า</h1>
+            <PresenceChips people={room.people} meId={user?.id} />
             <button onClick={() => { setLoading(true); reload(); }} aria-label="โหลดใหม่" className="grid h-10 w-10 place-items-center rounded-xl text-[var(--ink-3)] hover:bg-[var(--surface)] hover:text-[var(--ink)]">
               <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
             </button>

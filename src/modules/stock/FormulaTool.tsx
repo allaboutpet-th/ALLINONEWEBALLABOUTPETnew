@@ -4,14 +4,7 @@ import { Modal } from '@/components/ui';
 import type { SItem } from './data';
 import { Thumb, useStock } from './parts';
 import { useNotes } from './notes';
-
-/** The name without its size, so "Canine z/d Small Bite 1.5kg" and "… 7lb" come out the same. */
-const base = (name: string) => name
-  .replace(/\([^)]*\)/g, ' ')
-  .replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|kgs|g|gm|ml|l|lb|lbs|oz|pcs|pc)\b/gi, ' ')
-  .replace(/\d+(?:[.,]\d+)?\s*(?:กก\.?|กิโล|กรัม|มล\.?|ลิตร|ซอง|ชิ้น|ปอนด์)/g, ' ')
-  .replace(/\b\d+(?:[.,]\d+)?\s*x\s*\d+\b/gi, ' ')
-  .replace(/[-–_/,.]+/g, ' ').replace(/\s+/g, ' ').trim();
+import { baseName as base } from './sizes';
 
 /**
  * Put products of the same formula together (e.g. one food in two bag sizes): the stock page then shows them

@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, Layers, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
@@ -11,6 +12,7 @@ import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
+import { baseName, sizeOf } from './sizes';
 import { HistoryImport } from './HistoryImport';
 import { TIERS, tierUi, useSalesTiers, type Tier } from './salesClass';
 import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet, type StockRow } from './scan/scanDb';
@@ -63,6 +65,9 @@ export function StockSheet() {
   const [finding, setFinding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [formulaTool, setFormulaTool] = useState(false);
+  const [arrange, setArrange] = useState(false);
+  const [drag, setDrag] = useState<string | null>(null);
+  const [arranging, setArranging] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const noImg = useMemo(() => items.filter((i) => !i.image).length, [items]);
   const opened = items.find((x) => x.id === openId) ?? null;
@@ -101,8 +106,18 @@ export function StockSheet() {
     for (const i of shown) { const k = i.brand || 'ไม่ระบุบริษัท'; (m.get(k) ?? m.set(k, []).get(k)!).push(i); }
     const keys = [...m.keys()];
     if (!dq.trim() && sort === 'name') keys.sort((a, b) => a.localeCompare(b, 'th'));
-    return keys.map((k) => ({ name: k, rows: m.get(k)! }));
-  }, [shown, dq, sort]);
+    // small → large inside a company (by the size in the name), unless the shop dragged them into its own order
+    const sortRows = !dq.trim() && sort === 'name';
+    const ordOf = (i: SItem) => notesApi?.box(i.id).ord ?? null;
+    const cmp = (a: SItem, b: SItem) => {
+      const oa = ordOf(a), ob = ordOf(b);
+      if (oa != null && ob != null) return oa - ob;
+      if (oa != null) return -1;
+      if (ob != null) return 1;
+      return baseName(a.name).localeCompare(baseName(b.name), 'th') || sizeOf(a.name) - sizeOf(b.name) || a.name.localeCompare(b.name, 'th');
+    };
+    return keys.map((k) => ({ name: k, rows: sortRows ? [...m.get(k)!].sort(cmp) : m.get(k)! }));
+  }, [shown, dq, sort, notesApi]);
   const totals = useMemo(() => ({ qty: shown.reduce((s, i) => s + qtyOf(i, vb), 0), value: shown.reduce((s, i) => s + valueOf(i, vb), 0) }), [shown, vb]);
 
   // ---------- quick moves: top / bottom / a company, and sideways in the table ----------
@@ -134,6 +149,29 @@ export function StockSheet() {
     const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) setLimit((l) => l + 150); }, { rootMargin: '600px' });
     io.observe(el); return () => io.disconnect();
   });
+
+  // ---------- arranging: drag (or ◀ ▶) a card to a place, onto a company header to move it there ----------
+  /** Put `id` before `beforeId` (or last) in `company`; the company's products get places 1..n, the formula follows the neighbour. */
+  const place = async (id: string, company: string, beforeId: string | null) => {
+    if (!notesApi || arranging || id === beforeId) return;
+    const moved = items.find((x) => x.id === id); if (!moved) return;
+    const g = groups.find((x) => x.name === company), others = (g?.rows ?? []).filter((x) => x.id !== id);
+    const at = beforeId ? others.findIndex((x) => x.id === beforeId) : -1;
+    const list = [...others]; list.splice(at < 0 ? list.length : at, 0, moved);
+    const neighbour = beforeId ? others[at] : others[others.length - 1];
+    const formula = neighbour ? notesApi.box(neighbour.id).formula : notesApi.box(id).formula;
+    setArranging(true);
+    try {
+      if ((moved.brand || 'ไม่ระบุบริษัท') !== company) await quickEdit([id], { brand: company === 'ไม่ระบุบริษัท' ? '' : company });
+      await Promise.all(list.map((x, n) => notesApi.saveBox(x.id, { ...notesApi.box(x.id), ord: n + 1, formula: x.id === id ? formula : notesApi.box(x.id).formula })));
+      setToast({ ok: true, msg: `ย้าย ${moved.name} แล้ว${(moved.brand || 'ไม่ระบุบริษัท') !== company ? ` ไปบริษัท ${company}` : ''}` });
+    } catch (e) { setToast({ ok: false, msg: e instanceof Error ? e.message : 'ย้ายไม่สำเร็จ' }); } finally { setArranging(false); setDrag(null); }
+  };
+  const nudge = (company: string, i: SItem, d: -1 | 1) => {
+    const rows = groups.find((x) => x.name === company)?.rows ?? [], k = rows.findIndex((x) => x.id === i.id), t = rows[k + d];
+    if (!t) return;
+    return d < 0 ? place(i.id, company, t.id) : place(i.id, company, rows[k + 2]?.id ?? null);
+  };
 
   // ---------- saving ----------
   const audit = async (item: SItem, branch: string, target: number) => {
@@ -263,6 +301,7 @@ export function StockSheet() {
             </button>
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
             {canEdit && !demo && <button onClick={syncSheet} disabled={syncing} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)] disabled:opacity-60">{syncing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}ส่งยอดลงชีต</button>}
+            {canEdit && notesApi && layout === 'cards' && <button onClick={() => setArrange((v) => !v)} aria-pressed={arrange} className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold ${arrange ? 'bg-[var(--ink)] text-[var(--surface)]' : 'text-[var(--ink-2)] hover:bg-[var(--bg)]'}`}><MoveHorizontal size={15} />{arrange ? 'เสร็จ' : 'จัดเรียง'}</button>}
             {canEdit && notesApi && layout === 'cards' && <button onClick={() => setFormulaTool(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดสูตร</button>}
             {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
@@ -296,28 +335,49 @@ export function StockSheet() {
             budget -= rows.length + 1;
             return (
               <section key={g.name} id={`stk-grp-${groups.indexOf(g)}`} className="scroll-mt-[210px]">
+                <div onDragOver={(e) => { if (drag) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (drag) place(drag, g.name, null); }}>
                 <BlockHeader color={notesApi?.colorOf(`co:${g.name}`) || '#8E7CC3'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`co:${g.name}`, c)}>
                   <button onClick={() => setClosed((st) => { const n = new Set(st); if (n.has(g.name)) n.delete(g.name); else n.add(g.name); return n; })} className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left text-base font-black">
                     <ChevronDown size={18} className={`shrink-0 transition-transform ${isClosed ? '-rotate-90' : ''}`} /><span className="truncate">บริษัท {g.name}</span>
                     <span className="num ml-auto shrink-0 text-sm font-semibold opacity-85">{g.rows.length} รายการ · {num(g.rows.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span>
                   </button>
                 </BlockHeader>
+                </div>
                 {rows.length > 0 && (() => {
-                  // products of the same สูตร (e.g. Pro Plan UR in two sizes) sit together under one coloured header; the rest follow
-                  const by = new Map<string, SItem[]>(), plain: SItem[] = [];
-                  for (const i of rows) { const f = (notesApi?.box(i.id).formula ?? '').trim(); if (f) (by.get(f) ?? by.set(f, []).get(f)!).push(i); else plain.push(i); }
-                  const card = (i: SItem) => <Card key={i.id} i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
-                    onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />;
-                  const grid = 'grid grid-cols-[repeat(auto-fill,minmax(152px,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(175px,1fr))] sm:gap-3';
+                  // One flowing row of cards and formula blocks (like the sheet): a formula's sizes sit together under one coloured header,
+                  // and the next card or block continues on the same line whenever there is room.
+                  const fOf = (i: SItem) => (notesApi?.box(i.id).formula ?? '').trim();
+                  const members = new Map<string, SItem[]>();
+                  for (const i of rows) { const f = fOf(i); if (f) (members.get(f) ?? members.set(f, []).get(f)!).push(i); }
+                  const flow: ({ one: SItem } | { f: string; list: SItem[] })[] = [], seen = new Set<string>();
+                  for (const i of rows) { const f = fOf(i); if (!f) flow.push({ one: i }); else if (!seen.has(f)) { seen.add(f); flow.push({ f, list: members.get(f)! }); } }
+                  const cardBox = (i: SItem, w = 168) => (
+                    <div key={i.id} style={{ flex: `1 1 ${w}px`, maxWidth: 260, minWidth: 148 }} className={`relative flex ${arrange ? 'cursor-grab' : ''} ${drag === i.id ? 'opacity-40' : ''}`}
+                      draggable={arrange && !arranging} onDragStart={(e) => { setDrag(i.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => setDrag(null)}
+                      onDragOver={(e) => { if (drag && drag !== i.id) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (drag) place(drag, g.name, i.id); }}>
+                      <Card i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
+                        onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />
+                      {arrange && (
+                        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-1 rounded-t-2xl bg-[var(--ink)]/85 px-1.5 py-1 text-white backdrop-blur">
+                          <button onClick={() => nudge(g.name, i, -1)} aria-label="เลื่อนไปก่อนหน้า" className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/20"><ChevronLeft size={18} /></button>
+                          <span className="flex min-w-0 items-center gap-1 text-[11px] font-semibold"><GripVertical size={14} className="shrink-0" />ลากได้</span>
+                          <select value="" onChange={(e) => e.target.value && place(i.id, e.target.value, null)} aria-label="ย้ายไปบริษัทอื่น" className="h-8 w-[74px] rounded-lg border-0 bg-white/15 px-1.5 py-0 text-[11px] font-semibold text-white">
+                            <option value="" className="text-black">ย้ายไป…</option>
+                            {companies.filter((c) => c !== g.name).map((c) => <option key={c} value={c} className="text-black">{c}</option>)}
+                          </select>
+                          <button onClick={() => nudge(g.name, i, 1)} aria-label="เลื่อนไปถัดไป" className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/20"><ChevronRight size={18} /></button>
+                        </div>
+                      )}
+                    </div>
+                  );
                   return (
-                    <div className="space-y-3">
-                      {plain.length > 0 && <div className={grid}>{plain.map(card)}</div>}
-                      {[...by.entries()].map(([f, list]) => (
-                        <div key={f}>
-                          <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${f}`, c)}>
-                            <p className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-sm font-black"><span className="truncate">สูตร {f}</span><span className="num ml-auto shrink-0 text-xs font-semibold opacity-85">{list.length} ขนาด · {num(list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
+                    <div className="flex flex-wrap items-stretch gap-2.5 sm:gap-3">
+                      {flow.map((x) => 'one' in x ? cardBox(x.one) : (
+                        <div key={`f-${x.f}`} style={{ flex: `${x.list.length} 1 ${x.list.length * 170}px`, maxWidth: x.list.length * 262 }} className="min-w-[148px]">
+                          <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
+                            <p className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-sm font-black"><span className="truncate">สูตร {x.f}</span><span className="num ml-auto shrink-0 text-xs font-semibold opacity-85">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
                           </BlockHeader>
-                          <div className={`${grid} rounded-xl p-2`} style={{ background: `color-mix(in srgb, ${notesApi?.colorOf(`fm:${g.name}|${f}`) || '#B4A7D6'} 14%, transparent)` }}>{list.map(card)}</div>
+                          <div className="flex flex-wrap items-stretch gap-2 rounded-xl p-2" style={{ background: `color-mix(in srgb, ${notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} 16%, transparent)` }}>{x.list.map((i) => cardBox(i, 150))}</div>
                         </div>
                       ))}
                     </div>
@@ -513,7 +573,7 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
   const off = notes?.off(i.id) ?? null;
   const expCls = expDays !== null && expDays <= 30 ? 'font-semibold text-[var(--danger)]' : expDays !== null && expDays <= 90 ? 'font-semibold text-amber-600' : '';
   return (
-    <article className={`group flex flex-col overflow-hidden rounded-2xl shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md ${off ? 'bg-[var(--bg)] [&_img]:grayscale' : 'bg-[var(--surface)]'}`}>
+    <article className={`group flex h-full w-full flex-col overflow-hidden rounded-2xl shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md ${off ? 'bg-[var(--bg)] [&_img]:grayscale' : 'bg-[var(--surface)]'}`}>
       <div className="relative aspect-[4/3] shrink-0 overflow-hidden bg-white">
         <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="absolute inset-2 block"><Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" /></button>
         {off ? <span className="absolute left-2 top-2 z-[1] rounded-full bg-slate-600 px-2 py-0.5 text-[10px] font-black text-white shadow">ปิดใช้งาน</span>
@@ -563,7 +623,7 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
             return (
               <div key={b.id} className={`text-center ${view === b.id ? 'bg-teal-500/10' : 'bg-[var(--surface)]'}`}>
                 <p className="truncate px-0.5 pt-1 text-[10px] font-bold text-[var(--ink-3)]" title={b.name}>{b.name}</p>
-                <div className={q < 0 ? 'text-[#B91C1C]' : q === 0 ? 'text-[var(--ink-3)]' : ''}><Cell tag="div" td="" value={q} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} /></div>
+                <div className={q < 0 ? 'text-[#B91C1C]' : q === 0 ? 'text-[var(--ink-3)]' : ''}><Cell tag="div" td="" label={`${i.name} · สาขา ${b.name}`} value={q} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} /></div>
               </div>
             );
           })}
@@ -592,8 +652,8 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
 }
 
 /** A number cell that turns into an input on click. Enter saves, Esc cancels. */
-function Cell({ td, value, onSave, canEdit, money, qty, bold, small, allowNeg, tag = 'td' }: {
-  td: string; value: number; onSave: (v: number) => Promise<unknown>; canEdit: boolean; money?: boolean; qty?: boolean; bold?: boolean; small?: boolean; allowNeg?: boolean; tag?: 'td' | 'div';
+function Cell({ td, value, onSave, canEdit, money, qty, bold, small, allowNeg, tag = 'td', label }: {
+  label?: string; td: string; value: number; onSave: (v: number) => Promise<unknown>; canEdit: boolean; money?: boolean; qty?: boolean; bold?: boolean; small?: boolean; allowNeg?: boolean; tag?: 'td' | 'div';
 }) {
   const Tag = tag;
   const [editing, setEditing] = useState(false);
@@ -610,6 +670,27 @@ function Cell({ td, value, onSave, canEdit, money, qty, bold, small, allowNeg, t
   };
   const color = qty ? (value < 0 ? 'text-[#B91C1C]' : value === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]') : value ? 'text-[var(--ink)]' : 'text-[var(--ink-3)]';
   const text = money ? (value ? value.toLocaleString('th-TH', { maximumFractionDigits: 2 }) : '—') : num(value);
+  // On the big cards the cell is tiny: edit in a roomy box instead of squeezing an input into it.
+  if (editing && tag === 'div') {
+    return createPortal(
+      <div className="fixed inset-0 z-[80] grid place-items-center bg-black/40 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { setV(String(value)); setEditing(false); } }}>
+        <div className="w-full max-w-xs rounded-3xl bg-[var(--surface)] p-5 shadow-2xl ring-1 ring-[var(--line)]">
+          {label && <p className="mb-1 line-clamp-2 text-sm font-semibold text-[var(--ink-2)]">{label}</p>}
+          <p className="mb-2 text-xs text-[var(--ink-3)]">ตอนนี้ <b className="num text-[var(--ink)]">{num(value)}</b> · พิมพ์ยอดจริงที่นับได้</p>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setV(String((Number(v) || 0) - 1))} aria-label="ลด" className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[var(--bg)] text-2xl font-black ring-1 ring-inset ring-[var(--line)] active:scale-95">−</button>
+            <input autoFocus type="number" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} onFocus={(e) => e.currentTarget.select()}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { setV(String(value)); setEditing(false); } }}
+              className="num h-14 min-w-0 flex-1 rounded-2xl border-0 bg-[var(--bg)] text-center text-3xl font-black text-[var(--ink)] ring-2 ring-[var(--brand)] [box-shadow:none!important]" />
+            <button type="button" onClick={() => setV(String((Number(v) || 0) + 1))} aria-label="เพิ่ม" className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[var(--bg)] text-2xl font-black ring-1 ring-inset ring-[var(--line)] active:scale-95">+</button>
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button type="button" onClick={() => { setV(String(value)); setEditing(false); }} className="h-12 flex-1 rounded-xl font-semibold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]">ยกเลิก</button>
+            <button type="button" onClick={save} className="h-12 flex-1 rounded-xl bg-[var(--brand)] font-bold text-white">บันทึก</button>
+          </div>
+        </div>
+      </div>, document.body);
+  }
   return (
     <Tag className={`${td} p-0 ${flash === 'ok' ? '!bg-emerald-500/15' : flash === 'err' ? '!bg-red-500/15' : ''} transition-colors`}>
       {editing ? (
