@@ -358,14 +358,14 @@ export function StockSheet() {
                       <Card i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
                         onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />
                       {arrange && (
-                        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-1 rounded-t-2xl bg-[var(--ink)]/85 px-1.5 py-1 text-white backdrop-blur">
-                          <button onClick={() => nudge(g.name, i, -1)} aria-label="เลื่อนไปก่อนหน้า" className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/20"><ChevronLeft size={18} /></button>
-                          <span className="flex min-w-0 items-center gap-1 text-[11px] font-semibold"><GripVertical size={14} className="shrink-0" />ลากได้</span>
-                          <select value="" onChange={(e) => e.target.value && place(i.id, e.target.value, null)} aria-label="ย้ายไปบริษัทอื่น" className="h-8 w-[74px] rounded-lg border-0 bg-white/15 px-1.5 py-0 text-[11px] font-semibold text-white">
+                        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-1 rounded-t-2xl px-1.5 py-1.5 text-white shadow-lg" style={{ background: '#1E293B' }}>
+                          <button onClick={() => nudge(g.name, i, -1)} aria-label="เลื่อนไปก่อนหน้า" className="grid h-8 w-8 place-items-center rounded-lg hover:brightness-125" style={{ background: '#475569' }}><ChevronLeft size={18} /></button>
+                          <span className="flex min-w-0 items-center text-[11px] font-bold"><GripVertical size={16} className="shrink-0" /></span>
+                          <select value="" onChange={(e) => e.target.value && place(i.id, e.target.value, null)} aria-label="ย้ายไปบริษัทอื่น" className="h-8 w-[76px] rounded-lg border-0 px-1.5 py-0 text-[11px] font-bold text-white" style={{ background: '#475569' }}>
                             <option value="" className="text-black">ย้ายไป…</option>
                             {companies.filter((c) => c !== g.name).map((c) => <option key={c} value={c} className="text-black">{c}</option>)}
                           </select>
-                          <button onClick={() => nudge(g.name, i, 1)} aria-label="เลื่อนไปถัดไป" className="grid h-8 w-8 place-items-center rounded-lg hover:bg-white/20"><ChevronRight size={18} /></button>
+                          <button onClick={() => nudge(g.name, i, 1)} aria-label="เลื่อนไปถัดไป" className="grid h-8 w-8 place-items-center rounded-lg hover:brightness-125" style={{ background: '#475569' }}><ChevronRight size={18} /></button>
                         </div>
                       )}
                     </div>
