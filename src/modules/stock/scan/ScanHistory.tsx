@@ -60,22 +60,36 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
+  const [chF, setChF] = useState('');
+  const [billF, setBillF] = useState<'' | 'paid' | 'unpaid' | 'bill'>('');
+  /** Partner bill state of each scan (Buddy / Nikke sales): true = billed. */
+  const [bills, setBills] = useState<Record<string, boolean>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const chans = mode === 'out' ? OUT_CHANNELS : IN_CHANNELS;
 
   const load = useCallback(async (from: number) => {
     if (demo || !branch) { setRows([]); setMore(false); return; }
     setBusy(true); setErr('');
-    const { data, error } = await supabase.from('stock_movements')
+    let query = supabase.from('stock_movements')
       .select('id, created_at, created_by, product_id, quantity, unit_price, total_amount, reason, withdraw_type')
       .eq('branch_id', branch)
       // scans of this type, plus the rows that put stock back when one was cancelled
       .or(mode === 'out' ? `movement_type.eq.withdraw,and(movement_type.eq.adjust,reason.like.${RETURN_OUT}*)` : `movement_type.eq.receive,and(movement_type.eq.adjust,reason.like.${RETURN_IN}*)`)
       .order('created_at', { ascending: false }).range(from, from + PAGE - 1);
+    if (chF) query = query.like('reason', `%· ${chF} ·%`);
+    const { data, error } = await query;
     setBusy(false);
     if (error) { setErr(error.message); return; }
     const got = (data ?? []) as Move[];
     setRows((r) => (from === 0 ? got : [...r, ...got]));
+    if (mode === 'out' && got.length) {
+      const ids = got.map((m) => m.id), found: Record<string, boolean> = {};
+      for (let k = 0; k < ids.length; k += 100) {
+        const { data: bs } = await supabase.from('partner_bills').select('stock_movement_id, bill_status, is_billed').in('stock_movement_id', ids.slice(k, k + 100));
+        for (const b of (bs ?? []) as { stock_movement_id: string; bill_status: string; is_billed: boolean }[]) found[b.stock_movement_id] = b.bill_status === 'paid' || b.is_billed;
+      }
+      setBills((o) => (from === 0 ? found : { ...o, ...found }));
+    }
     // Who scanned: the account that saved the row (nickname, else full name).
     const ids = [...new Set(got.map((m) => m.created_by).filter((x): x is string => !!x))];
     if (ids.length) {
@@ -83,16 +97,17 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
       setNames((o) => ({ ...o, ...Object.fromEntries(((ps ?? []) as { id: string; full_name: string | null; nickname: string | null }[]).map((p) => [p.id, p.nickname || p.full_name || ''])) }));
     }
     setMore(got.length === PAGE);
-  }, [branch, mode, demo]);
+  }, [branch, mode, demo, chF]);
 
   // Reload when the counter's type/branch changes, or a scan was saved (small delay so the save lands first).
   useEffect(() => { const t = window.setTimeout(() => load(0), refresh ? 1500 : 0); return () => window.clearTimeout(t); }, [load, refresh]);
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
-    if (!t) return rows;
-    return rows.filter((m) => { const i = byId.get(m.product_id); return `${i?.name ?? ''} ${i?.sku ?? ''} ${i?.barcode ?? ''} ${m.reason ?? ''}`.toLowerCase().includes(t); });
-  }, [rows, q, byId]);
+    const byBill = billF ? rows.filter((m) => (billF === 'bill' ? m.id in bills : billF === 'paid' ? bills[m.id] === true : bills[m.id] === false)) : rows;
+    if (!t) return byBill;
+    return byBill.filter((m) => { const i = byId.get(m.product_id); return `${i?.name ?? ''} ${i?.sku ?? ''} ${i?.barcode ?? ''} ${m.reason ?? ''}`.toLowerCase().includes(t); });
+  }, [rows, q, byId, billF, bills]);
 
   return (
     <section className="mt-4 overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
@@ -107,6 +122,20 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
           {busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
         </button>
       </header>
+      {!demo && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-4 py-2">
+          <select value={chF} onChange={(e) => setChF(e.target.value)} aria-label="ช่องทาง" className="h-9 rounded-lg border-0 bg-[var(--bg)] text-sm font-semibold ring-1 ring-inset ring-[var(--line)]">
+            <option value="">ทุกช่องทาง</option>{channelsFor(chans, branchName(branch)).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          </select>
+          {mode === 'out' && (
+            <div className="inline-flex rounded-lg bg-[var(--bg)] p-0.5 ring-1 ring-inset ring-[var(--line)]" role="radiogroup" aria-label="สถานะบิล">
+              {([['', 'ทั้งหมด'], ['bill', 'ขายรอวางบิล'], ['unpaid', 'รอวางบิล'], ['paid', 'วางบิลแล้ว']] as const).map(([k, l]) => (
+                <button key={k} role="radio" aria-checked={billF === k} onClick={() => setBillF(k)} className={`min-h-[32px] rounded-md px-2.5 text-xs font-bold ${billF === k ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm' : 'text-[var(--ink-3)]'}`}>{l}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {sync && (() => {
         const st = sync.status[mode], sc = sync.scans?.[mode];
         const t = (x: number) => new Date(x).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
@@ -164,6 +193,7 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
                   {p.lot && <span>· ล็อต{p.lot}</span>}
                   {(p.who || (m.created_by && names[m.created_by])) && <span>· ยิงโดย <b className="font-semibold text-[var(--ink-2)]">{p.who || names[m.created_by!]}</b></span>}
                   {p.counter && <span>· {p.counter}</span>}
+                  {m.id in bills && !off && <span className={`rounded px-1.5 py-px text-[11px] font-bold ${bills[m.id] ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-400/25 text-amber-800 dark:text-amber-200'}`}>{bills[m.id] ? 'วางบิลแล้ว' : 'รอวางบิล'}</span>}
                   {p.viaSheet && <span className="rounded bg-emerald-500/10 px-1.5 py-px text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">ยิงในชีต</span>}
                   {off && <span className="rounded bg-red-500/10 px-1.5 py-px text-[11px] font-bold text-[var(--danger)] [text-decoration:none]">ยกเลิกแล้ว{p.cancelledBy ? ` โดย ${p.cancelledBy}` : ''}</span>}
                   {p.file && <span className="rounded bg-sky-500/10 px-1.5 py-px text-[11px] font-semibold text-sky-700 dark:text-sky-300" title={p.file}>นำเข้า</span>}

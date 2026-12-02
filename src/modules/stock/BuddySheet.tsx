@@ -1,8 +1,9 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { CheckCheck, Download, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCheck, Columns3, Download, Layers, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { supabase } from '@/lib/supabase';
 import { baht, num, useStock } from './parts';
+import { CopySku } from './StockSheet';
 import { BILL_PARTNERS, type BillPartner } from './scan/channels';
 import { partnerId } from './scan/scanDb';
 
@@ -16,13 +17,21 @@ const ym = (d: string) => { const t = new Date(d); return `${t.getFullYear()}-${
 /** Day in local (Thai) time as YYYY-MM-DD, to compare with the date pickers. */
 const ymd = (d: string) => { const t = new Date(d); return `${ym(d)}-${String(t.getDate()).padStart(2, '0')}`; };
 const LS = 'aap:buddy';
+const COLS = [['#', '#'], ['date', 'วันที่'], ['sku', 'SKU'], ['name', 'ชื่อสินค้า'], ['lot', 'ล็อต'], ['qty', 'จำนวน'], ['price', 'ราคา'], ['value', 'มูลค่า'], ['ym', 'ปีเดือน'], ['branch', 'สาขา'], ['tick', 'ติ๊ก ✓'], ['status', 'สถานะบิล']] as const;
+type ColKey = (typeof COLS)[number][0];
+const COL_LS = 'aap:buddy:cols';
+const loadCols = (): { order: ColKey[]; hidden: ColKey[] } => {
+  try { const o = JSON.parse(localStorage.getItem(COL_LS) || '{}'); const all = COLS.map((c) => c[0]) as ColKey[]; const order = [...(o.order ?? []).filter((k: ColKey) => all.includes(k)), ...all.filter((k) => !(o.order ?? []).includes(k))]; return { order, hidden: (o.hidden ?? []).filter((k: ColKey) => all.includes(k)) }; } catch { return { order: COLS.map((c) => c[0]), hidden: [] }; }
+};
+/** One line of the table: one bill, or (merged) every bill of the same product name added together. */
+interface Line { key: string; ids: string[]; n: number; date: string; sku: string; name: string; lot: string; qty: number; price: number; value: number; branch: string | null; paid: boolean }
 
 /**
  * Credit sales waiting for a bill, like the "Buddy" / "Nikke" sheets: one row per withdrawal, tick when billed.
  * Buddy = ขายบัดดี้รอวางบิล (กม.9) · Nikke = ขายNikkeรอวางบิล (เอกมัย). Rows are partner_bills of that partner.
  */
 export function BuddySheet() {
-  const { branchList, canEdit, demo } = useStock();
+  const { branchList, canEdit, demo, items } = useStock();
   const saved = (() => { try { return JSON.parse(localStorage.getItem(LS) || '{}') as { st?: St; month?: string; branch?: string; who?: BillPartner }; } catch { return {}; } })();
   const [who, setWho] = useState<BillPartner>(saved.who === 'nike' ? 'nike' : 'buddy');
   const P = BILL_PARTNERS[who];
@@ -34,12 +43,17 @@ export function BuddySheet() {
   const [st, setSt] = useState<St>(saved.st ?? 'unpaid');
   const [month, setMonth] = useState(saved.month ?? '');
   const [branch, setBranch] = useState(saved.branch ?? '');
+  const [company, setCompany] = useState('');
+  const [merge, setMerge] = useState(() => { try { return localStorage.getItem('aap:buddy:merge') !== '0'; } catch { return true; } });
+  const [cols, setCols] = useState(loadCols);
+  const [colMenu, setColMenu] = useState(false);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(300);
 
+  useEffect(() => { try { localStorage.setItem(COL_LS, JSON.stringify(cols)); localStorage.setItem('aap:buddy:merge', merge ? '1' : '0'); } catch { /* private mode */ } }, [cols, merge]);
   useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ st, month, branch, who })); } catch { /* private mode */ } }, [st, month, branch, who]);
 
   const load = useCallback(async () => {
@@ -63,14 +77,28 @@ export function BuddySheet() {
   }, [demo, who]);
   useEffect(() => { load(); }, [load]);
 
+  const brandOf = useMemo(() => { const m = new Map<string, string>(); for (const i of items) for (const c of [i.sku, i.barcode]) if (c) m.set(c.trim(), i.brand || 'ไม่ระบุบริษัท'); return m; }, [items]);
   const paid = (b: Bill) => b.bill_status === 'paid' || b.is_billed;
   const months = useMemo(() => [...new Set(bills.map((b) => ym(b.created_at)))].sort().reverse(), [bills]);
   const shown = useMemo(() => {
     const t = dq.trim().toLowerCase();
     return bills.filter((b) => (st === 'all' || (st === 'paid') === paid(b)) && (!month || ym(b.created_at) === month) && (!branch || b.branch_id === branch)
+      && (!company || (brandOf.get((b.product_sku ?? '').trim()) ?? 'ไม่ระบุบริษัท') === company)
       && (!from || ymd(b.created_at) >= from) && (!to || ymd(b.created_at) <= to)
       && (!t || `${b.product_sku} ${b.product_name}`.toLowerCase().includes(t)));
-  }, [bills, dq, st, month, branch, from, to]);
+  }, [bills, dq, st, month, branch, from, to, company, brandOf]);
+  const companies = useMemo(() => [...new Set(bills.map((b) => brandOf.get((b.product_sku ?? '').trim()) ?? 'ไม่ระบุบริษัท'))].sort((a, b) => a.localeCompare(b, 'th')), [bills, brandOf]);
+  const lines = useMemo<Line[]>(() => {
+    const one = (b: Bill): Line => ({ key: b.id, ids: [b.id], n: 1, date: b.created_at, sku: b.product_sku ?? '', name: b.product_name ?? '', lot: b.lot_label === 'old' ? 'เก่า' : b.lot_label === 'new' ? 'ใหม่' : '', qty: b.quantity, price: Number(b.unit_price), value: Number(b.total_amount), branch: b.branch_id, paid: paid(b) });
+    if (!merge) return shown.map(one);
+    const m = new Map<string, Line>();
+    for (const b of shown) {
+      const k = (b.product_name || b.product_sku || '').trim().toLowerCase(), x = one(b), c = m.get(k);
+      if (!c) { m.set(k, x); continue; }
+      c.ids.push(b.id); c.n++; c.qty += x.qty; c.value += x.value; c.paid = c.paid && x.paid; if (x.date > c.date) c.date = x.date; if (c.lot !== x.lot) c.lot = ''; if (c.branch !== x.branch) c.branch = null;
+    }
+    return [...m.values()].map((l) => ({ ...l, price: l.qty ? l.value / l.qty : l.price }));
+  }, [shown, merge]);
   const sum = useMemo(() => ({ n: shown.length, qty: shown.reduce((s, b) => s + b.quantity, 0), value: shown.reduce((s, b) => s + Number(b.total_amount), 0) }), [shown]);
   const monthly = useMemo(() => Array.from({ length: 12 }, (_, i) => {
     const key = `${year}-${String(i + 1).padStart(2, '0')}`;
@@ -99,6 +127,7 @@ export function BuddySheet() {
     const wb = utils.book_new(); utils.book_append_sheet(wb, ws, P.label); writeFile(wb, `${P.label}-${from || to ? `${from || '…'}_${to || '…'}` : month || 'ทั้งหมด'}.xlsx`);
   };
   const sel = 'h-10 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]';
+  const vis = cols.order.filter((k) => !cols.hidden.includes(k));
   const openIds = shown.filter((b) => !paid(b)).map((b) => b.id);
 
   return (
@@ -130,6 +159,9 @@ export function BuddySheet() {
           <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="ถึงวันที่" className="h-10 w-[130px] border-0 bg-transparent px-1 text-sm font-semibold [box-shadow:none!important]" />
           {(from || to) && <button onClick={() => { setFrom(''); setTo(''); }} aria-label="ล้างช่วงวันที่" className="grid h-7 w-7 place-items-center rounded-full text-[var(--ink-3)] hover:bg-[var(--surface)]"><X size={14} /></button>}
         </div>
+        <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="บริษัท" className={`${sel} max-w-[190px]`}>
+          <option value="">ทุกบริษัท</option>{companies.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
         <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="สาขา" className={sel}>
           <option value="">ทุกสาขา</option>{branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
@@ -139,6 +171,25 @@ export function BuddySheet() {
           ))}
         </div>
         <span className="ml-auto flex items-center gap-1">
+          <button onClick={() => setMerge((v) => !v)} aria-pressed={merge} title="รวมสินค้าชื่อเดียวกันเป็นบรรทัดเดียว (จำนวนและมูลค่ารวมกัน)" className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold ${merge ? 'bg-[#2F855A] text-white' : 'text-[var(--ink-2)] hover:bg-[var(--bg)]'}`}><Layers size={15} />รวมชื่อเดียวกัน</button>
+          <span className="relative">
+            <button onClick={() => setColMenu((v) => !v)} aria-expanded={colMenu} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Columns3 size={15} />คอลัมน์</button>
+            {colMenu && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setColMenu(false)} />
+                <ul className="absolute right-0 z-50 mt-1 w-56 overflow-hidden rounded-2xl bg-[var(--surface)] py-1 shadow-xl ring-1 ring-[var(--line)]">
+                  {cols.order.map((k, n) => (
+                    <li key={k} className="flex items-center gap-1 px-2 py-1">
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={!cols.hidden.includes(k)} onChange={() => setCols((c) => ({ ...c, hidden: c.hidden.includes(k) ? c.hidden.filter((x) => x !== k) : [...c.hidden, k] }))} className="h-4 w-4" />{COLS.find((c) => c[0] === k)![1]}</label>
+                      <button disabled={n === 0} onClick={() => setCols((c) => { const o = [...c.order]; [o[n - 1], o[n]] = [o[n], o[n - 1]]; return { ...c, order: o }; })} aria-label="เลื่อนไปซ้าย" className="grid h-7 w-7 place-items-center rounded-md text-[var(--ink-3)] hover:bg-[var(--bg)] disabled:opacity-30"><ArrowUp size={14} /></button>
+                      <button disabled={n === cols.order.length - 1} onClick={() => setCols((c) => { const o = [...c.order]; [o[n + 1], o[n]] = [o[n], o[n + 1]]; return { ...c, order: o }; })} aria-label="เลื่อนไปขวา" className="grid h-7 w-7 place-items-center rounded-md text-[var(--ink-3)] hover:bg-[var(--bg)] disabled:opacity-30"><ArrowDown size={14} /></button>
+                    </li>
+                  ))}
+                  <li className="border-t border-[var(--line)] px-3 py-1.5"><button onClick={() => setCols({ order: COLS.map((c) => c[0]), hidden: [] })} className="text-xs font-semibold text-[var(--brand-600)]">คืนค่าเริ่มต้น</button></li>
+                </ul>
+              </>
+            )}
+          </span>
           <button onClick={load} aria-label="โหลดใหม่" className="grid h-10 w-10 place-items-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--bg)]"><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /></button>
           <button onClick={exportXlsx} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
           {canEdit && openIds.length > 0 && <button onClick={() => { if (window.confirm(`ติ๊กวางบิลแล้ว ${openIds.length} รายการที่กรองอยู่?`)) setPaid(openIds, true); }}
@@ -159,38 +210,37 @@ export function BuddySheet() {
           </div>
           <div className="overflow-hidden rounded-2xl bg-[var(--surface)] ring-1 ring-inset ring-[var(--line)]">
             <div className="max-h-[calc(100dvh-260px)] overflow-auto">
-              <table className="w-full min-w-[860px] border-separate border-spacing-0 text-sm">
+              <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
                 <thead className="sticky top-0 z-10 text-xs font-bold text-white">
-                  <tr>{['#', 'วันที่', 'SKU', 'ชื่อสินค้า', 'ล็อต', 'จำนวน', 'ราคา', 'มูลค่า', 'ปีเดือน', 'สาขา', 'ติ๊ก ✓', 'สถานะบิล'].map((h) => <th key={h} className="bg-[#2F855A] px-2 py-2.5 text-left">{h}</th>)}</tr>
+                  <tr>{vis.map((k) => <th key={k} className="bg-[#2F855A] px-2 py-2.5 text-left">{COLS.find((c) => c[0] === k)![1]}</th>)}</tr>
                 </thead>
                 <tbody className="num">
-                  {loading && !bills.length && <tr><td colSpan={12} className="py-10 text-center"><Loader2 className="mx-auto animate-spin text-[var(--ink-3)]" /></td></tr>}
-                  {!loading && shown.length === 0 && <tr><td colSpan={12} className="py-10 text-center text-[var(--ink-3)]">ไม่มีรายการ{st === 'unpaid' ? 'ที่รอวางบิล' : ''}</td></tr>}
-                  {shown.slice(0, limit).map((b, i) => {
-                    const on = paid(b), td = 'border-b border-[var(--line)] px-2 py-1.5';
-                    return (
-                      <tr key={b.id} className={on ? 'bg-emerald-500/5' : i % 2 ? 'bg-[var(--bg)]' : ''}>
-                        <td className={`${td} text-[var(--ink-3)]`}>{i + 1}</td>
-                        <td className={`${td} whitespace-nowrap`}>{new Date(b.created_at).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric' })}</td>
-                        <td className={`${td} text-xs`}>{b.product_sku}</td>
-                        <td className={`${td} font-semibold text-[var(--ink)]`}>{b.product_name}</td>
-                        <td className={td}>{b.lot_label === 'old' ? 'เก่า' : b.lot_label === 'new' ? 'ใหม่' : ''}</td>
-                        <td className={`${td} text-center font-bold`}>{num(b.quantity)}</td>
-                        <td className={`${td} text-right`}>{num(Number(b.unit_price))}</td>
-                        <td className={`${td} text-right font-semibold`}>{num(Number(b.total_amount))}</td>
-                        <td className={`${td} whitespace-nowrap`}>{ym(b.created_at)}</td>
-                        <td className={td}>{bname(b.branch_id)}</td>
-                        <td className={`${td} text-center`}>
-                          {busy.has(b.id) ? <Loader2 size={16} className="mx-auto animate-spin text-[var(--ink-3)]" />
-                            : <input type="checkbox" checked={on} disabled={!canEdit} onChange={(e) => setPaid([b.id], e.target.checked)} aria-label={`วางบิลแล้ว ${b.product_name}`} className="h-5 w-5 rounded text-[#2F855A]" />}
-                        </td>
-                        <td className={td}><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ${on ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-400/25 text-amber-800 dark:text-amber-200'}`}>{on ? 'วางบิลแล้ว' : `${P.label} รอวางบิล`}</span></td>
-                      </tr>
-                    );
+                  {loading && !bills.length && <tr><td colSpan={vis.length} className="py-10 text-center"><Loader2 className="mx-auto animate-spin text-[var(--ink-3)]" /></td></tr>}
+                  {!loading && lines.length === 0 && <tr><td colSpan={vis.length} className="py-10 text-center text-[var(--ink-3)]">ไม่มีรายการ{st === 'unpaid' ? 'ที่รอวางบิล' : ''}</td></tr>}
+                  {lines.slice(0, limit).map((l, i) => {
+                    const on = l.paid, td = 'border-b border-[var(--line)] px-2 py-1.5', working = l.ids.some((x) => busy.has(x));
+                    const cell: Record<ColKey, React.ReactNode> = {
+                      '#': <td key="#" className={`${td} text-[var(--ink-3)]`}>{i + 1}</td>,
+                      date: <td key="date" className={`${td} whitespace-nowrap`}>{new Date(l.date).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric' })}</td>,
+                      sku: <td key="sku" className={`${td} text-xs`}><CopySku code={l.sku} className="text-xs" /></td>,
+                      name: <td key="name" className={`${td} font-semibold text-[var(--ink)]`}>{l.name}{l.n > 1 && <span className="ml-1.5 rounded-full bg-[var(--bg)] px-1.5 py-px text-[10px] font-bold text-[var(--ink-3)] ring-1 ring-inset ring-[var(--line)]" title="รวมจากหลายรายการ">×{l.n} รายการ</span>}</td>,
+                      lot: <td key="lot" className={td}>{l.lot}</td>,
+                      qty: <td key="qty" className={`${td} text-center font-bold`}>{num(l.qty)}</td>,
+                      price: <td key="price" className={`${td} text-right`}>{num(Math.round(l.price * 100) / 100)}</td>,
+                      value: <td key="value" className={`${td} text-right font-semibold`}>{num(l.value)}</td>,
+                      ym: <td key="ym" className={`${td} whitespace-nowrap`}>{ym(l.date)}</td>,
+                      branch: <td key="branch" className={td}>{l.branch ? bname(l.branch) : 'หลายสาขา'}</td>,
+                      tick: <td key="tick" className={`${td} text-center`}>
+                        {working ? <Loader2 size={16} className="mx-auto animate-spin text-[var(--ink-3)]" />
+                          : <input type="checkbox" checked={on} disabled={!canEdit} onChange={(e) => setPaid(l.ids, e.target.checked)} aria-label={`วางบิลแล้ว ${l.name}`} className="h-5 w-5 rounded text-[#2F855A]" />}
+                      </td>,
+                      status: <td key="status" className={td}><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ${on ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-400/25 text-amber-800 dark:text-amber-200'}`}>{on ? 'วางบิลแล้ว' : `${P.label} รอวางบิล`}</span></td>,
+                    };
+                    return <tr key={l.key} className={on ? 'bg-emerald-500/5' : i % 2 ? 'bg-[var(--bg)]' : ''}>{vis.map((k) => cell[k])}</tr>;
                   })}
                 </tbody>
               </table>
-              {shown.length > limit && <button onClick={() => setLimit((l) => l + 500)} className="w-full py-3 text-sm font-semibold text-[var(--brand-600)]">แสดงเพิ่ม ({num(shown.length - limit)})</button>}
+              {lines.length > limit && <button onClick={() => setLimit((l) => l + 500)} className="w-full py-3 text-sm font-semibold text-[var(--brand-600)]">แสดงเพิ่ม ({num(lines.length - limit)})</button>}
             </div>
           </div>
         </div>

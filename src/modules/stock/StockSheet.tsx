@@ -489,7 +489,7 @@ function NoteFlag({ i, view, branches }: { i: SItem; view: string; branches: { i
 }
 
 /** SKU you can tap to copy (shows "คัดลอกแล้ว" for a moment). */
-function CopySku({ code, className = '' }: { code: string; className?: string }) {
+export function CopySku({ code, className = '' }: { code: string; className?: string }) {
   const [done, setDone] = useState(false);
   if (!code) return null;
   const copy = async () => {
