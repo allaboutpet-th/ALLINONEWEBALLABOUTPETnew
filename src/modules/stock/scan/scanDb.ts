@@ -239,24 +239,31 @@ export async function pullSheetCancels(
     for (const r of rows) {
       const key = `${m}|${r.ts}|${r.sku}|${r.branch}`;
       if (seen.has(key) || (tries[key] ?? 0) >= 5) continue;
+      if (/^เว็บ:/.test(r.by ?? '')) { seen.add(key); continue; } // cancelled by the web itself: already done here, never cancel again
       const item = code.get(r.sku) ?? code.get(nz(r.sku));
       const b = branches.find((x) => clean(x.name) === clean(r.branch));
       if (!item || !b) { seen.add(key); continue; } // product or branch not on the web: nothing to cancel
       const type = m === 'out' ? 'withdraw' : 'receive';
       // Already-cancelled rows are found too, so a scan cancelled on the web (and so in the sheet) counts as done.
       const base = (cols = 'id') => supabase.from('stock_movements').select(cols).eq('product_id', item.id).eq('branch_id', b.id).eq('movement_type', type);
+      // Fuzzy match (older scans without #tag): same quantity only, one row only. A copy already cancelled on the web counts as done.
       const near = async (ms: number) => {
-        const { data, error } = await base('id, created_at').not('reason', 'like', '%#%').gte('created_at', new Date(r.ts - ms).toISOString()).lte('created_at', new Date(r.ts + ms).toISOString());
+        const { data, error } = await base('id, created_at, quantity, reason').not('reason', 'like', '%#%').gte('created_at', new Date(r.ts - ms).toISOString()).lte('created_at', new Date(r.ts + ms).toISOString());
         if (error) qErr = error.message;
-        return (data ?? []) as unknown as { id: string; created_at: string }[];
+        return (data ?? []) as unknown as { id: string; created_at: string; quantity: number; reason: string | null }[];
       };
+      const closest = (xs: { id: string; created_at: string }[]) => xs.sort((a, z) => Math.abs(+new Date(a.created_at) - r.ts) - Math.abs(+new Date(z.created_at) - r.ts))[0];
       const tagged = await base().like('reason', `%${tsTag(r.ts)}%`);
       if (tagged.error) qErr = tagged.error.message;
       let ids = ((tagged.data ?? []) as unknown as { id: string }[]).map((x) => x.id);
-      if (!ids.length) ids = (await near(30000)).map((x) => x.id);
-      if (!ids.length) { // slow save: the one closest scan within 3 minutes
-        const best = (await near(180000)).sort((a, z) => Math.abs(+new Date(a.created_at) - r.ts) - Math.abs(+new Date(z.created_at) - r.ts))[0];
-        ids = best ? [best.id] : [];
+      if (!ids.length) {
+        for (const ms of [30000, 180000]) {
+          const c = await near(ms);
+          if (c.some((x) => (x.reason ?? '').startsWith(`${CANCEL}(${r.qty})`))) { ids = []; seen.add(key); break; } // already cancelled here
+          const live = closest(c.filter((x) => Number(x.quantity) === r.qty));
+          if (live) { ids = [live.id]; break; }
+        }
+        if (seen.has(key)) continue;
       }
       if (!ids.length) { tries[key] = (tries[key] ?? 0) + 1; missed++; continue; } // try again next time (5 times)
       for (const id of ids) { const c = await cancelMove(id, r.by ? `${r.by} (ชีต)` : 'ชีต'); if (c) { out.push({ ...c, ts: r.ts, branch: b.id }); matched++; } }
