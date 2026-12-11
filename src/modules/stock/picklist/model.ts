@@ -27,8 +27,8 @@ export interface Round {
 }
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
-/** The key a marketplace line is remembered by: its seller SKU, or its name + variation when it has none. */
-export const sourceKey = (l: Pick<PickLine, 'sku' | 'name' | 'variation'>) => (l.sku ? `sku:${norm(l.sku)}` : `name:${norm(l.name)}|${norm(l.variation)}`);
+/** What makes one thing to pick: seller SKU + variation (the option sold, e.g. "Renalof 30ml"), or name + variation when there is no SKU. */
+export const sourceKey = (l: Pick<PickLine, 'sku' | 'name' | 'variation'>) => (l.sku ? `sku:${norm(l.sku)}|${norm(l.variation)}` : `name:${norm(l.name)}|${norm(l.variation)}`);
 
 export const refsOf = (l: PickLine) => l.orderIds ?? (l.order ? [l.order] : []);
 

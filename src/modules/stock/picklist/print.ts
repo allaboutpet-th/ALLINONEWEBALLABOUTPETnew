@@ -11,7 +11,7 @@ h1{font-size:22px;margin:0}.meta{margin:2px 0 10px;color:#555;font-size:13px}
 table{width:100%;border-collapse:collapse}th{background:#eef2f0;text-align:left;font-size:12px;padding:6px 8px;border-bottom:2px solid #333}
 td{padding:6px 8px;border-bottom:1px solid #ccc;vertical-align:middle}tr{page-break-inside:avoid}
 .c{text-align:center;width:30px;color:#666}.box{display:inline-block;width:20px;height:20px;border:2px solid #333;border-radius:4px}
-.img{width:78px}.img img{width:70px;height:70px;object-fit:contain}.nimg{display:block}.nm{font-size:16px;font-weight:700;line-height:1.3}.sub{font-size:12px;color:#666}
+.img{width:78px}.img img{width:70px;height:70px;object-fit:contain}.nimg{display:block}.var{display:inline-block;background:#fde047;border:2px solid #ca8a04;border-radius:6px;padding:1px 8px;margin-top:3px;font-size:17px;font-weight:900;line-height:1.35}.nm{font-size:16px;font-weight:700;line-height:1.3}.sub{font-size:12px;color:#666}
 .sku{font-family:ui-monospace,Consolas,monospace;font-size:16px;font-weight:800;white-space:nowrap}.q{font-size:26px;font-weight:900;text-align:right;width:64px}
 .short{display:inline-block;background:#dc2626;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:800;margin-top:2px}.note{font-size:12px;color:#b91c1c}
 .order{border:2px solid #333;border-radius:10px;margin:0 0 14px;padding:8px 10px;page-break-inside:avoid}.oh{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
@@ -30,7 +30,7 @@ function open(title: string, body: string): boolean {
 
 const pic = (p: PickProduct) => (p.photo ? `<img src="${esc(p.photo)}">` : '');
 const nameHtml = (p: PickProduct) => (p.nameImg ? `<img class="nimg" src="${esc(p.nameImg.url)}" style="width:${p.nameImg.width}px;max-width:100%">` : `<div class="nm">${esc(p.name)}</div>`);
-const productLine = (p: PickProduct) => `${nameHtml(p)}<div class="sub">${esc(p.variation)}</div>`;
+const productLine = (p: PickProduct) => `${nameHtml(p)}${p.variation.trim() && !/^[-–—]+$/.test(p.variation.trim()) ? `<div class="var">${esc(p.variation)}</div>` : ''}`;
 
 /** Sheet for the picker: everything to pick, summed by SKU, . */
 export function printPick(round: Round, products: PickProduct[], branchName: string, pieces: number, orders: number): boolean {

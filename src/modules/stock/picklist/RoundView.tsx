@@ -29,6 +29,12 @@ function PName({ p, big }: { p: PickProduct; big?: boolean }) {
     : <p className={`${big ? 'text-[17px]' : 'text-[16px]'} font-extrabold leading-snug text-[var(--ink)]`}>{p.name}</p>;
 }
 
+/** The option that was sold (Shopee 'ตัวเลือก' / variation). It decides which item to take off the shelf, so it is shown big and highlighted. */
+function Variant({ v }: { v: string }) {
+  if (!v.trim() || /^[-–—]+$/.test(v.trim())) return null;
+  return <p className="mt-1.5 inline-block max-w-full rounded-lg bg-yellow-200 px-3 py-1 text-[19px] font-black leading-snug text-yellow-950 ring-2 ring-yellow-500">{v}</p>;
+}
+
 function Step({ v, max, on, off }: { v: number; max: number; on: (n: number) => void; off?: boolean }) {
   return (
     <div className="flex items-center gap-1.5">
@@ -231,8 +237,8 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
                   <Pic p={p} size={84} />
                   <div className="min-w-0 flex-1">
                     <PName p={p} big />
-                    {p.variation && <p className="text-xs text-[var(--ink-3)]">{p.variation}</p>}
-                    <p className="num mt-0.5 text-[16px] font-bold tracking-wide text-[var(--brand-600)]">SKU {p.sku || '—'}</p>
+                    <div><Variant v={p.variation} /></div>
+                    <p className="num mt-1 text-[16px] font-bold tracking-wide text-[var(--brand-600)]">SKU {p.sku || '—'}</p>
                     <div className="mt-1 flex flex-wrap gap-1">{[...p.platforms].map((pl) => <PlatChip key={pl} p={pl} />)}</div>
                   </div>
                   <div className="shrink-0 text-right"><p className="num text-3xl font-black leading-none text-[var(--ink)]">{g}<span className="text-lg font-bold text-[var(--ink-3)]">/{p.qty}</span></p>
@@ -293,7 +299,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
                         <li key={it.key} className={`rounded-2xl p-3 ring-1 ${sh ? 'bg-[var(--danger)]/[0.06] ring-[var(--danger)]/40' : g >= it.qty ? 'bg-emerald-500/[0.07] ring-emerald-500/30' : 'bg-[var(--surface)] ring-[var(--line)]'}`}>
                           <div className="flex items-center gap-3">
                             <Pic p={p} size={64} />
-                            <div className="min-w-0 flex-1"><PName p={p} />{p.variation && <p className="text-xs text-[var(--ink-3)]">{p.variation}</p>}<p className="num text-sm font-bold text-[var(--brand-600)]">SKU {p.sku || '—'}</p></div>
+                            <div className="min-w-0 flex-1"><PName p={p} /><div><Variant v={p.variation} /></div><p className="num text-sm font-bold text-[var(--brand-600)]">SKU {p.sku || '—'}</p></div>
                             <p className="num shrink-0 text-2xl font-black text-[var(--ink)]">{g}<span className="text-base text-[var(--ink-3)]">/{it.qty}</span></p>
                             <Step v={g} max={it.qty} on={(n) => setPack(o, it.key, n)} off={!canEdit || o.review} />
                           </div>
