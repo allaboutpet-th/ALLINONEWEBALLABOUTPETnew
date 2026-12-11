@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, ClipboardList, ListChecks, Minus, PackageCheck, Plus, Printer, ScanLine, Search, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Camera, Check, ClipboardList, ListChecks, Minus, PackageCheck, Plus, Printer, ScanLine, Search, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { brandColor, num } from '../parts';
 import { usePickEnv } from './env';
 import { PLATFORM_LABEL, type Platform } from './parse';
 import { build, isTrial, metaGet, patchRound, type Meta, type OrderLog, type PackOrder, type Patch, type PickProduct, type Round, type Short, type Who } from './model';
 import { printPack, printPick } from './print';
+import { CameraScan } from './CameraScan';
+import { ZoomImg } from './Zoom';
 
 type Mode = 'pick' | 'pack';
 type Filter = 'all' | 'todo' | 'short';
@@ -20,7 +22,8 @@ export function PlatChip({ p }: { p: Platform }) {
 
 /** The product picture cut from the PDF (a coloured letter tile when the PDF had no picture). */
 function Pic({ p, size }: { p: PickProduct; size: number }) {
-  if (p.photo) return <img src={p.photo} alt="" loading="lazy" className="shrink-0 rounded-2xl bg-white object-contain ring-1 ring-inset ring-[var(--line)]" style={{ width: size, height: size }} />;
+  if (p.photo) return <ZoomImg src={p.photo} className="rounded-2xl bg-white object-contain ring-1 ring-inset ring-[var(--line)]" style={{ width: size, height: size }}
+    caption={<><p className="text-lg font-extrabold">{p.name}</p>{p.variation && <p className="mt-1 inline-block rounded-lg bg-yellow-200 px-3 py-1 text-xl font-black text-yellow-950">{p.variation}</p>}<p className="num mt-1 text-lg font-bold">SKU {p.sku || '—'} · ต้องหยิบ {p.qty}</p></>} />;
   const col = brandColor(p.name);
   return <span aria-hidden className="grid shrink-0 place-items-center rounded-2xl font-black" style={{ width: size, height: size, fontSize: size * 0.38, color: col, background: `linear-gradient(145deg, ${col}26, ${col}0d)` }}>{p.name.charAt(0).toUpperCase()}</span>;
 }
@@ -69,6 +72,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
   const [chan, setChan] = useState<'' | Platform>('');
   const [ostat, setOstat] = useState<'' | 'pending' | 'done'>('');
   const scanBox = useRef<HTMLInputElement>(null);
+  const [cam, setCam] = useState(false);
   const { products, orders } = useMemo(() => build(round.lines), [round.lines]);
   const byKey = useMemo(() => new Map(products.map((p) => [p.key, p])), [products]);
 
@@ -147,10 +151,11 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
     if (mine && mine === c) return true;
     return !!mine && items.some((i) => [i.sku, i.barcode].some((x) => x && norm(x) === c) && [i.sku, i.barcode].some((x) => x && norm(x) === mine));
   };
-  const onScan = () => {
-    const code = scan.trim(); setScan('');
-    if (!code) return;
-    const ok = (msg: string) => setFlash({ ok: true, msg }), bad = (msg: string) => setFlash({ ok: false, msg });
+  const onScan = (raw?: string): { ok: boolean; msg: string } => {
+    const code = (raw ?? scan).trim(); setScan('');
+    let res = { ok: false, msg: '' };
+    const ok = (msg: string) => { res = { ok: true, msg }; setFlash(res); }, bad = (msg: string) => { res = { ok: false, msg }; setFlash(res); return res; };
+    if (!code) return res;
     if (mode === 'pick') {
       const p = products.find((x) => matchProduct(x, code));
       if (!p) return bad(`ไม่พบ "${code}" ในรอบนี้`);
@@ -166,6 +171,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
       if (c >= it.qty) return bad('สินค้านี้ครบแล้วในออเดอร์นี้');
       setPack(o, it.key, c + 1); const p = byKey.get(it.key); ok(`${p?.name} · ${c + 1}/${it.qty}`);
     }
+    return res;
   };
 
   // ---------- numbers ----------
@@ -215,7 +221,9 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
           <input ref={scanBox} value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onScan(); } }}
             placeholder={mode === 'pick' ? 'สแกนบาร์โค้ด / SKU เพื่อนับหยิบ +1' : activeOrder ? `สแกนสินค้าของออเดอร์ ${activeOrder.id}` : 'เลือกออเดอร์ก่อน แล้วสแกนสินค้า'}
             className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[16px] !shadow-none !outline-none focus:ring-0" />
+          <button type="button" onClick={() => setCam(true)} aria-label="สแกนด้วยกล้อง" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-bold text-white"><Camera size={16} />กล้อง</button>
         </label>
+        {cam && <CameraScan title={mode === 'pick' ? 'สแกนเพื่อนับหยิบ' : `สแกนตรวจแพ็ก${activeOrder ? ' ' + activeOrder.id : ''}`} onClose={() => setCam(false)} onCode={(c) => onScan(c)} />}
         {flash && <p className={`rounded-xl px-3 py-2 text-sm font-semibold ${flash.ok ? 'bg-emerald-500/10 text-emerald-700' : 'bg-[var(--danger)]/10 text-[var(--danger)]'}`}>{flash.msg}</p>}
         <label className="flex h-11 items-center gap-2 rounded-xl bg-[var(--surface)] px-3 ring-1 ring-inset ring-[var(--line)]"><Search size={18} className="text-[var(--ink-3)]" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'pick' ? 'ค้นหาชื่อ / SKU' : 'ค้นหาเลขออเดอร์'} className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[15px] !shadow-none !outline-none focus:ring-0" />
