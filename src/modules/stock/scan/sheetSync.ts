@@ -3,7 +3,7 @@ import { supabase } from '@/lib/supabase';
 import type { SItem } from '../data';
 import { IN_CHANNELS, OUT_CHANNELS, type Channel } from './channels';
 import {
-  applyParts, cancelMove, CANCEL, loadSheetUrls, postSheet, pullSheetCancels, putIn, takeOut, tsTag,
+  applyParts, cancelMove, CANCEL, scanActivity, loadSheetUrls, postSheet, pullSheetCancels, putIn, takeOut, tsTag,
   type Mode, type Part, type SheetCancelled, type SheetSync, type StockRow,
 } from './scanDb';
 
@@ -156,12 +156,14 @@ export function useSheetSync(on: boolean, items: SItem[], branches: { id: string
   const [sync, setSync] = useState<SyncState | null>(null);
   const ref = useRef({ items, branches, mutate, userId });
   ref.current = { items, branches, mutate, userId };
-  const busy = useRef(false), lastPush = useRef(0), run = useRef<() => void>(() => {});
+  const busy = useRef(false), lastPush = useRef(0), run = useRef<(force?: boolean) => void>(() => {});
 
   useEffect(() => {
     if (!on) return;
-    run.current = async () => {
+    run.current = async (force = false) => {
       if (busy.current || document.hidden) return;
+      // Scanning comes first: while someone is scanning, wait (try again in 10 s) so the background check never competes with scans.
+      if (!force && Date.now() - scanActivity.at < 20000) { window.setTimeout(() => run.current(), 10000); return; }
       const { items: it, branches: br, mutate: mu, userId: uid } = ref.current;
       if (!it.length) return;
       busy.current = true;
@@ -199,7 +201,7 @@ export function useSheetSync(on: boolean, items: SItem[], branches: { id: string
     return () => { window.clearTimeout(first); window.clearInterval(every); document.removeEventListener('visibilitychange', onShow); };
   }, [on]);
 
-  const checkNow = useCallback(() => run.current(), []);
+  const checkNow = useCallback(() => run.current(true), []);
   return { sync, checkNow };
 }
 

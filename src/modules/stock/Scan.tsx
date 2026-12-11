@@ -10,7 +10,7 @@ import { NegCallout } from './scan/NegCallout';
 import { ScanHistory } from './scan/ScanHistory';
 import { useNotes } from './notes';
 import { SHEET_CANCEL, useSheetSyncState } from './scan/sheetSync';
-import { NEG_BLOCKED, applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
+import { NEG_BLOCKED, scanActivity, applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
 
 interface Line {
   key: string; ts: number; mode: Mode; branch: string; branchName: string; ch: Channel; lot: Lot; item: SItem;
@@ -247,6 +247,7 @@ function Counter({ id, n, branch, label, active, report }: { id: string; n: numb
 
   // ---------- database: bring "done" up/down to "qty", one change at a time ----------
   const syncDb = (key: string) => {
+    scanActivity.at = Date.now();
     dbQ.current = dbQ.current.then(async () => {
       const l = get(key);
       if (!l) return;
@@ -254,6 +255,7 @@ function Counter({ id, n, branch, label, active, report }: { id: string; n: numb
       const diff = l.qty - l.done;
       if (diff === 0) { patch(key, { state: l.done ? 'ok' : 'cancelled' }); laterSheet(key); return; }
       patch(key, { state: 'saving' });
+      scanActivity.at = Date.now();
       try {
         if (diff > 0) {
           const parts = demo ? demoParts(l, item, diff)

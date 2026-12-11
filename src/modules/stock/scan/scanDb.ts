@@ -126,6 +126,9 @@ export interface ScanOpts { ts?: number; who?: string; counter?: string; sheet?:
 const scanReason = (verb: string, ch: Channel, lot: string, o: ScanOpts) =>
   [verb, ch.name, `ล็อต${lot}`, o.who?.replace(/·/g, '').trim(), o.counter && `เคาต์เตอร์ ${o.counter}`, o.sheet && 'ชีต', o.ts && tsTag(o.ts)].filter(Boolean).join(' · ');
 
+/** When a scan was last saved or undone: the background sheet check waits while scanning goes on. */
+export const scanActivity = { at: 0 };
+
 export async function takeOut(item: SItem, branch: string, qty: number, ch: Channel, lot: string, userId: string | null, o: ScanOpts = {}) {
   const pid = ch.bill ? await partnerId(ch.bill) : null;
   const unit = o.unit ?? unitPrice(item, ch);
