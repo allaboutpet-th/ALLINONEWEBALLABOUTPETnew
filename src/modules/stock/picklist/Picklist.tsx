@@ -3,7 +3,7 @@ import { AlertTriangle, FileUp, Loader2, Trash2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { num, useStock } from '../parts';
-import { parsePickPdf, type PickLine } from './parse';
+import { dumpPdf, parsePickPdf, PLATFORM_LABEL, type PickLine } from './parse';
 import { build, createRound, deleteRound, lineId, listRounds, metaGet, trialRound, type Round, type Who } from './model';
 import { RoundView } from './RoundView';
 
@@ -43,6 +43,7 @@ export function Picklist() {
   const [name, setName] = useState('');
   const [rbranch, setRbranch] = useState(branch ?? branchList[0]?.id ?? '');
   const seen = useRef(new Set<string>());
+  const kept = useRef<File[]>([]);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!rbranch && branchList[0]) setRbranch(branchList[0].id); }, [branchList, rbranch]);
 
@@ -53,7 +54,7 @@ export function Picklist() {
       if (!/\.pdf$/i.test(f.name)) { notices.push(`${f.name} · เลือกไฟล์ PDF ใบหยิบ`); continue; }
       const sig = `${f.name}|${f.size}|${f.lastModified}`;
       if (seen.current.has(sig)) { notices.push(`${f.name} · ข้าม ไฟล์นี้อ่านไปแล้ว`); continue; }
-      seen.current.add(sig);
+      seen.current.add(sig); kept.current.push(f);
       const r = await parsePickPdf(f);
       notices.push(...r.notices);
       if (r.lines.length) { add.push(...r.lines); names.push(f.name); }
@@ -82,7 +83,7 @@ export function Picklist() {
     try {
       const label = name.trim() || `รอบหยิบ ${new Date().toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
       const r = await createRound({ name: label, branch_id: rbranch || null, lines: draft.lines, by: me, uid: user?.id ?? null });
-      setActive(r); setRounds((x) => [r, ...x]); setDraft({ lines: [], notices: [], files: [] }); setName(''); seen.current.clear();
+      setActive(r); setRounds((x) => [r, ...x]); setDraft({ lines: [], notices: [], files: [] }); setName(''); seen.current.clear(); kept.current = [];
     } catch (e) { setErr(e instanceof Error ? e.message : 'สร้างรอบไม่สำเร็จ'); }
     setBusy(false);
   };
@@ -127,13 +128,18 @@ export function Picklist() {
                 <div key={k as string} className="rounded-2xl bg-[var(--bg)] p-3 text-center"><p className="num text-2xl font-black text-[var(--ink)]">{num(v as number)}</p><p className="text-xs text-[var(--ink-3)]">{k}</p></div>
               ))}
             </div>
+            <ul className="space-y-1 rounded-2xl bg-[var(--bg)] p-3 text-sm">
+              {draft.files.map((f) => { const ls = draft.lines.filter((l) => l.file === f); const pl = [...new Set(ls.map((l) => PLATFORM_LABEL[l.platform]))].join(', ');
+                return <li key={f} className="flex flex-wrap items-center justify-between gap-x-3"><span className="min-w-0 truncate font-semibold text-[var(--ink)]">{f}</span><span className="num shrink-0 text-xs text-[var(--ink-3)]">{pl} · {ls.length} แถว · {num(ls.reduce((s, l) => s + l.qty, 0))} ชิ้น</span></li>; })}
+            </ul>
+            <p className="text-xs text-[var(--ink-3)]">จำนวนไม่ตรงกับ PDF? <button type="button" onClick={async () => { const t = (await Promise.all(kept.current.map(dumpPdf))).join('\n\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain;charset=utf-8' })); a.download = 'ข้อมูลวินิจฉัย-ใบหยิบ.txt'; a.click(); URL.revokeObjectURL(a.href); }} className="font-bold text-[var(--brand-600)] underline">ดาวน์โหลดไฟล์วินิจฉัย</button> (ข้อความและตำแหน่งในหน้า PDF ไม่มีรูป) ส่งให้ผมปรับตัวอ่านได้</p>
             <div className="flex flex-wrap items-center gap-2">
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ชื่อรอบ (ไม่ใส่ก็ได้)" className="h-11 min-w-[12rem] flex-1 rounded-xl bg-[var(--bg)] px-3 text-[15px] ring-1 ring-inset ring-[var(--line)]" />
               <select value={rbranch} onChange={(e) => setRbranch(e.target.value)} aria-label="สาขา" className="h-11 rounded-xl bg-[var(--bg)] px-3 text-[15px] ring-1 ring-inset ring-[var(--line)]">
                 {branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
               <button onClick={create} disabled={busy} className="h-11 rounded-xl bg-[var(--brand)] px-5 font-bold text-white disabled:opacity-50">สร้างรอบหยิบ</button>
-              <button onClick={() => { setDraft({ lines: [], notices: [], files: [] }); seen.current.clear(); }} className="h-11 rounded-xl px-3 text-sm font-semibold text-[var(--ink-3)] hover:bg-[var(--bg)]">ล้าง</button>
+              <button onClick={() => { setDraft({ lines: [], notices: [], files: [] }); seen.current.clear(); kept.current = []; }} className="h-11 rounded-xl px-3 text-sm font-semibold text-[var(--ink-3)] hover:bg-[var(--bg)]">ล้าง</button>
             </div>
           </div>
         )}

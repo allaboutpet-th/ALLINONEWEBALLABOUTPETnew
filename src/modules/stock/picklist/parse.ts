@@ -465,3 +465,24 @@ export async function parsePickPdf(file: File): Promise<ParseResult> {
     return { lines: [], notices: [`${file.name} · ${name === 'PasswordException' ? 'PDF มีรหัสผ่าน' : 'อ่าน PDF ไม่สำเร็จ'}`] };
   } finally { await task.destroy().catch(() => {}); }
 }
+
+/** Plain-text picture of how a PDF's text is laid out (page, line height, x position, text), to see why a file reads wrong. No pictures. */
+export async function dumpPdf(file: File): Promise<string> {
+  const pdfjs = await import('pdfjs-dist');
+  const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, useSystemFonts: false });
+  const out: string[] = [`ไฟล์: ${file.name}`];
+  try {
+    const doc = await task.promise;
+    out.push(`จำนวนหน้า: ${doc.numPages}`);
+    for (let p = 1; p <= Math.min(doc.numPages, 4); p++) {
+      const page = await doc.getPage(p);
+      const lines = pageLines((await page.getTextContent({ disableNormalization: true })).items as Parameters<typeof pageLines>[0]);
+      out.push(`\n=== หน้า ${p} (${lines.length} บรรทัด) ===`);
+      for (const l of lines) out.push(`y=${l.y.toFixed(0)} | ` + l.items.map((i) => `[x${i.x.toFixed(0)}] ${clean(i.raw)}`).join('  '));
+      page.cleanup();
+    }
+  } catch (e) { out.push(`อ่านไม่ได้: ${e instanceof Error ? e.message : ''}`); } finally { await task.destroy().catch(() => {}); }
+  return out.join('\n');
+}
