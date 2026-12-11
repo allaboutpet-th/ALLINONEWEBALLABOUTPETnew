@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { BarChart3, ClipboardList, FlaskConical, Handshake, RefreshCw, ScanBarcode, Sheet } from 'lucide-react';
+import { BarChart3, ClipboardCheck, ClipboardList, FlaskConical, Handshake, RefreshCw, ScanBarcode, Sheet } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { setHash } from '@/lib/hash';
@@ -13,13 +13,15 @@ import { StockSheet } from './StockSheet';
 import { BuddySheet } from './BuddySheet';
 import { DailySummary } from './DailySummary';
 import { Plan } from './Plan';
+import { Picklist } from './picklist/Picklist';
 import { NotesProvider } from './notes';
 import { PresenceChips, useStockRoom } from './presence';
 import { SheetSyncCtx, useSheetSync } from './scan/sheetSync';
 
-type Tab = 'scan' | 'sheet' | 'buddy' | 'summary' | 'plan';
+type Tab = 'scan' | 'pick' | 'sheet' | 'buddy' | 'summary' | 'plan';
 const TABS: { key: Tab; label: string; short: string; icon: typeof Sheet }[] = [
   { key: 'scan', label: 'ยิงสินค้า', short: 'ยิง', icon: ScanBarcode },
+  { key: 'pick', label: 'ใบหยิบ', short: 'ใบหยิบ', icon: ClipboardCheck },
   { key: 'sheet', label: 'สต๊อก', short: 'สต๊อก', icon: Sheet },
   { key: 'buddy', label: 'บัดดี้ / Nikke', short: 'บัดดี้', icon: Handshake },
   { key: 'summary', label: 'สรุปรายวัน', short: 'สรุป', icon: BarChart3 },
@@ -117,7 +119,7 @@ export function Stock() {
 
           {/* Tabs: pinned under the page header (57px) so switching never needs scrolling back up · 60px tall with its padding */}
           <div className="sticky top-[calc(env(safe-area-inset-top)+57px)] z-40 -mx-2 bg-[var(--bg)]/90 px-2 py-1 backdrop-blur">
-          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-5 gap-1 sm:max-w-3xl rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-6 gap-1 sm:max-w-4xl rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
             {TABS.map((t) => {
               const on = t.key === tab;
               return (
@@ -145,6 +147,7 @@ export function Stock() {
             <AnimatePresence mode="wait">
               <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.28, ease }}>
                 {tab === 'scan' && <Scan />}
+                {tab === 'pick' && <Picklist />}
                 {tab === 'sheet' && <StockSheet />}
                 {tab === 'buddy' && <BuddySheet />}
                 {tab === 'summary' && <DailySummary />}

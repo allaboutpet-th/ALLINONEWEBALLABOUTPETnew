@@ -1,0 +1,99 @@
+import { supabase } from '@/lib/supabase';
+import type { SItem } from '../data';
+import { PLATFORM_LABEL, type PickLine, type Platform } from './parse';
+
+/** What to pick: one product, all its lines summed. `key` = the matched stock product, or the marketplace SKU / name when nothing matches. */
+export interface PickProduct {
+  key: string; item: SItem | null; qty: number; platforms: Set<Platform>;
+  sku: string; name: string; variation: string; orders: Map<string, number>;
+}
+export interface PackOrder {
+  key: string; id: string; platform: Platform; items: Map<string, { key: string; qty: number }>; review: boolean;
+}
+
+export interface Round {
+  id: string; name: string; branch_id: string | null; lines: PickLine[];
+  picked: Record<string, number>; packed: Record<string, number>; status: 'picking' | 'packing' | 'done';
+  created_by_name: string; created_at: string; updated_at: string;
+}
+
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
+/** The key a marketplace line is remembered by: its seller SKU, or its name + variation when it has none. */
+export const sourceKey = (l: Pick<PickLine, 'sku' | 'name' | 'variation'>) => (l.sku ? `sku:${norm(l.sku)}` : `name:${norm(l.name)}|${norm(l.variation)}`);
+
+const noZeros = (s: string) => (/^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : s);
+/** Our product for a marketplace line: a saved link first, then SKU or barcode (leading zeros ignored). */
+export function matchItem(l: PickLine, items: SItem[], links: Map<string, string>): SItem | null {
+  const linked = links.get(sourceKey(l));
+  if (linked) { const i = items.find((x) => x.id === linked); if (i) return i; }
+  const code = norm(l.sku);
+  if (!code) return null;
+  const z = noZeros(code);
+  return items.find((i) => [i.sku, i.barcode].some((c) => { const k = norm(c || ''); return k && (k === code || noZeros(k) === z); })) ?? null;
+}
+
+export const refsOf = (l: PickLine) => l.orderIds ?? (l.order ? [l.order] : []);
+
+/** Lines of the round → products to pick (same product from any marketplace adds up) and orders to pack. */
+export function build(lines: PickLine[], items: SItem[], links: Map<string, string>) {
+  const products = new Map<string, PickProduct>();
+  const keyOf = new Map<PickLine, string>();
+  for (const l of lines) {
+    const item = matchItem(l, items, links);
+    const key = item ? `p:${item.id}` : sourceKey(l);
+    keyOf.set(l, key);
+    const p = products.get(key) ?? { key, item, qty: 0, platforms: new Set<Platform>(), sku: l.sku, name: l.name, variation: l.variation, orders: new Map<string, number>() };
+    p.qty += l.qty; p.platforms.add(l.platform);
+    const refs = refsOf(l);
+    const label = refs.length ? `${PLATFORM_LABEL[l.platform]} ${refs.join(' / ')}${l.orderIds ? ' (ยอดรวม)' : ''}` : PLATFORM_LABEL[l.platform];
+    p.orders.set(label, (p.orders.get(label) ?? 0) + l.qty);
+    products.set(key, p);
+  }
+  const orders = new Map<string, PackOrder>();
+  for (const l of lines) {
+    const key = keyOf.get(l)!;
+    for (const id of refsOf(l)) {
+      const ok = `${l.platform}|${id}`;
+      const o = orders.get(ok) ?? { key: ok, id, platform: l.platform, items: new Map(), review: false };
+      if (l.orderIds) o.review = true;
+      else { const cur = o.items.get(key); o.items.set(key, { key, qty: (cur?.qty ?? 0) + l.qty }); }
+      orders.set(ok, o);
+    }
+  }
+  const byName = (a: PickProduct, b: PickProduct) => (a.item?.name ?? a.name).localeCompare(b.item?.name ?? b.name, 'th');
+  return { products: [...products.values()].sort(byName), orders: [...orders.values()].sort((a, b) => a.platform.localeCompare(b.platform) || a.id.localeCompare(b.id)) };
+}
+
+/** The same PDF twice (or one order in two PDFs) must not count twice: lines are the same when platform, order, SKU, name, variation, parcel and qty match. */
+export const lineId = (l: PickLine) => JSON.stringify([l.platform, l.orderIds ?? l.order ?? l.file, l.parcel, l.sku, l.name, l.variation, l.qty]);
+
+// ---------- database ----------
+export async function loadLinks(): Promise<Map<string, string>> {
+  const { data, error } = await supabase.from('picklist_links').select('source_key, product_id');
+  if (error) throw new Error(error.message);
+  return new Map((data ?? []).map((r: { source_key: string; product_id: string }) => [r.source_key, r.product_id]));
+}
+export async function saveLink(key: string, productId: string | null) {
+  const { error } = productId
+    ? await supabase.from('picklist_links').upsert({ source_key: key, product_id: productId })
+    : await supabase.from('picklist_links').delete().eq('source_key', key);
+  if (error) throw new Error(error.message);
+}
+export async function listRounds(): Promise<Round[]> {
+  const { data, error } = await supabase.from('picklist_rounds').select('*').order('created_at', { ascending: false }).limit(40);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Round[];
+}
+export async function createRound(r: { name: string; branch_id: string | null; lines: PickLine[]; by: string; uid: string | null }): Promise<Round> {
+  const { data, error } = await supabase.from('picklist_rounds').insert({ name: r.name, branch_id: r.branch_id, lines: r.lines, created_by: r.uid, created_by_name: r.by }).select('*').single();
+  if (error) throw new Error(error.message);
+  return data as Round;
+}
+export async function patchRound(id: string, p: Partial<Pick<Round, 'picked' | 'packed' | 'status' | 'name'>>) {
+  const { error } = await supabase.from('picklist_rounds').update({ ...p, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+export async function deleteRound(id: string) {
+  const { error } = await supabase.from('picklist_rounds').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
