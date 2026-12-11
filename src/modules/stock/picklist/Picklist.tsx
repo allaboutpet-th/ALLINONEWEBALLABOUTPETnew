@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, FileUp, Loader2, Trash2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { num, useStock } from '../parts';
+import { num } from '../parts';
+import { usePickEnv } from './env';
 import { dumpPdf, parsePickPdf, PLATFORM_LABEL, type PickLine } from './parse';
 import { build, createRound, deleteRound, lineId, listRounds, metaGet, trialRound, type Round, type Who } from './model';
 import { RoundView } from './RoundView';
 
 /** Pick list: read marketplace pick-list PDFs, pick everything by SKU, check packing per order. Never touches stock. */
 export function Picklist() {
-  const { items, branchList, branch, canEdit, demo, userName } = useStock();
+  const { items, branchList, branch, canEdit, demo, userName } = usePickEnv();
   const { user } = useAuth();
   const me = userName.replace(/^เว็บ:/, '');
   const [rounds, setRounds] = useState<Round[]>([]);

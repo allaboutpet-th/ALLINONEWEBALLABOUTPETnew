@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Check, ClipboardList, ListChecks, Minus, PackageCheck, Plus, Printer, ScanLine, Search, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { brandColor, num, useStock } from '../parts';
+import { brandColor, num } from '../parts';
+import { usePickEnv } from './env';
 import { PLATFORM_LABEL, type Platform } from './parse';
 import { build, isTrial, metaGet, patchRound, type Meta, type OrderLog, type PackOrder, type Patch, type PickProduct, type Round, type Short, type Who } from './model';
 import { printPack, printPick } from './print';
@@ -52,7 +53,7 @@ const withMeta = (m: Meta, p: Meta) => { const n = { ...m }; for (const [k, v] o
 export function RoundView({ round, canEdit, onBack, onChange }: {
   round: Round; canEdit: boolean; onBack: () => void; onChange: (r: Round) => void;
 }) {
-  const { items, branchList, userName } = useStock();
+  const { items, branchList, userName } = usePickEnv();
   const me = userName.replace(/^เว็บ:/, '');
   const trial = isTrial(round.id);
   const branchName = branchList.find((b) => b.id === round.branch_id)?.name ?? '';

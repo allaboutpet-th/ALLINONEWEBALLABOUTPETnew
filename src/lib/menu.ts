@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import * as Icons from 'lucide-react';
-import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, type LucideIcon } from 'lucide-react';
+import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, ClipboardCheck, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 
 export interface MenuItem {
@@ -64,6 +64,7 @@ export function useMenu(): MenuItem[] {
       { key: 'sales-history', label: 'ประวัติการบันทึก', icon: History, tint: CAT_TINT.daily, cat: 'daily' as const },
       { key: 'sales-stats', label: 'สรุปยอดขาย', icon: BarChart3, tint: CAT_TINT.selling, cat: 'selling' as const },
       ...mods,
+      ...(access.stock && access.stock !== 'none' ? [{ key: 'picklist', label: 'ใบหยิบสินค้า', icon: ClipboardCheck, tint: CAT_TINT.goods, cat: 'goods' as const }] : []),
       { key: 'ext-shop', label: 'เว็บไซต์ร้าน', icon: Globe, tint: CAT_TINT.other, cat: 'other' as const },
       { key: 'ext-shop-admin', label: 'หลังบ้านเว็บไซต์ร้าน', icon: ShieldCheck, tint: CAT_TINT.other, cat: 'other' as const },
       { key: 'ext-coupons', label: 'เว็บคุมคูปอง', icon: TicketPercent, tint: CAT_TINT.other, cat: 'other' as const },
