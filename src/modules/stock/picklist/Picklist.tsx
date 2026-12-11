@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowLeft, Check, FileUp, Link2, ListChecks, Loader2, Mi
 import { useAuth } from '@/lib/auth';
 import { FindProduct, Thumb, num, useStock } from '../parts';
 import { PLATFORM_LABEL, parsePickPdf, type PickLine, type Platform } from './parse';
-import { build, createRound, deleteRound, lineId, listRounds, loadLinks, patchRound, saveLink, sourceKey, type PackOrder, type PickProduct, type Round } from './model';
+import { build, createRound, isTrial, trialRound, deleteRound, lineId, listRounds, loadLinks, patchRound, saveLink, sourceKey, type PackOrder, type PickProduct, type Round } from './model';
 
 type Mode = 'pick' | 'pack';
 type Filter = 'all' | 'todo' | 'unmatched';
@@ -91,21 +91,22 @@ export function Picklist() {
     const l = (active?.lines ?? draft.lines).find((x) => sourceKey(x) === p.key);
     if (!l) return;
     try {
-      await saveLink(sourceKey(l), itemId);
+      if (!(active && isTrial(active.id))) await saveLink(sourceKey(l), itemId);
       setLinks((m) => { const n = new Map(m); if (itemId) n.set(sourceKey(l), itemId); else n.delete(sourceKey(l)); return n; });
     } catch (e) { setErr(e instanceof Error ? e.message : 'ผูกสินค้าไม่สำเร็จ'); }
   };
+
+  if (active) return <RoundView key={active.id} round={active} links={links} canEdit={canEdit}
+    onBack={() => { setActive(null); reload(); }} onBind={bindLink} onChange={(r) => { setActive(r); setRounds((x) => x.map((y) => (y.id === r.id ? r : y))); }} />;
 
   if (needSql) return (
     <div className="rounded-2xl bg-amber-500/10 p-4 text-sm text-amber-900 ring-1 ring-amber-500/30 dark:text-amber-100">
       <p className="font-bold">ฐานข้อมูลยังไม่มีที่เก็บใบหยิบ</p>
       <p className="mt-1">ให้รันไฟล์ <code className="rounded bg-black/10 px-1">supabase/migrations/20261207100000_picklist.sql</code> ใน Supabase (SQL Editor) แล้วกดโหลดใหม่</p>
       <button onClick={reload} className="mt-3 rounded-xl bg-amber-600 px-4 py-2 font-semibold text-white">โหลดใหม่</button>
+      <button onClick={() => setActive(trialRound(items, rbranch || null))} className="ml-2 mt-3 rounded-xl bg-white px-4 py-2 font-semibold text-amber-800 ring-1 ring-amber-600/40">ทดลองใช้ก่อน (ไม่บันทึก)</button>
     </div>
   );
-
-  if (active) return <RoundView key={active.id} round={active} links={links} canEdit={canEdit}
-    onBack={() => { setActive(null); reload(); }} onBind={bindLink} onChange={(r) => { setActive(r); setRounds((x) => x.map((y) => (y.id === r.id ? r : y))); }} />;
 
   return (
     <div className="space-y-5">
@@ -124,6 +125,8 @@ export function Picklist() {
           <span className="text-base font-extrabold text-[var(--ink)]">{busy ? 'กำลังอ่าน PDF…' : 'ลากใบหยิบ PDF มาวาง หรือกดเลือกไฟล์'}</span>
           <span className="text-xs text-[var(--ink-3)]">เลือกได้หลายไฟล์พร้อมกัน · ไฟล์เดิมหรือออเดอร์ซ้ำจะนับครั้งเดียว</span>
         </button>
+        <button type="button" onClick={() => setActive(trialRound(items, rbranch || null))} disabled={!items.length}
+          className="mt-3 inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--bg)] px-4 text-sm font-bold text-[var(--brand-600)] ring-1 ring-inset ring-[var(--brand)]/40 disabled:opacity-40">ทดลองใช้ด้วยข้อมูลตัวอย่าง (ไม่บันทึก ไม่ต้องมีไฟล์)</button>
         <input ref={input} type="file" accept="application/pdf,.pdf" multiple hidden onChange={(e) => { if (e.target.files) readFiles(e.target.files); e.target.value = ''; }} />
 
         {draft.lines.length > 0 && (
@@ -282,6 +285,7 @@ function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
 
   return (
     <div className="space-y-4">
+      {isTrial(round.id) && <p className="rounded-xl bg-violet-500/10 px-3 py-2 text-sm font-semibold text-violet-800 dark:text-violet-200">โหมดทดลอง: ใช้สินค้าจริงจากสต๊อกมาทำตัวอย่าง ยอดหยิบและการผูกสินค้าไม่ถูกบันทึก กดกลับเมื่อเลิกลองได้เลย</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button onClick={onBack} className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] hover:bg-[var(--surface)]"><ArrowLeft size={16} />รอบทั้งหมด</button>
         <div className="min-w-0 flex-1"><h2 className="truncate text-lg font-extrabold text-[var(--ink)]">{round.name}</h2>

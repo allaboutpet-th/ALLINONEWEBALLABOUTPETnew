@@ -89,7 +89,25 @@ export async function createRound(r: { name: string; branch_id: string | null; l
   if (error) throw new Error(error.message);
   return data as Round;
 }
+export const isTrial = (id: string) => id.startsWith('trial-');
+
+/** Made-up round from real products in stock, only in memory: to learn the screens without PDFs or saving anything. */
+export function trialRound(items: SItem[], branchId: string | null): Round {
+  const pool = items.filter((i) => i.sku || i.barcode).sort((a, b) => Number(!!b.image) - Number(!!a.image)).slice(0, 6);
+  const plats: Platform[] = ['shopee', 'lazada', 'tiktok'];
+  const lines: PickLine[] = [];
+  pool.forEach((i, n) => {
+    const pl = plats[n % 3];
+    lines.push({ platform: pl, name: i.name, sku: i.sku || i.barcode, variation: '', qty: 2 + (n % 3), order: `TRIAL${pl.toUpperCase()}${1000 + n}`, parcel: '1', file: 'ทดลอง' });
+    if (n % 2 === 0) lines.push({ platform: pl, name: i.name, sku: i.sku || i.barcode, variation: '', qty: 1, order: `TRIAL${pl.toUpperCase()}${2000 + n}`, parcel: '1', file: 'ทดลอง' });
+  });
+  if (pool[0]) lines.push({ platform: 'shopee', name: 'สินค้าตัวอย่างที่ไม่มีในสต๊อก', sku: 'TEST-0001', variation: '', qty: 2, order: 'TRIALSHOPEE3000', parcel: '1', file: 'ทดลอง' });
+  const now = new Date().toISOString();
+  return { id: `trial-${Date.now()}`, name: 'ทดลองใช้ (ข้อมูลตัวอย่าง ไม่บันทึก)', branch_id: branchId, lines, picked: {}, packed: {}, status: 'picking', created_by_name: '', created_at: now, updated_at: now };
+}
+
 export async function patchRound(id: string, p: Partial<Pick<Round, 'picked' | 'packed' | 'status' | 'name'>>) {
+  if (isTrial(id)) return;
   const { error } = await supabase.from('picklist_rounds').update({ ...p, updated_at: new Date().toISOString() }).eq('id', id);
   if (error) throw new Error(error.message);
 }
