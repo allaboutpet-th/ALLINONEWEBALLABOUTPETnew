@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, FileUp, Loader2, Trash2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { supabase } from '@/lib/supabase';
 import { num, useStock } from '../parts';
 import { parsePickPdf, type PickLine } from './parse';
-import { build, createRound, deleteRound, isTrial, lineId, listRounds, loadLinks, metaGet, saveLink, sourceKey, trialRound, type PickProduct, type Round, type Who } from './model';
+import { build, createRound, deleteRound, lineId, listRounds, metaGet, trialRound, type Round, type Who } from './model';
 import { RoundView } from './RoundView';
 
 /** Pick list: read marketplace pick-list PDFs, pick everything by SKU, check packing per order. Never touches stock. */
@@ -12,21 +13,30 @@ export function Picklist() {
   const { user } = useAuth();
   const me = userName.replace(/^เว็บ:/, '');
   const [rounds, setRounds] = useState<Round[]>([]);
-  const [links, setLinks] = useState<Map<string, string>>(new Map());
-  const [active, setActive] = useState<Round | null>(null);
+    const [active, setActive] = useState<Round | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [needSql, setNeedSql] = useState(false);
 
   const reload = useCallback(async () => {
     if (demo) return;
-    try { const [r, l] = await Promise.all([listRounds(), loadLinks()]); setRounds(r); setLinks(l); setNeedSql(false); setErr(''); }
+    try { setRounds(await listRounds()); setNeedSql(false); setErr(''); }
     catch (e) {
       const m = e instanceof Error ? e.message : '';
       if (/picklist_|schema cache|does not exist/i.test(m)) setNeedSql(true); else setErr(m || 'โหลดใบหยิบไม่สำเร็จ');
     }
   }, [demo]);
   useEffect(() => { reload(); }, [reload]);
+  // A round made or changed by someone else shows up at once (live), and again whenever this screen comes back into view.
+  useEffect(() => {
+    if (demo) return;
+    let t: number | undefined;
+    const soon = () => { window.clearTimeout(t); t = window.setTimeout(reload, 300); };
+    const ch = supabase.channel('picklist-rounds-list').on('postgres_changes', { event: '*', schema: 'public', table: 'picklist_rounds' }, soon).subscribe();
+    const vis = () => { if (!document.hidden) soon(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { window.clearTimeout(t); document.removeEventListener('visibilitychange', vis); supabase.removeChannel(ch); };
+  }, [demo, reload]);
 
   // ---------- new round: PDFs read but not saved yet ----------
   const [draft, setDraft] = useState<{ lines: PickLine[]; notices: string[]; files: string[] }>({ lines: [], notices: [], files: [] });
@@ -64,8 +74,7 @@ export function Picklist() {
     });
     setBusy(false);
   };
-  const dBuilt = useMemo(() => build(draft.lines, items, links), [draft.lines, items, links]);
-  const dUnmatched = dBuilt.products.filter((p) => !p.item);
+  const dBuilt = useMemo(() => build(draft.lines), [draft.lines]);
 
   const create = async () => {
     if (!draft.lines.length) return;
@@ -78,17 +87,8 @@ export function Picklist() {
     setBusy(false);
   };
 
-  const bindLink = async (p: PickProduct, itemId: string | null) => {
-    const l = (active?.lines ?? draft.lines).find((x) => sourceKey(x) === p.key);
-    if (!l) return;
-    try {
-      if (!(active && isTrial(active.id))) await saveLink(sourceKey(l), itemId);
-      setLinks((m) => { const n = new Map(m); if (itemId) n.set(sourceKey(l), itemId); else n.delete(sourceKey(l)); return n; });
-    } catch (e) { setErr(e instanceof Error ? e.message : 'ผูกสินค้าไม่สำเร็จ'); }
-  };
-
-  if (active) return <RoundView key={active.id} round={active} links={links} canEdit={canEdit}
-    onBack={() => { setActive(null); reload(); }} onBind={bindLink} onChange={(r) => { setActive(r); setRounds((x) => x.map((y) => (y.id === r.id ? r : y))); }} />;
+  if (active) return <RoundView key={active.id} round={active} canEdit={canEdit} onBack={() => { setActive(null); reload(); }}
+    onChange={(r) => { setActive(r); setRounds((x) => x.map((y) => (y.id === r.id ? r : y))); }} />;
 
   if (needSql) return (
     <div className="rounded-2xl bg-amber-500/10 p-4 text-sm text-amber-900 ring-1 ring-amber-500/30 dark:text-amber-100">
@@ -127,10 +127,6 @@ export function Picklist() {
                 <div key={k as string} className="rounded-2xl bg-[var(--bg)] p-3 text-center"><p className="num text-2xl font-black text-[var(--ink)]">{num(v as number)}</p><p className="text-xs text-[var(--ink-3)]">{k}</p></div>
               ))}
             </div>
-            {dUnmatched.length > 0 && (
-              <p className="flex items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-800 dark:text-amber-200"><AlertTriangle size={18} className="mt-0.5 shrink-0" />
-                {dUnmatched.length} รายการหา SKU ไม่เจอในสต๊อก สร้างรอบแล้วกด "ผูกสินค้า" ที่รายการนั้นได้ ระบบจำไว้ใช้รอบต่อไป</p>
-            )}
             <div className="flex flex-wrap items-center gap-2">
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ชื่อรอบ (ไม่ใส่ก็ได้)" className="h-11 min-w-[12rem] flex-1 rounded-xl bg-[var(--bg)] px-3 text-[15px] ring-1 ring-inset ring-[var(--line)]" />
               <select value={rbranch} onChange={(e) => setRbranch(e.target.value)} aria-label="สาขา" className="h-11 rounded-xl bg-[var(--bg)] px-3 text-[15px] ring-1 ring-inset ring-[var(--line)]">

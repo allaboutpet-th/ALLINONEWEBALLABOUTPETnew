@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, ClipboardList, Link2, ListChecks, Minus, PackageCheck, Plus, Printer, ScanLine, Search, Wrench, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, ClipboardList, ListChecks, Minus, PackageCheck, Plus, Printer, ScanLine, Search, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/lib/auth';
-import { FindProduct, Thumb, num, useStock } from '../parts';
-import { qtyOf } from '../data';
-import { applyParts, auditSet, loadSheetUrls, postSheet } from '../scan/scanDb';
+import { brandColor, num, useStock } from '../parts';
 import { PLATFORM_LABEL, type Platform } from './parse';
-import { build, isTrial, metaGet, patchRound, type Fix, type Meta, type OrderLog, type PackOrder, type Patch, type PickProduct, type Round, type Short, type Who } from './model';
+import { build, isTrial, metaGet, patchRound, type Meta, type OrderLog, type PackOrder, type Patch, type PickProduct, type Round, type Short, type Who } from './model';
 import { printPack, printPick } from './print';
 
 type Mode = 'pick' | 'pack';
-type Filter = 'all' | 'todo' | 'short' | 'unmatched';
+type Filter = 'all' | 'todo' | 'short';
 const PLAT_COLOR: Record<Platform, string> = { shopee: '#EE4D2D', lazada: '#1A1AB0', tiktok: '#111827', unknown: '#6B7280' };
 export const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '').replace(/^0+(?=\d)/, '');
 const hhmm = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -18,6 +15,18 @@ const uniq = (a: string[]) => [...new Set(a.filter(Boolean))];
 
 export function PlatChip({ p }: { p: Platform }) {
   return <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ background: PLAT_COLOR[p] }}>{PLATFORM_LABEL[p]}</span>;
+}
+
+/** The product picture cut from the PDF (a coloured letter tile when the PDF had no picture). */
+function Pic({ p, size }: { p: PickProduct; size: number }) {
+  if (p.photo) return <img src={p.photo} alt="" loading="lazy" className="shrink-0 rounded-2xl bg-white object-contain ring-1 ring-inset ring-[var(--line)]" style={{ width: size, height: size }} />;
+  const col = brandColor(p.name);
+  return <span aria-hidden className="grid shrink-0 place-items-center rounded-2xl font-black" style={{ width: size, height: size, fontSize: size * 0.38, color: col, background: `linear-gradient(145deg, ${col}26, ${col}0d)` }}>{p.name.charAt(0).toUpperCase()}</span>;
+}
+/** Product name as in the PDF: the cut-out picture of it when there is one (Thai text from PDFs can come out wrong), else the text. */
+function PName({ p, big }: { p: PickProduct; big?: boolean }) {
+  return p.nameImg ? <img src={p.nameImg.url} alt={p.name} className="block max-w-full" style={{ width: Math.min(p.nameImg.width * (big ? 1.15 : 1), 520) }} />
+    : <p className={`${big ? 'text-[17px]' : 'text-[16px]'} font-extrabold leading-snug text-[var(--ink)]`}>{p.name}</p>;
 }
 
 function Step({ v, max, on, off }: { v: number; max: number; on: (n: number) => void; off?: boolean }) {
@@ -34,12 +43,10 @@ interface State { picked: Record<string, number>; packed: Record<string, number>
 const withMeta = (m: Meta, p: Meta) => { const n = { ...m }; for (const [k, v] of Object.entries(p)) { if (v === null) delete n[k]; else n[k] = v; } return n; };
 
 /** One round: pick by SKU, check packing by order. Everything done is logged (who, when), shortages are flagged, stock that does not match can be fixed on the spot. */
-export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
-  round: Round; links: Map<string, string>; canEdit: boolean; onBack: () => void;
-  onBind: (p: PickProduct, itemId: string | null) => Promise<void>; onChange: (r: Round) => void;
+export function RoundView({ round, canEdit, onBack, onChange }: {
+  round: Round; canEdit: boolean; onBack: () => void; onChange: (r: Round) => void;
 }) {
-  const { items, branchList, userName, mutate, demo } = useStock();
-  const { user } = useAuth();
+  const { items, branchList, userName } = useStock();
   const me = userName.replace(/^เว็บ:/, '');
   const trial = isTrial(round.id);
   const branchName = branchList.find((b) => b.id === round.branch_id)?.name ?? '';
@@ -50,13 +57,12 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
   const [filter, setFilter] = useState<Filter>('all');
   const [scan, setScan] = useState('');
   const [flash, setFlash] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [binding, setBinding] = useState<PickProduct | null>(null);
   const [shorting, setShorting] = useState<PickProduct | null>(null);
   const [orderKey, setOrderKey] = useState('');
   const [chan, setChan] = useState<'' | Platform>('');
   const [ostat, setOstat] = useState<'' | 'pending' | 'done'>('');
   const scanBox = useRef<HTMLInputElement>(null);
-  const { products, orders } = useMemo(() => build(round.lines, items, links), [round.lines, items, links]);
+  const { products, orders } = useMemo(() => build(round.lines), [round.lines]);
   const byKey = useMemo(() => new Map(products.map((p) => [p.key, p])), [products]);
 
   // ---------- saving: changes are queued and merged key by key on the server, so two people never overwrite each other ----------
@@ -128,21 +134,12 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
   const closeShort = (o: PackOrder) => commit({ meta: { [`o:${o.key}`]: { by: me, at: new Date().toISOString(), short: true } satisfies OrderLog } }, 'pack');
   const reopen = (o: PackOrder) => commit({ meta: { [`o:${o.key}`]: null } }, 'pack');
 
-  const fixStock = async (p: PickProduct, target: number) => {
-    if (!p.item || !round.branch_id) return;
-    const item = p.item, from = qtyOf(item, round.branch_id), at = new Date().toISOString();
-    try {
-      if (!trial && !demo) {
-        const { diff, parts } = await auditSet(item, round.branch_id, target, user?.id ?? null);
-        mutate((it) => applyParts(it, item.id, diff > 0 ? 'in' : 'out', parts, 1));
-        if (diff) loadSheetUrls().then((u) => { const url = diff > 0 ? u.in : u.out; if (url) postSheet(url, { act: 'set', ts: Date.now(), branch: branchName, ch: diff > 0 ? 'ออดิตปรับสต๊อก' : 'ปรับสต๊อก', lot: '', sku: item.sku || item.barcode, qty: Math.abs(diff), user: userName }).catch(() => {}); }).catch(() => {});
-      }
-      commit({ meta: { [`a:${p.key}`]: { from, to: target, by: me, at } satisfies Fix } }, null);
-      setFlash({ ok: true, msg: `แก้สต๊อก ${item.name}: ${from} → ${target}${trial ? ' (ทดลอง ไม่บันทึกจริง)' : ''}` });
-    } catch (e) { setFlash({ ok: false, msg: e instanceof Error ? e.message : 'แก้สต๊อกไม่สำเร็จ' }); }
+  // A scanned code matches the SKU in the PDF, or a stock product whose SKU / barcode is that SKU.
+  const matchProduct = (p: PickProduct, code: string) => {
+    const c = norm(code), mine = norm(p.sku);
+    if (mine && mine === c) return true;
+    return !!mine && items.some((i) => [i.sku, i.barcode].some((x) => x && norm(x) === c) && [i.sku, i.barcode].some((x) => x && norm(x) === mine));
   };
-
-  const matchProduct = (p: PickProduct, code: string) => { const c = norm(code); return [p.item?.sku, p.item?.barcode, p.sku].some((x) => x && norm(x) === c); };
   const onScan = () => {
     const code = scan.trim(); setScan('');
     if (!code) return;
@@ -151,8 +148,8 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
       const p = products.find((x) => matchProduct(x, code));
       if (!p) return bad(`ไม่พบ "${code}" ในรอบนี้`);
       const c = got(p);
-      if (c >= p.qty) return bad(`${p.item?.name ?? p.name} หยิบครบแล้ว (${p.qty})`);
-      setPick(p, c + 1); ok(`${p.item?.name ?? p.name} · ${c + 1}/${p.qty}`);
+      if (c >= p.qty) return bad(`${p.name} หยิบครบแล้ว (${p.qty})`);
+      setPick(p, c + 1); ok(`${p.name} · ${c + 1}/${p.qty}`);
     } else {
       const o = orders.find((x) => x.key === orderKey);
       if (!o) return bad('เลือกออเดอร์ก่อน');
@@ -160,7 +157,7 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
       if (!it) return bad(`ไม่พบ "${code}" ในออเดอร์ ${o.id}`);
       const c = st.packed[pkey(o, it.key)] ?? 0;
       if (c >= it.qty) return bad('สินค้านี้ครบแล้วในออเดอร์นี้');
-      setPack(o, it.key, c + 1); const p = byKey.get(it.key); ok(`${p?.item?.name ?? p?.name} · ${c + 1}/${it.qty}`);
+      setPack(o, it.key, c + 1); const p = byKey.get(it.key); ok(`${p?.name} · ${c + 1}/${it.qty}`);
     }
   };
 
@@ -169,14 +166,12 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
   const gotQty = products.reduce((s, p) => s + Math.min(p.qty, got(p)), 0);
   const shortQty = products.reduce((s, p) => s + (isShort(st, p.key) ? p.qty - Math.min(p.qty, got(p)) : 0), 0);
   const doneOrders = orders.filter((o) => orderOk(st, o)).length;
-  const unmatchedN = products.filter((p) => !p.item).length;
-  const shortN = products.filter((p) => isShort(st, p.key)).length;
+    const shortN = products.filter((p) => isShort(st, p.key)).length;
   const shown = products.filter((p) => {
-    if (filter === 'unmatched' && p.item) return false;
     if (filter === 'short' && !isShort(st, p.key)) return false;
     if (filter === 'todo' && resolved(st, p)) return false;
     const t = q.trim().toLowerCase();
-    return !t || [p.item?.name, p.name, p.item?.sku, p.item?.barcode, p.sku, p.item?.brand].some((x) => x?.toLowerCase().includes(t));
+    return !t || [p.name, p.sku, p.variation].some((x) => x?.toLowerCase().includes(t));
   });
   const shownOrders = orders.filter((o) => (!chan || o.platform === chan) && (!ostat || (ostat === 'done') === orderOk(st, o)) && (!q.trim() || o.id.toLowerCase().includes(q.trim().toLowerCase())));
   const activeOrder = orders.find((o) => o.key === orderKey) ?? null;
@@ -223,24 +218,21 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
 
       {mode === 'pick' && (<>
         <div className="flex flex-wrap gap-1.5">
-          {([['all', 'ทั้งหมด'], ['todo', 'ยังหยิบไม่ครบ'], ['short', `ของขาด${shortN ? ` (${shortN})` : ''}`], ['unmatched', `ไม่พบ SKU${unmatchedN ? ` (${unmatchedN})` : ''}`]] as const).map(([k, l]) => (
+          {([['all', 'ทั้งหมด'], ['todo', 'ยังหยิบไม่ครบ'], ['short', `ของขาด${shortN ? ` (${shortN})` : ''}`]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setFilter(k)} className={`h-9 rounded-full px-4 text-sm font-semibold ${filter === k ? 'bg-[var(--brand)] text-white' : 'bg-[var(--surface)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]'}`}>{l}</button>
           ))}
         </div>
-        {unmatchedN > 0 && filter !== 'unmatched' && <button onClick={() => setFilter('unmatched')} className="flex w-full items-center gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-left text-sm font-semibold text-amber-800 dark:text-amber-200"><AlertTriangle size={17} className="shrink-0" />{unmatchedN} รายการหา SKU ไม่เจอในสต๊อก กดดูและผูกสินค้า</button>}
         <ul className="space-y-3">
           {shown.map((p) => {
             const g = got(p), sh = metaGet<Short>(st.meta, `s:${p.key}`), done = g >= p.qty;
             return (
-              <li key={p.key} className={`rounded-3xl p-3 ring-1 ${sh ? 'bg-[var(--danger)]/[0.06] ring-[var(--danger)]/40' : done ? 'bg-emerald-500/[0.07] ring-emerald-500/30' : p.item ? 'bg-[var(--surface)] ring-[var(--line)]' : 'bg-amber-500/[0.07] ring-amber-500/40'}`}>
+              <li key={p.key} className={`rounded-3xl p-3 ring-1 ${sh ? 'bg-[var(--danger)]/[0.06] ring-[var(--danger)]/40' : done ? 'bg-emerald-500/[0.07] ring-emerald-500/30' : 'bg-[var(--surface)] ring-[var(--line)]'}`}>
                 <div className="flex items-start gap-3">
-                  <Thumb item={p.item ?? { name: p.name, brand: '', image: null }} size={72} />
+                  <Pic p={p} size={84} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[17px] font-extrabold leading-snug text-[var(--ink)]">{p.item?.name ?? p.name}</p>
-                    {p.item ? <p className="text-xs text-[var(--ink-3)]">{p.item.brand}{p.variation && ` · ${p.variation}`}</p>
-                      : <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">ในใบหยิบ: {p.name}{p.variation && ` · ${p.variation}`}</p>}
-                    <p className="num mt-0.5 text-[15px] font-bold tracking-wide text-[var(--brand-600)]">SKU {p.item?.sku || p.item?.barcode || p.sku || '—'}</p>
-                    {p.item && p.sku && norm(p.sku) !== norm(p.item.sku || '') && <p className="num text-[11px] text-[var(--ink-3)]">รหัสในใบหยิบ: {p.sku}</p>}
+                    <PName p={p} big />
+                    {p.variation && <p className="text-xs text-[var(--ink-3)]">{p.variation}</p>}
+                    <p className="num mt-0.5 text-[16px] font-bold tracking-wide text-[var(--brand-600)]">SKU {p.sku || '—'}</p>
                     <div className="mt-1 flex flex-wrap gap-1">{[...p.platforms].map((pl) => <PlatChip key={pl} p={pl} />)}</div>
                   </div>
                   <div className="shrink-0 text-right"><p className="num text-3xl font-black leading-none text-[var(--ink)]">{g}<span className="text-lg font-bold text-[var(--ink-3)]">/{p.qty}</span></p>
@@ -251,7 +243,6 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
                   <details className="min-w-0 text-xs text-[var(--ink-3)]"><summary className="cursor-pointer font-semibold">ออเดอร์ ({p.orders.size})</summary>
                     <ul className="mt-1 space-y-0.5">{[...p.orders].map(([l, n]) => <li key={l}>{l} × {n}</li>)}</ul></details>
                   <div className="flex flex-wrap items-center gap-2">
-                    {!p.item && canEdit && <button onClick={() => setBinding(p)} className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-amber-500 px-3 text-sm font-bold text-white"><Link2 size={16} />ผูกสินค้า</button>}
                     {canEdit && !done && <button onClick={() => setShorting(p)} className="inline-flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-bold text-[var(--danger)] ring-1 ring-inset ring-[var(--danger)]/50"><AlertTriangle size={16} />{sh ? 'แก้ของขาด' : 'ของไม่พอ'}</button>}
                     <Step v={g} max={p.qty} on={(n) => setPick(p, n)} off={!canEdit} />
                   </div>
@@ -301,8 +292,8 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
                       return (
                         <li key={it.key} className={`rounded-2xl p-3 ring-1 ${sh ? 'bg-[var(--danger)]/[0.06] ring-[var(--danger)]/40' : g >= it.qty ? 'bg-emerald-500/[0.07] ring-emerald-500/30' : 'bg-[var(--surface)] ring-[var(--line)]'}`}>
                           <div className="flex items-center gap-3">
-                            <Thumb item={p.item ?? { name: p.name, brand: '', image: null }} size={60} />
-                            <div className="min-w-0 flex-1"><p className="text-[16px] font-extrabold leading-snug text-[var(--ink)]">{p.item?.name ?? p.name}</p><p className="num text-sm font-bold text-[var(--brand-600)]">SKU {p.item?.sku || p.item?.barcode || p.sku || '—'}</p></div>
+                            <Pic p={p} size={64} />
+                            <div className="min-w-0 flex-1"><PName p={p} />{p.variation && <p className="text-xs text-[var(--ink-3)]">{p.variation}</p>}<p className="num text-sm font-bold text-[var(--brand-600)]">SKU {p.sku || '—'}</p></div>
                             <p className="num shrink-0 text-2xl font-black text-[var(--ink)]">{g}<span className="text-base text-[var(--ink-3)]">/{it.qty}</span></p>
                             <Step v={g} max={it.qty} on={(n) => setPack(o, it.key, n)} off={!canEdit || o.review} />
                           </div>
@@ -322,46 +313,24 @@ export function RoundView({ round, links, canEdit, onBack, onBind, onChange }: {
 
       <WorkLog st={st} products={products} orders={orders} branchName={branchName} />
 
-      {binding && (
-        <div className="fixed inset-0 z-50 grid place-items-end bg-black/40 p-3 sm:place-items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) setBinding(null); }}>
-          <div className="w-full max-w-lg rounded-3xl bg-[var(--surface)] p-4 shadow-2xl">
-            <div className="mb-3 flex items-start justify-between gap-2"><div><p className="font-extrabold text-[var(--ink)]">ผูกกับสินค้าในสต๊อก</p>
-              <p className="text-sm text-[var(--ink-3)]">ในใบหยิบ: {binding.name}{binding.sku && ` · ${binding.sku}`}</p></div>
-              <button onClick={() => setBinding(null)} aria-label="ปิด" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[var(--bg)]"><X size={18} /></button></div>
-            <FindProduct branch={null} autoFocus placeholder="ค้นหาสินค้าของเรา (ชื่อ / SKU / บาร์โค้ด)" onPick={async (i) => { await onBind(binding, i.id); setBinding(null); }} />
-            <p className="mt-3 text-xs text-[var(--ink-3)]">ผูกแล้วระบบจำไว้ รอบต่อไปที่เจอรหัสนี้จะจับคู่ให้อัตโนมัติ</p>
-          </div>
-        </div>
-      )}
-      {shorting && <ShortDialog p={shorting} got={got(shorting)} short={metaGet<Short>(st.meta, `s:${shorting.key}`)} web={shorting.item && round.branch_id ? qtyOf(shorting.item, round.branch_id) : null}
-        branchName={branchName} onClose={() => setShorting(null)} onSave={(n, note) => saveShort(shorting, n, note)} onClear={() => clearShort(shorting)} onFix={(t) => fixStock(shorting, t)} />}
+      {shorting && <ShortDialog p={shorting} got={got(shorting)} short={metaGet<Short>(st.meta, `s:${shorting.key}`)}
+        onClose={() => setShorting(null)} onSave={(n, note) => saveShort(shorting, n, note)} onClear={() => clearShort(shorting)} />}
     </div>
   );
 }
 
-function ShortDialog({ p, got, short, web, branchName, onClose, onSave, onClear, onFix }: {
-  p: PickProduct; got: number; short: Short | null; web: number | null; branchName: string;
-  onClose: () => void; onSave: (n: number, note: string) => void; onClear: () => void; onFix: (target: number) => Promise<void>;
+function ShortDialog({ p, got, short, onClose, onSave, onClear }: {
+  p: PickProduct; got: number; short: Short | null;
+  onClose: () => void; onSave: (n: number, note: string) => void; onClear: () => void;
 }) {
   const [n, setN] = useState(String(Math.min(got, p.qty - 1 < 0 ? 0 : p.qty - 1)));
   const [note, setNote] = useState(short?.note ?? '');
-  const [real, setReal] = useState(String(web ?? ''));
-  const [busy, setBusy] = useState(false);
   const nn = Math.max(0, Math.min(p.qty - 1, Math.floor(Number(n) || 0)));
   return (
     <div className="fixed inset-0 z-50 grid place-items-end bg-black/40 p-3 sm:place-items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="max-h-[92vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-3xl bg-[var(--surface)] p-4 shadow-2xl">
-        <div className="flex items-start justify-between gap-2"><div><p className="font-extrabold text-[var(--ink)]">ของไม่พอ</p><p className="text-sm text-[var(--ink-2)]">{p.item?.name ?? p.name} · ต้องหยิบ {p.qty}</p></div>
+        <div className="flex items-start justify-between gap-2"><div><p className="font-extrabold text-[var(--ink)]">ของไม่พอ</p><p className="text-sm text-[var(--ink-2)]">{p.name} · ต้องหยิบ {p.qty}</p></div>
           <button onClick={onClose} aria-label="ปิด" className="grid h-9 w-9 place-items-center rounded-full hover:bg-[var(--bg)]"><X size={18} /></button></div>
-
-        {p.item && web !== null && (
-          <div className="space-y-2 rounded-2xl bg-[var(--bg)] p-3">
-            <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]"><Wrench size={15} />ของจริงมีแต่ในเว็บไม่ตรง? แก้สต๊อกได้เลย</p>
-            <p className="text-xs text-[var(--ink-3)]">ในเว็บ {branchName} ตอนนี้มี <b className="num text-[var(--ink)]">{web}</b> ชิ้น ใส่จำนวนที่นับได้จริง ระบบบันทึกเป็นออดิตปรับสต๊อก แล้วหยิบต่อได้เลย</p>
-            <div className="flex gap-2"><input type="number" inputMode="numeric" min={0} value={real} onChange={(e) => setReal(e.target.value)} className="num h-11 w-28 rounded-xl bg-[var(--surface)] px-3 text-lg font-bold ring-1 ring-inset ring-[var(--line)]" />
-              <button disabled={busy || real === '' || Number(real) < 0 || Number(real) === web} onClick={async () => { setBusy(true); await onFix(Math.floor(Number(real))); setBusy(false); }} className="h-11 flex-1 rounded-xl bg-[var(--brand)] font-bold text-white disabled:opacity-40">แก้สต๊อกให้ตรงของจริง</button></div>
-          </div>
-        )}
 
         <div className="space-y-2">
           <p className="text-sm font-bold text-[var(--ink)]">หยิบได้จริงน้อยกว่าที่ต้องการ</p>
@@ -379,7 +348,6 @@ function WorkLog({ st, products, orders, branchName }: { st: State; products: Pi
   const pick = metaGet<Who>(st.meta, 'pick'), pack = metaGet<Who>(st.meta, 'pack');
   const oLogs = orders.map((o) => ({ o, l: metaGet<OrderLog>(st.meta, `o:${o.key}`) })).filter((x) => x.l).sort((a, b) => a.l!.at.localeCompare(b.l!.at));
   const shorts = products.map((p) => ({ p, s: metaGet<Short>(st.meta, `s:${p.key}`) })).filter((x) => x.s);
-  const fixes = products.map((p) => ({ p, f: metaGet<Fix>(st.meta, `a:${p.key}`) })).filter((x) => x.f);
   return (
     <details className="rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-[var(--line)]">
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-bold text-[var(--ink)]"><ClipboardList size={16} />บันทึกงาน ({branchName})</summary>
@@ -387,8 +355,7 @@ function WorkLog({ st, products, orders, branchName }: { st: State; products: Pi
         <p><b>ผู้หยิบ:</b> {pick ? `${pick.by.join(', ')} · เริ่ม ${hhmm(pick.start)} · เสร็จ ${hhmm(pick.done)}` : 'ยังไม่เริ่ม'}</p>
         <p><b>ผู้ตรวจแพ็ก:</b> {pack ? `${pack.by.join(', ')} · เริ่ม ${hhmm(pack.start)} · เสร็จ ${hhmm(pack.done)}` : 'ยังไม่เริ่ม'}</p>
         {oLogs.length > 0 && <div><p className="mb-1 font-bold">ออเดอร์ที่ตรวจแล้ว ({oLogs.length})</p><ul className="space-y-0.5 text-xs">{oLogs.map(({ o, l }) => <li key={o.key}><span className="num">{o.id}</span> · {PLATFORM_LABEL[o.platform]} · {l!.by} · {hhmm(l!.at)}{l!.short && <b className="text-[var(--danger)]"> · ของขาด</b>}</li>)}</ul></div>}
-        {shorts.length > 0 && <div><p className="mb-1 font-bold text-[var(--danger)]">ของขาด ({shorts.length})</p><ul className="space-y-0.5 text-xs">{shorts.map(({ p, s }) => <li key={p.key}>{p.item?.name ?? p.name} · ขาด {p.qty - Math.min(p.qty, st.picked[p.key] ?? 0)} · {s!.note || '—'} · {s!.by} {hhmm(s!.at)}</li>)}</ul></div>}
-        {fixes.length > 0 && <div><p className="mb-1 font-bold">แก้สต๊อกระหว่างหยิบ ({fixes.length})</p><ul className="space-y-0.5 text-xs">{fixes.map(({ p, f }) => <li key={p.key}>{p.item?.name ?? p.name} · {f!.from} → {f!.to} · {f!.by} {hhmm(f!.at)}</li>)}</ul></div>}
+        {shorts.length > 0 && <div><p className="mb-1 font-bold text-[var(--danger)]">ของขาด ({shorts.length})</p><ul className="space-y-0.5 text-xs">{shorts.map(({ p, s }) => <li key={p.key}>{p.name} · ขาด {p.qty - Math.min(p.qty, st.picked[p.key] ?? 0)} · {s!.note || '—'} · {s!.by} {hhmm(s!.at)}</li>)}</ul></div>}
       </div>
     </details>
   );
