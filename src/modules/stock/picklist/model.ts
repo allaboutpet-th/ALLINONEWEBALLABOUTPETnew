@@ -11,9 +11,17 @@ export interface PackOrder {
   key: string; id: string; platform: Platform; items: Map<string, { key: string; qty: number }>; review: boolean;
 }
 
+/** Work log of a round. Flat keys so two people editing at once merge key by key: pick / pack = {by,start,done}, s:<product> = shortage, o:<order> = order checked, a:<product> = stock fixed. null = removed. */
+export type Meta = Record<string, unknown>;
+export interface Who { by: string[]; start: string; done: string | null }
+export interface Short { note: string; by: string; at: string }
+export interface OrderLog { by: string; at: string; short?: boolean }
+export interface Fix { from: number; to: number; by: string; at: string }
+export const metaGet = <T,>(m: Meta | undefined, k: string): T | null => (m?.[k] ?? null) as T | null;
+
 export interface Round {
   id: string; name: string; branch_id: string | null; lines: PickLine[];
-  picked: Record<string, number>; packed: Record<string, number>; status: 'picking' | 'packing' | 'done';
+  picked: Record<string, number>; packed: Record<string, number>; meta: Meta; status: 'picking' | 'packing' | 'done';
   created_by_name: string; created_at: string; updated_at: string;
 }
 
@@ -103,13 +111,16 @@ export function trialRound(items: SItem[], branchId: string | null): Round {
   });
   if (pool[0]) lines.push({ platform: 'shopee', name: 'สินค้าตัวอย่างที่ไม่มีในสต๊อก', sku: 'TEST-0001', variation: '', qty: 2, order: 'TRIALSHOPEE3000', parcel: '1', file: 'ทดลอง' });
   const now = new Date().toISOString();
-  return { id: `trial-${Date.now()}`, name: 'ทดลองใช้ (ข้อมูลตัวอย่าง ไม่บันทึก)', branch_id: branchId, lines, picked: {}, packed: {}, status: 'picking', created_by_name: '', created_at: now, updated_at: now };
+  return { id: `trial-${Date.now()}`, name: 'ทดลองใช้ (ข้อมูลตัวอย่าง ไม่บันทึก)', branch_id: branchId, lines, picked: {}, packed: {}, meta: {}, status: 'picking', created_by_name: '', created_at: now, updated_at: now };
 }
 
-export async function patchRound(id: string, p: Partial<Pick<Round, 'picked' | 'packed' | 'status' | 'name'>>) {
-  if (isTrial(id)) return;
-  const { error } = await supabase.from('picklist_rounds').update({ ...p, updated_at: new Date().toISOString() }).eq('id', id);
+export interface Patch { picked?: Record<string, number>; packed?: Record<string, number>; meta?: Meta; status?: Round['status'] }
+/** Merge a change into the round on the server (key by key), return the merged round. Trial rounds stay in memory. */
+export async function patchRound(id: string, p: Patch): Promise<Round | null> {
+  if (isTrial(id)) return null;
+  const { data, error } = await supabase.rpc('picklist_patch', { p_id: id, p_picked: p.picked ?? {}, p_packed: p.packed ?? {}, p_meta: p.meta ?? {}, p_status: p.status ?? null });
   if (error) throw new Error(error.message);
+  return data as Round;
 }
 export async function deleteRound(id: string) {
   const { error } = await supabase.from('picklist_rounds').delete().eq('id', id);
