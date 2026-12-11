@@ -247,7 +247,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
                   <div className="min-w-0 flex-1">
                     <PName p={p} big />
                     <div><Variant v={p.variation} /></div>
-                    <p className="num mt-1 text-[16px] font-bold tracking-wide text-[var(--brand-600)]">SKU {p.sku || '—'}</p>
+                    <p className="num mt-1 break-all text-[16px] font-bold tracking-wide text-[var(--brand-600)]">SKU {p.sku || '—'}</p>
                     <div className="mt-1 flex flex-wrap gap-1">{[...p.platforms].map((pl) => <PlatChip key={pl} p={pl} />)}</div>
                   </div>
                   <div className="shrink-0 text-right"><p className="num text-3xl font-black leading-none text-[var(--ink)]">{g}<span className="text-lg font-bold text-[var(--ink-3)]">/{p.qty}</span></p>
@@ -306,10 +306,12 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
                       const p = byKey.get(it.key)!, g = st.packed[pkey(o, it.key)] ?? 0, sh = metaGet<Short>(st.meta, `s:${it.key}`);
                       return (
                         <li key={it.key} className={`rounded-2xl p-3 ring-1 ${sh ? 'bg-[var(--danger)]/[0.06] ring-[var(--danger)]/40' : g >= it.qty ? 'bg-emerald-500/[0.07] ring-emerald-500/30' : 'bg-[var(--surface)] ring-[var(--line)]'}`}>
-                          <div className="flex items-center gap-3">
-                            <Pic p={p} size={64} />
-                            <div className="min-w-0 flex-1"><PName p={p} /><div><Variant v={p.variation} /></div><p className="num text-sm font-bold text-[var(--brand-600)]">SKU {p.sku || '—'}</p></div>
-                            <p className="num shrink-0 text-2xl font-black text-[var(--ink)]">{g}<span className="text-base text-[var(--ink-3)]">/{it.qty}</span></p>
+                          <div className="flex items-start gap-3">
+                            <Pic p={p} size={88} />
+                            <div className="min-w-0 flex-1"><PName p={p} /><div><Variant v={p.variation} /></div><p className="num mt-1 break-all text-[15px] font-bold text-[var(--brand-600)]">SKU {p.sku || '—'}</p></div>
+                          </div>
+                          <div className="mt-3 flex items-center justify-between gap-3 border-t border-[var(--line)] pt-3">
+                            <p className="num text-3xl font-black leading-none text-[var(--ink)]">{g}<span className="text-lg text-[var(--ink-3)]">/{it.qty}</span></p>
                             <Step v={g} max={it.qty} on={(n) => setPack(o, it.key, n)} off={!canEdit || o.review} />
                           </div>
                           {sh && <p className="mt-2 rounded-xl bg-[var(--danger)]/10 px-3 py-1.5 text-xs text-[var(--danger)]"><b>ของขาด:</b> หยิบได้ {st.picked[it.key] ?? 0} จาก {p.qty} (รวมทุกออเดอร์) · {sh.note || '—'} · {sh.by}</p>}

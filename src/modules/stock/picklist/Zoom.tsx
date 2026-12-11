@@ -12,7 +12,7 @@ export function ZoomImg({ src, alt, className, style, caption }: { src: string; 
       {open && (
         <div className="fixed inset-0 z-[90] flex flex-col items-center justify-center gap-3 bg-black/90 p-4" onClick={() => setOpen(false)}>
           <button aria-label="ปิด" className="absolute right-3 top-3 grid h-11 w-11 place-items-center rounded-full bg-white/20 text-white"><X size={22} /></button>
-          <img src={src} alt={alt ?? ''} className="max-h-[78vh] max-w-full rounded-2xl bg-white object-contain" />
+          <img src={src} alt={alt ?? ''} onClick={(e) => e.stopPropagation()} className="aspect-square w-[94vw] max-w-[760px] rounded-2xl bg-white object-contain" style={{ maxHeight: '62vh', width: 'min(94vw, 62vh)', touchAction: 'pinch-zoom' }} />
           {caption && <div className="max-w-full text-center text-white" onClick={(e) => e.stopPropagation()}>{caption}</div>}
         </div>
       )}
