@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ImagePlus, ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
 import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
@@ -10,6 +10,7 @@ import { PALETTE, boxText, cellsOf, hasCells, useNotes } from './notes';
 import { parseExp } from './noteDate';
 import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
+import { ProductForm } from './ProductForm';
 import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
 import { baseName, sizeOf } from './sizes';
@@ -140,6 +141,7 @@ export function StockSheet() {
   const [goto, setGoto] = useState<number | 'end' | null>(null);
   const [jumpOpen, setJumpOpen] = useState(false);
   const [fixing, setFixing] = useState(false);
+  const [newIn, setNewIn] = useState<string | null>(null); // company the blank card was clicked in
   const jump = (gi: number) => {
     const before = groups.slice(0, gi).reduce((t, g) => t + g.rows.length + 1, 0);
     setLimit((l) => Math.max(l, before + 80)); setGoto(gi); setJumpOpen(false);
@@ -323,6 +325,7 @@ export function StockSheet() {
       </div>
 
       {formulaTool && <FormulaTool onClose={() => setFormulaTool(false)} />}
+      {newIn !== null && <ProductForm item={null} preset={{ brand: newIn === 'ไม่ระบุบริษัท' ? '' : newIn }} onClose={() => setNewIn(null)} />}
       {negBlocked && <NegCallout onClose={() => setNegBlocked(false)} />}
 
       {/* Summary */}
@@ -389,13 +392,13 @@ export function StockSheet() {
                     </div>
                   );
                   // Like the sheet: every card the same size on one even grid; a formula is a coloured bar across the row, its sizes right under it.
-                  return mains.map(({ m, rows: part }) => {
+                  return mains.map(({ m, rows: part }, mk) => {
                     const flow = flowOf(part);
                     const singles = flow.filter((x): x is { one: SItem } => 'one' in x), groupsF = flow.filter((x): x is { f: string; list: SItem[] } => 'f' in x);
                     return (
                       <div key={m || '-'} className="mb-3">
                         {m && <div className="mb-2 rounded-lg border-2 border-slate-800/80 py-1.5 text-center text-lg font-black text-slate-900" style={{ background: sheetMainColor(g.name, m) || '#FFFF00' }}>{m}</div>}
-                        <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} header={(x) => (
+                        <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} tail={canEdit && mk === mains.length - 1 ? <NewCard onClick={() => setNewIn(g.name)} /> : undefined} header={(x) => (
                           <BlockHeader small color={sheetFormulaColor(g.name, x.f) || notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi && !sheetFormulaColor(g.name, x.f)} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
                             <p className="flex min-w-0 flex-1 items-center justify-center gap-2 py-1.5 pl-3 text-base font-black text-slate-900"><span className="truncate">{x.f}</span><span className="num shrink-0 text-xs font-semibold opacity-75">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
                           </BlockHeader>
@@ -753,7 +756,23 @@ function BlockHeader({ color, canPick, onPick, small, children }: { color: strin
  * Cards on an even grid like the sheet. A formula takes as many columns as it has sizes (its header just as wide),
  * so small formulas sit side by side instead of each leaving a mostly empty row.
  */
-function FormulaFlow({ singles, groups, card, header }: { singles: SItem[]; groups: { f: string; list: SItem[] }[]; card: (i: SItem) => React.ReactNode; header: (g: { f: string; list: SItem[] }) => React.ReactNode }) {
+/** An empty card drawn like the others, at the end of a company: click it to add a product there (name, photo, prices, cost). */
+function NewCard({ onClick }: { onClick: () => void }) {
+  const cell = 'border-dashed border-slate-400/70';
+  return (
+    <button onClick={onClick} aria-label="เพิ่มสินค้าใหม่ในบริษัทนี้" title="เพิ่มสินค้าใหม่"
+      className="group flex min-h-[330px] flex-col overflow-hidden border-2 border-dashed border-slate-400/70 bg-[var(--surface)]/60 text-[var(--ink-3)] transition hover:border-[var(--brand)] hover:text-[var(--brand)]">
+      <div className="grid h-[128px] w-full grid-cols-[44%_1fr]">
+        <span className={`grid place-items-center border-r-2 ${cell}`}><ImagePlus size={28} /></span>
+        <span className="grid place-items-center px-2 text-sm font-bold">ชื่อสินค้า · ราคา</span>
+      </div>
+      <span className={`block h-9 w-full border-t-2 ${cell}`} />
+      <span className={`grid w-full flex-1 place-items-center border-t-2 ${cell}`}><span className="flex flex-col items-center gap-1 text-sm font-black"><PackagePlus size={30} />เพิ่มสินค้า</span></span>
+    </button>
+  );
+}
+
+function FormulaFlow({ singles, groups, card, header, tail }: { tail?: React.ReactNode; singles: SItem[]; groups: { f: string; list: SItem[] }[]; card: (i: SItem) => React.ReactNode; header: (g: { f: string; list: SItem[] }) => React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(4);
   useEffect(() => {
@@ -763,7 +782,7 @@ function FormulaFlow({ singles, groups, card, header }: { singles: SItem[]; grou
   }, []);
   return (
     <div ref={ref} className="space-y-2">
-      {singles.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>{singles.map((i) => card(i))}</div>}
+      {(singles.length > 0 || tail) && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>{singles.map((i) => card(i))}{tail}</div>}
       {groups.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {groups.map((g) => {
         const span = Math.min(g.list.length, cols);

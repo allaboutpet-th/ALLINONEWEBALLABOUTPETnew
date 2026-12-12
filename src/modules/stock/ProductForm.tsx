@@ -6,11 +6,11 @@ import { UNIT_TH, ZERO_ONLINE, imageSearchUrl, priceOf, type ProductInput, type 
 import { PriceInputs, Prices, Thumb, toNum, toStr, useStock } from './parts';
 
 /** Create or edit a product, with a live preview card of how it will look in the list. */
-export function ProductForm({ item, onClose }: { item: SItem | null; onClose: () => void }) {
+export function ProductForm({ item, onClose, preset }: { item: SItem | null; onClose: () => void; /** prefill for a new product, e.g. the company it was added in */ preset?: { brand?: string } }) {
   const { items, saveProduct } = useStock();
   const p = item ? priceOf(item) : { cost: 0, store: 0, online: ZERO_ONLINE };
   const [f, setF] = useState<ProductInput>({
-    name: item?.name ?? '', brand: item?.brand ?? '', category: item?.category ?? '', sku: item?.sku ?? '', barcode: item?.barcode ?? '',
+    name: item?.name ?? '', brand: item?.brand ?? preset?.brand ?? '', category: item?.category ?? '', sku: item?.sku ?? '', barcode: item?.barcode ?? '',
     image: item?.image ?? '', unit: item?.unit ?? 'piece', min: item?.min ?? 0, cost: p.cost, store: p.store, online: p.online,
   });
   const [busy, setBusy] = useState(false);

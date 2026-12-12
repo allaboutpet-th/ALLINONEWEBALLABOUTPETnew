@@ -87,9 +87,16 @@ export async function getRound(id: string): Promise<Round> {
   if (error) throw new Error(error.message);
   return data as Round;
 }
+/** PDF text can carry NUL / stray control characters, which Postgres refuses ("unsupported Unicode escape sequence"): drop them everywhere. */
+const clean = <T,>(v: T): T => {
+  if (typeof v === 'string') return v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '') as T;
+  if (Array.isArray(v)) return v.map(clean) as T;
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) as T;
+  return v;
+};
 export async function createRound(r: { name: string; branch_id: string | null; lines: PickLine[]; by: string; uid: string | null }): Promise<Round> {
   const meta = { total: r.lines.reduce((s, l) => s + l.qty, 0) };
-  const { data, error } = await supabase.from('picklist_rounds').insert({ name: r.name, branch_id: r.branch_id, lines: slimImages(r.lines), meta, created_by: r.uid, created_by_name: r.by }).select('*').single();
+  const { data, error } = await supabase.from('picklist_rounds').insert({ name: clean(r.name), branch_id: r.branch_id, lines: clean(slimImages(r.lines)), meta, created_by: r.uid, created_by_name: r.by }).select('*').single();
   if (error) throw new Error(error.message);
   return data as Round;
 }
