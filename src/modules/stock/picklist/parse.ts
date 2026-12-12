@@ -249,7 +249,8 @@ function parseShopee(items: Parameters<typeof pageLines>[0], prev?: ShopeeHeader
       for (const sub of subs) for (let i = 0; i < sub.qty; i++) rows.push({ ...base, sku: sub.sku, variation: sub.variation, qty: 1, order: ids[at++], parcel });
     } else {
       if (subs.length > 1) issues.push(`แถว ${first[0]} มี ${subs.length} ตัวเลือก แต่เลขออเดอร์ ${ids.length} ไม่เท่าจำนวนชิ้น ${total} กรุณาเทียบกับ PDF`);
-      for (const sub of subs) rows.push({ ...base, sku: sub.sku, variation: sub.variation, qty: sub.qty, order: ids[0], parcel });
+      // order ids do not add up to the pieces: keep all of them as a total over several orders (checked by hand against the PDF) instead of pretending the first order has everything
+      for (const sub of subs) rows.push(ids.length > 1 ? { ...base, sku: sub.sku, variation: sub.variation, qty: sub.qty, orderIds: ids, parcel } : { ...base, sku: sub.sku, variation: sub.variation, qty: sub.qty, order: ids[0], parcel });
     }
   }
   if (!blocks.length) issues.push('ไม่พบแถวสินค้าในหน้านี้');
