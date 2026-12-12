@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ImagePlus, ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
+import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { PLATS, ZERO_ONLINE, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
@@ -73,6 +76,8 @@ export function StockSheet() {
   const [formulaTool, setFormulaTool] = useState(false);
   const [arrange, setArrange] = useState(false);
   const [drag, setDrag] = useState<string | null>(null);
+  // hold a card (a short press on a phone) and drag it; the others slide aside to make room
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }));
   const [arranging, setArranging] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const noImg = useMemo(() => items.filter((i) => !i.image).length, [items]);
@@ -127,7 +132,13 @@ export function StockSheet() {
     // small → large inside a company (by the size in the name), unless the shop dragged them into its own order
     const sortRows = !dq.trim() && sort === 'name';
     const ordOf = (i: SItem) => notesApi?.box(i.id).ord ?? null;
+    const posOf = (i: SItem) => notesApi?.box(i.id).pos ?? null;
     const cmp = (a: SItem, b: SItem) => {
+      // where the shop dragged a card wins; cards never dragged follow in the sheet's order
+      const pa = posOf(a), pb = posOf(b);
+      if (pa != null && pb != null) return pa - pb;
+      if (pa != null) return -1;
+      if (pb != null) return 1;
       // products in the sheet keep the sheet's order and come first; the rest follow
       const sa = sheetOrdOf([a.barcode, a.sku]), sb = sheetOrdOf([b.barcode, b.sku]);
       if (sa != null && sb != null) return sa - sb;
@@ -187,7 +198,7 @@ export function StockSheet() {
     setArranging(true);
     try {
       if (coOf(moved) !== company) await quickEdit([id], { brand: company === 'ไม่ระบุบริษัท' ? '' : company });
-      await Promise.all(list.map((x, n) => notesApi.saveBox(x.id, { ...notesApi.box(x.id), ord: n + 1, formula: x.id === id ? formula : notesApi.box(x.id).formula })));
+      await Promise.all(list.map((x, n) => notesApi.saveBox(x.id, { ...notesApi.box(x.id), pos: n + 1, formula: x.id === id ? formula : notesApi.box(x.id).formula })));
       setToast({ ok: true, msg: `ย้าย ${moved.name} แล้ว${coOf(moved) !== company ? ` ไปบริษัท ${company}` : ''}` });
     } catch (e) { setToast({ ok: false, msg: e instanceof Error ? e.message : 'ย้ายไม่สำเร็จ' }); } finally { setArranging(false); setDrag(null); }
   };
@@ -322,6 +333,7 @@ export function StockSheet() {
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
             {canEdit && !demo && <button onClick={syncSheet} disabled={syncing} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)] disabled:opacity-60">{syncing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}ส่งยอดลงชีต</button>}
             {false && canEdit && notesApi && layout === 'cards' && <button onClick={() => setFormulaTool(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดสูตร</button>}
+            {canEdit && notesApi && layout === 'cards' && <button onClick={() => setArrange((v) => !v)} className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold ${arrange ? 'bg-sky-600 text-white' : 'text-[var(--ink-2)] hover:bg-[var(--bg)]'}`}><GripVertical size={15} />{arrange ? 'เสร็จ' : 'ลากจัดเรียง'}</button>}
             {canEdit && <button onClick={() => setFixing(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดตามชีต</button>}
             {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
@@ -383,15 +395,13 @@ export function StockSheet() {
                     return flow;
                   };
                   const cardBox = (i: SItem) => (
-                    <div key={i.id} className={`relative flex ${arrange ? 'cursor-grab' : ''} ${drag === i.id ? 'opacity-40' : ''}`}
-                      draggable={arrange && !arranging} onDragStart={(e) => { setDrag(i.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => setDrag(null)}
-                      onDragOver={(e) => { if (drag && drag !== i.id) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (drag) place(drag, g.name, i.id); }}>
+                    <SortCard key={i.id} id={i.id} on={arrange && !arranging}>
                       <Card i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
                         forms={!inSheet(i) && notesApi && sheetForms.size ? [...sheetForms.keys()] : undefined} formula={fOf(i)}
                         onFormula={(f) => notesApi && run(notesApi.saveBox(i.id, { ...notesApi.box(i.id), formula: f }))}
                         onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />
                       {arrange && (
-                        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-1 px-1.5 py-1.5 text-white shadow-lg" style={{ background: '#1E293B' }}>
+                        <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1 px-1.5 py-1.5 text-white shadow-lg" style={{ background: '#1E293B' }}>
                           <button onClick={() => nudge(g.name, i, -1)} aria-label="เลื่อนไปก่อนหน้า" className="grid h-8 w-8 place-items-center rounded-lg hover:brightness-125" style={{ background: '#475569' }}><ChevronLeft size={18} /></button>
                           <span className="flex min-w-0 items-center text-[11px] font-bold"><GripVertical size={16} className="shrink-0" /></span>
                           <select value="" onChange={(e) => e.target.value && place(i.id, e.target.value, null)} aria-label="ย้ายไปบริษัทอื่น" className="h-8 w-[76px] rounded-lg border-0 px-1.5 py-0 text-[11px] font-bold text-white" style={{ background: '#475569' }}>
@@ -401,10 +411,16 @@ export function StockSheet() {
                           <button onClick={() => nudge(g.name, i, 1)} aria-label="เลื่อนไปถัดไป" className="grid h-8 w-8 place-items-center rounded-lg hover:brightness-125" style={{ background: '#475569' }}><ChevronRight size={18} /></button>
                         </div>
                       )}
-                    </div>
+                    </SortCard>
                   );
                   // Like the sheet: every card the same size on one even grid; a formula is a coloured bar across the row, its sizes right under it.
-                  return mains.map(({ m, rows: part }, mk) => {
+                  const dropped = ({ active, over }: DragEndEvent) => {
+                    if (!over || active.id === over.id) return;
+                    const ai = rows.findIndex((x) => x.id === active.id), oi = rows.findIndex((x) => x.id === over.id);
+                    if (ai < 0 || oi < 0) return;
+                    place(String(active.id), g.name, ai > oi ? String(over.id) : rows[oi + 1]?.id ?? null);
+                  };
+                  return <DndContext key="dnd" sensors={sensors} collisionDetection={closestCenter} onDragEnd={dropped}>{mains.map(({ m, rows: part }, mk) => {
                     const flow = flowOf(part);
                     const singles = flow.filter((x): x is { one: SItem } => 'one' in x), groupsF = flow.filter((x): x is { f: string; list: SItem[] } => 'f' in x);
                     return (
@@ -417,7 +433,7 @@ export function StockSheet() {
                         )} />
                       </div>
                     );
-                  });
+                  })}</DndContext>;
                 })()}
               </section>
             );
@@ -853,6 +869,17 @@ function NewCard({ brand }: { brand: string }) {
   );
 }
 
+/** One card that can be picked up and dragged while arranging; the cover stops taps reaching the card's own buttons. */
+function SortCard({ id, on, children }: { id: string; on: boolean; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: !on });
+  return (
+    <div ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 40 : undefined }} className={`relative flex ${isDragging ? 'scale-[1.03] opacity-90 shadow-2xl' : ''}`}>
+      {children}
+      {on && <div {...attributes} {...listeners} aria-label="ลากเพื่อย้าย" className={`absolute inset-0 z-10 rounded-xl border-2 border-dashed border-sky-500/70 ${isDragging ? 'cursor-grabbing bg-sky-400/10' : 'cursor-grab hover:bg-sky-400/10'}`} />}
+    </div>
+  );
+}
+
 function FormulaFlow({ singles, groups, card, header, tail }: { tail?: React.ReactNode; singles: SItem[]; groups: { f: string; list: SItem[] }[]; card: (i: SItem) => React.ReactNode; header: (g: { f: string; list: SItem[] }) => React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState(4);
@@ -863,14 +890,14 @@ function FormulaFlow({ singles, groups, card, header, tail }: { tail?: React.Rea
   }, []);
   return (
     <div ref={ref} className="space-y-2">
-      {singles.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>{singles.map((i) => card(i))}</div>}
+      {singles.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}><SortableContext items={singles.map((i) => i.id)} strategy={rectSortingStrategy}>{singles.map((i) => card(i))}</SortableContext></div>}
       {groups.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {groups.map((g) => {
         const span = Math.min(g.list.length, cols);
         return (
           <div key={`f-${g.f}`} className="flex flex-col" style={{ gridColumn: `span ${span} / span ${span}` }}>
             {header(g)}
-            <div className="grid flex-1 items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${span}, minmax(0, 1fr))` }}>{g.list.map((i) => card(i))}</div>
+            <div className="grid flex-1 items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${span}, minmax(0, 1fr))` }}><SortableContext items={g.list.map((i) => i.id)} strategy={rectSortingStrategy}>{g.list.map((i) => card(i))}</SortableContext></div>
           </div>
         );
       })}
