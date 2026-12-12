@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ImagePlus, ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ImagePlus, ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -39,7 +39,7 @@ const STATUS: { key: Status; label: string; color: string }[] = [
 ];
 const LS = 'aap:stocksheet';
 const fab = 'grid h-11 w-11 place-items-center rounded-full bg-[var(--surface)]/95 text-[var(--ink-2)] shadow-lg ring-1 ring-[var(--line)] backdrop-blur transition hover:text-[var(--ink)]';
-const load = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') as Partial<{ status: Status; company: string; view: string; prices: boolean; showBox: boolean; sort: Sort; layout: Layout }>; } catch { return {}; } };
+const load = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') as Partial<{ status: Status; company: string; view: string; prices: boolean; showBox: boolean; sort: Sort; layout: Layout; hide: string[] }>; } catch { return {}; } };
 
 const statusOf = (i: SItem, b: string | null): Exclude<Status, 'all' | 'off'> => {
   const q = qtyOf(i, b);
@@ -63,6 +63,9 @@ export function StockSheet() {
   const [showBox, setShowBox] = useState(saved.showBox ?? true);
   const sort = 'name' as Sort; // quantity sorting gave way to the formula filter
   const [formula, setFormula] = useState(''); // '' = every formula (สูตร)
+  // columns hidden like Excel's hide-column (kept per device): sku, cost, store, shopee, lazada, tiktok, b:<branch>, total, min, status
+  const [hide, setHide] = useState<string[]>(saved.hide ?? []);
+  const sh = useMemo(() => { const h = new Set(hide); return (k: string) => !h.has(k); }, [hide]);
   const [layout, setLayout] = useState<Layout>(saved.layout ?? 'rows');
   const [tierSel, setTierSel] = useState<'' | Tier>('');
   const [tools, setTools] = useState(false);
@@ -89,7 +92,7 @@ export function StockSheet() {
   const isOff = (id: string) => !!notesApi?.off(id);
   const more = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ status, company, view, prices, showBox, sort, layout })); } catch { /* private mode */ } }, [status, company, view, prices, showBox, sort, layout]);
+  useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ status, company, view, prices, showBox, sort, layout, hide })); } catch { /* private mode */ } }, [status, company, view, prices, showBox, sort, layout, hide]);
   useEffect(() => { loadSheetUrls().then((u) => { urls.current = u; }).catch(() => {}); }, []);
   useEffect(() => { setLimit(120); }, [dq, status, company, view, sort, tierSel, formula]);
   useEffect(() => { setFormula(''); }, [company]);
@@ -284,7 +287,8 @@ export function StockSheet() {
   };
 
   let budget = limit;
-  const cols = 3 + (prices ? 5 : 0) + branchList.length + 3;
+  const cols = 2 + (sh('sku') ? 1 : 0) + (prices ? ['cost', 'store', 'shopee', 'lazada', 'tiktok'].filter(sh).length : 0) + branchList.filter((b) => sh(`b:${b.id}`)).length + ['total', 'min', 'status'].filter(sh).length;
+  const colList: [string, string][] = [['sku', 'SKU'], ['cost', 'ทุน'], ['store', 'หน้าร้าน'], ['shopee', 'Shopee'], ['lazada', 'Lazada'], ['tiktok', 'TikTok'], ...branchList.map((b): [string, string] => [`b:${b.id}`, `สาขา ${b.name}`]), ['total', 'รวม'], ['min', 'ขั้นต่ำ'], ['status', 'สถานะ']];
 
   return (
     <div className="flex min-h-[calc(100dvh-135px)] flex-col gap-2">
@@ -307,6 +311,7 @@ export function StockSheet() {
             <option value="">ทุกสูตร</option>
             {formulas.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
+          <ColumnPicker list={colList} hide={hide} setHide={setHide} />
           </div>
         </div>
       </div>
@@ -406,7 +411,7 @@ export function StockSheet() {
                   };
                   const cardBox = (i: SItem) => (
                     <SortCard key={i.id} id={i.id} on={arrange && !arranging}>
-                      <Card i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
+                      <Card i={i} prices={prices} sh={sh} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
                         forms={!inSheet(i) && notesApi && sheetForms.size ? [...sheetForms.keys()] : undefined} formula={fOf(i)}
                         onFormula={(f) => notesApi && run(notesApi.saveBox(i.id, { ...notesApi.box(i.id), formula: f }))}
                         onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />
@@ -457,16 +462,16 @@ export function StockSheet() {
             <thead className="sticky top-0 z-20">
               <tr className="text-xs font-bold text-white">
                 <th className="sticky left-0 z-10 bg-[#F97316] px-2 py-2.5 text-left" colSpan={2}>สินค้า</th>
-                <th className="hidden bg-[#F97316] px-2 text-left sm:table-cell">SKU</th>
+                {sh('sku') && <th className="hidden bg-[#F97316] px-2 text-left sm:table-cell">SKU</th>}
                 {prices && <>
-                  <th className="bg-[#7C3AED] px-2 text-right">ทุน</th>
-                  <th className="bg-[#7C3AED] px-2 text-right">หน้าร้าน</th>
-                  {(['shopee', 'lazada', 'tiktok'] as const).map((k) => { const p = PLATS.find((x) => x.key === k)!; return <th key={k} className="px-2 text-right" style={{ background: p.color }}>{p.label}</th>; })}
+                  {sh('cost') && <th className="bg-[#7C3AED] px-2 text-right">ทุน</th>}
+                  {sh('store') && <th className="bg-[#7C3AED] px-2 text-right">หน้าร้าน</th>}
+                  {(['shopee', 'lazada', 'tiktok'] as const).filter(sh).map((k) => { const p = PLATS.find((x) => x.key === k)!; return <th key={k} className="px-2 text-right" style={{ background: p.color }}>{p.label}</th>; })}
                 </>}
-                {branchList.map((b) => <th key={b.id} className={`px-2 text-center ${view === b.id ? 'bg-[#0F766E]' : 'bg-[#334155]'}`}>{b.name}</th>)}
-                <th className="bg-[#111827] px-2 text-center">รวม</th>
-                <th className="bg-[#111827] px-2 text-center">ขั้นต่ำ</th>
-                <th className="bg-[#111827] px-2 text-center">สถานะ</th>
+                {branchList.filter((b) => sh(`b:${b.id}`)).map((b) => <th key={b.id} className={`px-2 text-center ${view === b.id ? 'bg-[#0F766E]' : 'bg-[#334155]'}`}>{b.name}</th>)}
+                {sh('total') && <th className="bg-[#111827] px-2 text-center">รวม</th>}
+                {sh('min') && <th className="bg-[#111827] px-2 text-center">ขั้นต่ำ</th>}
+                {sh('status') && <th className="bg-[#111827] px-2 text-center">สถานะ</th>}
               </tr>
             </thead>
             <tbody>
@@ -486,7 +491,7 @@ export function StockSheet() {
                       </button>
                     </td>
                   </tr>,
-                  ...rows.map((i, n) => <Row key={i.id} i={i} zebra={n % 2 === 1} prices={prices} branches={branchList} view={view} canEdit={canEdit}
+                  ...rows.map((i, n) => <Row key={i.id} i={i} zebra={n % 2 === 1} prices={prices} sh={sh} branches={branchList} view={view} canEdit={canEdit}
                     onAudit={(b, v) => run(audit(i, b, v))} onPrice={(k, v) => run(setPrice(i, k, v))} onMin={(v) => run(setMin(i, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />),
                 ];
               })}
@@ -558,8 +563,9 @@ export function CopySku({ code, className = '' }: { code: string; className?: st
   );
 }
 
-function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMin, onEdit, onOpen, tier }: {
-  i: SItem; zebra: boolean; prices: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
+type Sh = (k: string) => boolean;
+function Row({ i, zebra, prices, sh, branches, view, canEdit, onAudit, onPrice, onMin, onEdit, onOpen, tier }: {
+  i: SItem; zebra: boolean; prices: boolean; sh: Sh; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
   onAudit: (b: string, v: number) => Promise<unknown>; onPrice: (k: PriceKey, v: number) => Promise<unknown>; onMin: (v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void; tier: Tier | null;
 }) {
   const p = priceOf(i);
@@ -581,20 +587,20 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
         {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="ml-auto shrink-0 rounded-md p-1 text-[var(--ink-3)] opacity-0 hover:bg-[var(--bg)] hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100"><Pencil size={13} /></button>}
         </div>
       </td>
-      <td className={`${td} hidden whitespace-nowrap px-1 sm:table-cell`}><CopySku code={i.sku || i.barcode} className="text-xs" /></td>
+      {sh('sku') && <td className={`${td} hidden whitespace-nowrap px-1 sm:table-cell`}><CopySku code={i.sku || i.barcode} className="text-xs" /></td>}
       {prices && <>
-        <Cell td={td} value={p.cost} money canEdit={canEdit} onSave={(v) => onPrice('cost', v)} />
-        <Cell td={td} value={p.store} money canEdit={canEdit} onSave={(v) => onPrice('store', v)} bold />
-        <Cell td={td} value={p.online.shopee} money canEdit={canEdit} onSave={(v) => onPrice('shopee', v)} />
-        <Cell td={td} value={p.online.lazada} money canEdit={canEdit} onSave={(v) => onPrice('lazada', v)} />
-        <Cell td={td} value={p.online.tiktok} money canEdit={canEdit} onSave={(v) => onPrice('tiktok', v)} />
+        {sh('cost') && <Cell td={td} value={p.cost} money canEdit={canEdit} onSave={(v) => onPrice('cost', v)} />}
+        {sh('store') && <Cell td={td} value={p.store} money canEdit={canEdit} onSave={(v) => onPrice('store', v)} bold />}
+        {sh('shopee') && <Cell td={td} value={p.online.shopee} money canEdit={canEdit} onSave={(v) => onPrice('shopee', v)} />}
+        {sh('lazada') && <Cell td={td} value={p.online.lazada} money canEdit={canEdit} onSave={(v) => onPrice('lazada', v)} />}
+        {sh('tiktok') && <Cell td={td} value={p.online.tiktok} money canEdit={canEdit} onSave={(v) => onPrice('tiktok', v)} />}
       </>}
-      {branches.map((b) => <Cell key={b.id} td={`${td} ${view === b.id ? '!bg-teal-500/10' : ''}`} value={qtyOf(i, b.id)} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} />)}
-      <td className={`${td} num px-2 text-center text-[15px] font-black ${total < 0 ? 'text-[#B91C1C]' : total === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]'}`}>{num(total)}</td>
-      <Cell td={td} value={i.min} canEdit={canEdit} onSave={onMin} small />
-      <td className={`${td} border-r-0 px-2 text-center`}>
+      {branches.filter((b) => sh(`b:${b.id}`)).map((b) => <Cell key={b.id} td={`${td} ${view === b.id ? '!bg-teal-500/10' : ''}`} value={qtyOf(i, b.id)} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} />)}
+      {sh('total') && <td className={`${td} num px-2 text-center text-[15px] font-black ${total < 0 ? 'text-[#B91C1C]' : total === 0 ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]'}`}>{num(total)}</td>}
+      {sh('min') && <Cell td={td} value={i.min} canEdit={canEdit} onSave={onMin} small />}
+      {sh('status') && <td className={`${td} border-r-0 px-2 text-center`}>
         <span className="inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ color: stUi.color, background: `color-mix(in srgb, ${stUi.color} 12%, transparent)` }}>{stUi.label}</span>
-      </td>
+      </td>}
     </tr>
   );
 }
@@ -604,9 +610,9 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
  * Big-picture card, laid out like the stock sheet's cards: photo · name · SKU · ทุน | ร้าน · S L T · big count ·
  * count per branch (tap to audit) · status and the next lot to expire. Colour follows the status so empty/negative stand out.
  */
-function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, onOpen, tier, forms, formula, onFormula }: {
+function Card({ i, prices, sh, showBox, branches, view, canEdit, onAudit, onEdit, onOpen, tier, forms, formula, onFormula }: {
   forms?: string[]; formula?: string; onFormula?: (f: string) => unknown;
-  i: SItem; prices: boolean; showBox: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
+  i: SItem; prices: boolean; sh: Sh; showBox: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
   onAudit: (b: string, v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void; tier: Tier | null;
 }) {
   const p = priceOf(i);
@@ -645,9 +651,9 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
           <button onClick={onOpen} className="w-full"><h3 title={i.name} className="line-clamp-3 text-[13px] font-extrabold leading-tight hover:underline">{i.name}</h3></button>
           {prices && (
             <div className="num leading-tight">
-              <p className="text-[24px] font-black">{m(p.store)}{p.store ? <span className="text-base">.-</span> : null}</p>
-              <p className="text-[10px] font-semibold" style={{ color: soft }}>ทุน {m(p.cost)}</p>
-              <p className="flex justify-center gap-1.5 text-[10px] font-bold" style={{ color: soft }}><span>S {m(p.online.shopee)}</span><span>L {m(p.online.lazada)}</span><span>T {m(p.online.tiktok)}</span></p>
+              {sh('store') && <p className="text-[24px] font-black">{m(p.store)}{p.store ? <span className="text-base">.-</span> : null}</p>}
+              {sh('cost') && <p className="text-[10px] font-semibold" style={{ color: soft }}>ทุน {m(p.cost)}</p>}
+              <p className="flex justify-center gap-1.5 text-[10px] font-bold" style={{ color: soft }}>{sh('shopee') && <span>S {m(p.online.shopee)}</span>}{sh('lazada') && <span>L {m(p.online.lazada)}</span>}{sh('tiktok') && <span>T {m(p.online.tiktok)}</span>}</p>
             </div>
           )}
         </div>
@@ -689,8 +695,8 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
       </div>
 
       {/* per branch, tap to audit (the sheet's cream row) */}
-      <div className={`grid border-t-2 bg-[#FFF2CC] text-slate-900 ${line}`} style={{ gridTemplateColumns: `repeat(${branches.length}, minmax(0, 1fr))` }}>
-        {branches.map((b, k) => {
+      <div className={`grid border-t-2 bg-[#FFF2CC] text-slate-900 ${line}`} style={{ gridTemplateColumns: `repeat(${Math.max(1, branches.filter((b) => sh(`b:${b.id}`)).length)}, minmax(0, 1fr))` }}>
+        {branches.filter((b) => sh(`b:${b.id}`)).map((b, k) => {
           const q = qtyOf(i, b.id);
           return (
             <div key={b.id} className={`text-center ${k ? `border-l ${line}` : ''} ${view === b.id ? 'bg-teal-400/40' : ''}`}>
@@ -978,6 +984,39 @@ function CompanyTabs({ companies, counts, total, value, onPick, colorOf }: { com
         </div>
         <button onClick={() => by(400)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
       </div>
+    </div>
+  );
+}
+
+/** Show / hide columns like Excel's hide-column: tick to show, untick to hide. Remembered on this device. */
+function ColumnPicker({ list, hide, setHide }: { list: [string, string][]; hide: string[]; setHide: (h: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
+  const n = list.filter(([k]) => hide.includes(k)).length;
+  const flip = (k: string) => setHide(hide.includes(k) ? hide.filter((x) => x !== k) : [...hide, k]);
+  return (
+    <div ref={ref} className="relative min-w-0 flex-1 basis-32 sm:flex-none">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="inline-flex h-10 w-full items-center justify-center gap-1.5 truncate rounded-xl bg-[var(--bg)] px-2 text-xs font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:h-11 sm:px-3 sm:text-sm">
+        <Columns3 size={15} className="shrink-0" />{n ? `ซ่อน ${n} ช่อง` : 'ช่องที่แสดง'}
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-40 mt-1 w-56 rounded-xl bg-[var(--surface)] p-1.5 shadow-xl ring-1 ring-[var(--line)]">
+          <div className="max-h-[60vh] overflow-auto">
+            {list.map(([k, label]) => (
+              <label key={k} className="flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-[var(--ink)] hover:bg-[var(--bg)]">
+                <input type="checkbox" checked={!hide.includes(k)} onChange={() => flip(k)} className="h-4 w-4 rounded" />{label}
+              </label>
+            ))}
+          </div>
+          {n > 0 && <button type="button" onClick={() => setHide([])} className="mt-1 w-full rounded-lg py-1.5 text-sm font-semibold text-[var(--brand)] hover:bg-[var(--bg)]">แสดงทุกช่อง</button>}
+        </div>
+      )}
     </div>
   );
 }
