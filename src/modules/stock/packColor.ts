@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
  * (white / grey / black are ignored). Used to tint the whole stock card (pink box → pink card, green → green).
  * Computed in the browser once per picture and remembered (memory + localStorage). Pictures that do not allow it (CORS) give null.
  */
-const LS = 'aap:packcolor:v2';
+const LS = 'aap:packcolor:v3';
 const memo = new Map<string, string | null>();
 let loaded = false;
 const load = () => {
@@ -34,8 +34,10 @@ function dominant(img: HTMLImageElement): string | null {
     if (sat < 0.3 || mx < 0.25) continue; // white, grey, black
     const h = df === 0 ? 0 : mx === r ? ((g - b) / df + 6) % 6 : mx === g ? (b - r) / df + 2 : (r - g) / df + 4;
     const px = p % S, py = Math.floor(p / S), m = S * 0.16;
-    const inner = px >= m && px < S - m && py >= m && py < S - m;
-    const k = (inner ? mid : edge)[Math.floor((h / 6) * 12) % 12], w = sat * mx;
+    const ring = px < m || px >= S - m || py < m || py >= S - m;
+    const core = px >= S * 0.27 && px < S * 0.73 && py >= S * 0.25 && py < S * 0.8; // where the pack sits, away from banner text and frame
+    if (!ring && !core) continue;
+    const k = (core ? mid : edge)[Math.floor((h / 6) * 12) % 12], w = sat * mx;
     k.w += w; k.r += d[i] * w; k.g += d[i + 1] * w; k.b += d[i + 2] * w;
   }
   // The listing picture often has a coloured backdrop/frame (e.g. an orange banner) around the pack: the pack itself is what counts.

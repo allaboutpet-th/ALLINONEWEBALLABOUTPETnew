@@ -130,7 +130,7 @@ function SideNav({ current, onNavigate, slim, onSlim }: { current: string; onNav
       </div>
       {logoErr && !slim && <p className="px-4 pb-2 text-xs text-[var(--danger)]">{logoErr}</p>}
 
-      <nav aria-label="เมนูหลัก" className="no-scrollbar flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+      <nav aria-label="เมนูหลัก" className="no-scrollbar flex-1 space-y-3 overflow-y-auto px-3 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]">
         <div className="space-y-1">{PRIMARY.map((p) => item(p.key, p.label, p.icon))}</div>
         {CATEGORIES.map((c) => {
           const items = menu.filter((m) => m.cat === c.key && !shown.has(m.key));
@@ -138,7 +138,7 @@ function SideNav({ current, onNavigate, slim, onSlim }: { current: string; onNav
           const isOpen = slim || !closed[c.key] || items.some((m) => m.key === current);
           return (
             <div key={c.key}>
-              {slim ? <span className="mx-auto mb-2 block h-px w-8 bg-[var(--line)]" /> : (
+              {slim ? <span className="block h-2" /> : (
                 <button onClick={() => setClosed((m) => ({ ...m, [c.key]: !m[c.key] }))} aria-expanded={isOpen}
                   className="flex w-full items-center justify-between px-3 pb-1.5 text-[11px] font-bold uppercase tracking-[.1em] text-[var(--ink-3)] hover:text-[var(--ink-2)]">
                   {c.label}
@@ -158,7 +158,7 @@ function SideNav({ current, onNavigate, slim, onSlim }: { current: string; onNav
       </nav>
 
       {/* Footer: me, theme, collapse */}
-      <div className={`border-t border-[var(--line)] p-3 ${slim ? 'space-y-2' : 'flex items-center gap-2'}`}>
+      <div className={`p-3 pt-1 ${slim ? 'space-y-2' : 'flex items-center gap-2'}`}>
         <button onClick={() => onNavigate('me')} title="ฉัน" className={`flex min-w-0 items-center gap-2.5 rounded-2xl p-1.5 text-left transition hover:bg-[var(--bg)] ${slim ? 'mx-auto' : 'flex-1'}`}>
           <span className="h-9 w-9 shrink-0 overflow-hidden rounded-full bg-[var(--brand-50)]">
             {profile?.avatar_url ? <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" /> : <span className="grid h-full w-full place-items-center text-sm font-bold text-[var(--brand)]">{(profile?.full_name ?? '?').charAt(0)}</span>}

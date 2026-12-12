@@ -97,7 +97,7 @@ export function Stock() {
     edit: (i) => setEditing(i),
   };
 
-  const sheetSync = useSheetSync(!demo && !loading && access.stock !== 'none', items, branchList, setItems, user?.id ?? null);
+  const sheetSync = useSheetSync(false && !demo && !loading && access.stock !== 'none', items, branchList, setItems, user?.id ?? null);
 
   if (access.stock === 'none') return <NoAccess moduleName="สต็อก" />;
 
