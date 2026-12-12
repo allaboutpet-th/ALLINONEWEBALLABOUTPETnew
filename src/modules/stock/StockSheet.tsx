@@ -14,6 +14,7 @@ import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
 import { baseName, sizeOf } from './sizes';
 import { usePackColor } from './packColor';
+import { sheetCompanyColor, sheetFormulaColor, sheetFormulaOf, sheetOrdOf, sheetProductColor } from './sheetColors';
 import { FixCompanies } from './FixCompanies';
 import { sheetRank } from './companyOrder';
 import { HistoryImport } from './HistoryImport';
@@ -89,7 +90,7 @@ export function StockSheet() {
   const companies = useMemo(() => [...new Set(items.map((i) => i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th')), [items]);
   const coCount = useMemo(() => { const m = new Map<string, number>(); for (const i of items) { const k = i.brand || 'ไม่ระบุบริษัท'; m.set(k, (m.get(k) ?? 0) + 1); } return m; }, [items]);
   /** A company's colour: the one staff picked, else one of the palette colours chosen from its name so neighbours differ. */
-  const coColor = (n: string) => notesApi?.colorOf(`co:${n}`) || BLOCK_COLORS[[...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 8];
+  const coColor = (n: string) => notesApi?.colorOf(`co:${n}`) || sheetCompanyColor(n) || BLOCK_COLORS[[...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 8];
   const base = useMemo(() => (dq.trim() ? search(items, dq) : items).filter((i) => !company || (i.brand || 'ไม่ระบุบริษัท') === company), [items, dq, company]);
   const counts = useMemo(() => {
     const c: Record<Status, number> = { all: base.length, neg: 0, out: 0, low: 0, ok: 0, off: 0 };
@@ -114,7 +115,7 @@ export function StockSheet() {
     if (!dq.trim() && sort === 'name') keys.sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th'));
     // small → large inside a company (by the size in the name), unless the shop dragged them into its own order
     const sortRows = !dq.trim() && sort === 'name';
-    const ordOf = (i: SItem) => notesApi?.box(i.id).ord ?? null;
+    const ordOf = (i: SItem) => notesApi?.box(i.id).ord ?? sheetOrdOf([i.barcode, i.sku]); // saved order › the sheet's order
     const cmp = (a: SItem, b: SItem) => {
       const oa = ordOf(a), ob = ordOf(b);
       if (oa != null && ob != null) return oa - ob;
@@ -305,7 +306,7 @@ export function StockSheet() {
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
             {canEdit && !demo && <button onClick={syncSheet} disabled={syncing} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)] disabled:opacity-60">{syncing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}ส่งยอดลงชีต</button>}
             {canEdit && notesApi && layout === 'cards' && <button onClick={() => setFormulaTool(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดสูตร</button>}
-            {canEdit && <button onClick={() => setFixing(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดบริษัทตามชีต</button>}
+            {canEdit && <button onClick={() => setFixing(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดตามชีต</button>}
             {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
             {canEdit && <button onClick={() => edit(null)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-semibold text-white"><PackagePlus size={15} />เพิ่มสินค้า</button>}
@@ -349,7 +350,7 @@ export function StockSheet() {
                 {rows.length > 0 && (() => {
                   // One flowing row of cards and formula blocks (like the sheet): a formula's sizes sit together under one coloured header,
                   // and the next card or block continues on the same line whenever there is room.
-                  const fOf = (i: SItem) => (notesApi?.box(i.id).formula ?? '').trim();
+                  const fOf = (i: SItem) => ((notesApi?.box(i.id).formula ?? '').trim() || sheetFormulaOf([i.barcode, i.sku])); // saved › the sheet's header
                   const members = new Map<string, SItem[]>();
                   for (const i of rows) { const f = fOf(i); if (f) (members.get(f) ?? members.set(f, []).get(f)!).push(i); }
                   const flow: ({ one: SItem } | { f: string; list: SItem[] })[] = [], seen = new Set<string>();
@@ -376,17 +377,11 @@ export function StockSheet() {
                   // Like the sheet: every card the same size on one even grid; a formula is a coloured bar across the row, its sizes right under it.
                   const singles = flow.filter((x): x is { one: SItem } => 'one' in x), groupsF = flow.filter((x): x is { f: string; list: SItem[] } => 'f' in x);
                   return (
-                    <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(236px, 1fr))' }}>
-                      {singles.map((x) => cardBox(x.one))}
-                      {groupsF.map((x) => [
-                        <div key={`h-${x.f}`} className="col-span-full mt-1">
-                          <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
-                            <p className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-sm font-black"><span className="truncate">สูตร {x.f}</span><span className="num ml-auto shrink-0 text-xs font-semibold opacity-85">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
-                          </BlockHeader>
-                        </div>,
-                        ...x.list.map((i) => cardBox(i)),
-                      ])}
-                    </div>
+                    <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} header={(x) => (
+                      <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${x.f}`) || sheetFormulaColor(x.f) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
+                        <p className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-sm font-black"><span className="truncate">{x.f}</span><span className="num ml-auto shrink-0 text-xs font-semibold opacity-85">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
+                      </BlockHeader>
+                    )} />
                   );
                 })()}
               </section>
@@ -569,9 +564,13 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
   const off = notes?.off(i.id) ?? null;
   const auto = usePackColor(i.image);
   const manual = notes?.colorOf(`pk:${i.id}`) || '';
-  const pack = manual || auto; // a colour picked by staff wins over the detected one
+  const sheetC = sheetProductColor([i.barcode, i.sku]);
+  const pack = manual || sheetC || auto; // staff pick › the Google Sheet's own cell colour › detected from the photo
   const expCls = expDays !== null && expDays <= 30 ? 'font-semibold text-[var(--danger)]' : expDays !== null && expDays <= 90 ? 'font-semibold text-amber-600' : '';
-  const fill = pack ? `color-mix(in srgb, ${pack} 62%, white)` : '#CBD5E1';
+  // The product colour covers its data like the sheet; text flips black/white so it always reads clearly.
+  const fill = pack ? (manual || sheetC ? pack : `color-mix(in srgb, ${pack} 62%, white)`) : '#CBD5E1';
+  const ink = pack && (manual || sheetC) ? inkOn(pack) : '#111827';
+  const soft = ink === '#FFFFFF' ? 'rgba(255,255,255,.85)' : 'rgba(17,24,39,.75)';
   const line = 'border-slate-800/80 dark:border-slate-400/50';
   return (
     <article className={`group flex h-full w-full flex-col overflow-hidden border-2 bg-[var(--surface)] shadow-sm transition hover:shadow-lg ${line} ${off ? '[&_img]:grayscale' : ''}`}>
@@ -579,25 +578,31 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
       <div className={`grid h-[128px] grid-cols-[44%_1fr] ${off ? 'opacity-60' : ''}`}>
         <div className="relative h-full overflow-hidden bg-white">
           <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="absolute inset-1 block"><Thumb item={i} size={160} className="!h-full !w-full !rounded-none !ring-0 !text-5xl" /></button>
-          {off ? <span className="absolute left-1 top-1 z-[1] rounded bg-slate-600 px-1.5 py-0.5 text-[10px] font-black text-white">ปิดใช้งาน</span>
-            : tier && <span className="absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px] font-black text-white" style={{ background: tierUi(tier).color }}>{tierUi(tier).label}</span>}
-          {canEdit && notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`absolute bottom-1 right-1 grid h-7 w-7 place-items-center rounded-full shadow ring-1 ring-black/5 transition ${off ? 'bg-emerald-500 text-white opacity-100' : 'bg-white/90 text-[var(--ink-2)] opacity-0 hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100'}`}><Power size={13} /></button>}
-          {canEdit && notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch((e) => window.alert(`บันทึกสีไม่สำเร็จ: ${e instanceof Error ? e.message : e}`))} />}
-          {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-white/90 text-[var(--ink-2)] opacity-0 shadow ring-1 ring-black/5 transition group-hover:opacity-100 hover:text-[var(--ink)] focus:opacity-100"><Pencil size={13} /></button>}
         </div>
-        <div className="flex min-w-0 flex-col justify-center gap-0.5 px-2 py-1.5 text-center">
-          <button onClick={onOpen} className="w-full"><h3 title={i.name} className="line-clamp-3 text-[13px] font-extrabold leading-tight text-[var(--ink)] hover:underline">{i.name}</h3></button>
+        <div className="flex min-w-0 flex-col justify-center gap-0.5 px-2 py-1.5 text-center" style={{ background: off ? undefined : fill, color: off ? undefined : ink }}>
+          <button onClick={onOpen} className="w-full"><h3 title={i.name} className="line-clamp-3 text-[13px] font-extrabold leading-tight hover:underline">{i.name}</h3></button>
           {prices && (
             <div className="num leading-tight">
-              <p className="text-[24px] font-black text-[var(--ink)]">{m(p.store)}<span className="text-base">.-</span></p>
-              <p className="text-[10px] font-semibold text-[var(--ink-3)]">ทุน {m(p.cost)}</p>
-              <p className="flex justify-center gap-1.5 text-[10px] font-bold"><span style={{ color: '#EE4D2D' }}>S {m(p.online.shopee)}</span><span style={{ color: '#1A3DD8' }}>L {m(p.online.lazada)}</span><span className="text-[var(--ink-2)]">T {m(p.online.tiktok)}</span></p>
+              <p className="text-[24px] font-black">{m(p.store)}{p.store ? <span className="text-base">.-</span> : null}</p>
+              <p className="text-[10px] font-semibold" style={{ color: soft }}>ทุน {m(p.cost)}</p>
+              <p className="flex justify-center gap-1.5 text-[10px] font-bold" style={{ color: soft }}><span>S {m(p.online.shopee)}</span><span>L {m(p.online.lazada)}</span><span>T {m(p.online.tiktok)}</span></p>
             </div>
           )}
         </div>
       </div>
-      <div className={`flex justify-center border-t-2 bg-amber-200 py-0.5 text-slate-900 ${line}`}><CopySku code={i.sku || i.barcode} className="!text-[16px] !font-black tracking-wide !text-slate-900" /></div>
-      {off && <p className={`border-t-2 bg-slate-500/10 px-2 py-0.5 text-center text-[11px] font-semibold text-slate-600 dark:text-slate-300 ${line}`}>⛔ {off.reason || 'ปิดใช้งาน'}</p>}
+      {/* SKU bar · badges on the left, tools on the right (kept off the photo) */}
+      <div className={`relative flex min-h-[28px] items-center justify-center border-t-2 bg-amber-200 px-1 py-0.5 text-slate-900 ${line}`}>
+        {off ? <span className="absolute left-1 rounded bg-slate-600 px-1 text-[9px] font-black text-white">ปิด</span>
+          : tier && <span className="absolute left-1 rounded px-1 text-[9px] font-black text-white" style={{ background: tierUi(tier).color }}>{tierUi(tier).short}</span>}
+        <CopySku code={i.sku || i.barcode} className="!text-[16px] !font-black tracking-wide !text-slate-900" />
+        {canEdit && (
+          <span className="absolute right-0.5 flex items-center opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-70">
+            {notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch((e) => window.alert(`บันทึกสีไม่สำเร็จ: ${e instanceof Error ? e.message : e}`))} />}
+            <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} title="แก้ไขสินค้า" className="grid h-6 w-6 place-items-center rounded hover:bg-black/10"><Pencil size={13} /></button>
+            {notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`grid h-6 w-6 place-items-center rounded hover:bg-black/10 ${off ? 'text-emerald-700' : ''}`}><Power size={13} /></button>}
+          </span>
+        )}
+      </div>
 
       {/* the big count, filled with the product colour */}
       <div className={`relative flex h-[84px] flex-col items-center justify-center border-t-2 text-center ${line}`} style={{ background: off ? undefined : fill }}>
@@ -605,9 +610,10 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
           <button onClick={() => notes?.open(i)} title={flagged.map((bid) => `${bn(bid)}: ${notes!.get(i.id, bid).note}`).join('\n')} aria-label="ดูหมายเหตุ"
             className="absolute left-1.5 top-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-amber-400 px-1 text-xs font-black text-white shadow">!{flagged.length > 1 ? flagged.length : ''}</button>
         )}
-        <p className="num text-[56px] font-black leading-none" style={{ color: st === 'ok' || st === 'low' ? '#0B1B6B' : stUi.color }}>{num(total)}</p>
-        {st !== 'ok' && <p className="mt-0.5 text-[11px] font-black" style={{ color: stUi.color }}>{label}</p>}
-        {vb && <p className="text-[10px] font-semibold text-[var(--ink-2)]">สาขา {branches.find((b) => b.id === vb)?.name ?? ''}</p>}
+        {off && <p className="absolute inset-x-0 top-0.5 truncate px-8 text-[10px] font-bold text-slate-600 dark:text-slate-300" title={off.reason}>⛔ {off.reason || 'ปิดใช้งาน'}</p>}
+        <p className="num text-[56px] font-black leading-none" style={{ color: off || st === 'ok' || st === 'low' ? (off ? '#0B1B6B' : ink) : stUi.color, textShadow: !off && st !== 'ok' && st !== 'low' ? '0 0 3px #fff, 0 0 6px #fff' : undefined }}>{num(total)}</p>
+        {st !== 'ok' && <p className="mt-0.5 rounded bg-white/90 px-1.5 text-[11px] font-black" style={{ color: stUi.color }}>{label}</p>}
+        {vb && <p className="text-[10px] font-semibold" style={{ color: off ? undefined : soft }}>สาขา {branches.find((b) => b.id === vb)?.name ?? ''}</p>}
       </div>
 
       {/* per branch, tap to audit (the sheet's cream row) */}
@@ -723,6 +729,36 @@ function BlockHeader({ color, canPick, onPick, small, children }: { color: strin
   );
 }
 
+/**
+ * Cards on an even grid like the sheet. A formula takes as many columns as it has sizes (its header just as wide),
+ * so small formulas sit side by side instead of each leaving a mostly empty row.
+ */
+function FormulaFlow({ singles, groups, card, header }: { singles: SItem[]; groups: { f: string; list: SItem[] }[]; card: (i: SItem) => React.ReactNode; header: (g: { f: string; list: SItem[] }) => React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState(4);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const fit = () => setCols(Math.max(1, Math.floor((el.clientWidth + 8) / (236 + 8))));
+    fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="space-y-2">
+      {singles.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>{singles.map((i) => card(i))}</div>}
+      {groups.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+      {groups.map((g) => {
+        const span = Math.min(g.list.length, cols);
+        return (
+          <div key={`f-${g.f}`} className="flex flex-col" style={{ gridColumn: `span ${span} / span ${span}` }}>
+            {header(g)}
+            <div className="grid flex-1 items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${span}, minmax(0, 1fr))` }}>{g.list.map((i) => card(i))}</div>
+          </div>
+        );
+      })}
+      </div>}
+    </div>
+  );
+}
+
 /** Pick a card's colour by hand (overrides the colour read from the photo); "อัตโนมัติ" goes back to the detected one. */
 function PackPicker({ value, auto, onPick }: { value: string; auto: string | null; onPick: (c: string) => void }) {
   const btn = useRef<HTMLButtonElement>(null);
@@ -732,8 +768,8 @@ function PackPicker({ value, auto, onPick }: { value: string; auto: string | nul
   return (
     <>
       <button ref={btn} onClick={() => (at ? setAt(null) : show())} aria-label="เลือกสีการ์ด" title="เลือกสีการ์ด (ถ้าไม่เลือก ระบบตรวจสีจากรูปให้เอง)"
-        className={`absolute bottom-2 left-2 z-[1] grid h-8 w-8 place-items-center rounded-full shadow ring-1 ring-black/5 transition focus:opacity-100 ${value ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`} style={{ background: value || auto || '#fff' }}>
-        <Palette size={14} className="text-black/60" />
+        className="grid h-6 w-6 place-items-center rounded hover:bg-black/10">
+        <span className="grid h-4 w-4 place-items-center rounded-full ring-1 ring-black/30" style={{ background: value || auto || '#fff' }}><Palette size={9} className="text-black/60" /></span>
       </button>
       {at && createPortal(
         <>
