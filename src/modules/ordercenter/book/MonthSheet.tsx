@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Loader2, Plus } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
@@ -198,9 +199,12 @@ function DayPicker({ ym, list, totals, today, current, onPick }: { ym: string; l
   }, [open]);
   const pick = (d: string) => { setOpen(false); onPick(d); };
   const inMonth = today.slice(0, 7) === ym;
+  // sits beside the page title when the page has the slot, else on top of the sheet
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById('ob-day-slot')), []);
   const arrow = 'grid h-9 w-9 place-items-center rounded-lg text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100 disabled:opacity-30 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800';
-  return (
-    <div className="sticky top-0 z-20 -mx-3 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
+  const body = (
+    <div className={slot ? 'relative z-30' : 'sticky top-0 z-20 -mx-3 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/95'}>
       <div className="flex flex-wrap items-center gap-2">
         <button aria-label="วันก่อนหน้า" disabled={i === 0} onClick={() => pick(list[i - 1])} className={arrow}><ChevronLeft size={18} /></button>
         <div ref={box} className="relative">
@@ -238,7 +242,7 @@ function DayPicker({ ym, list, totals, today, current, onPick }: { ym: string; l
         {inMonth && current !== today && <button onClick={() => pick(today)} className="h-9 rounded-lg bg-[var(--brand)] px-3 text-sm font-bold text-white">วันนี้</button>}
       </div>
       {/* the month's days in a row */}
-      <div ref={strip} className="mt-2 flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
+      <div ref={strip} className="mt-1.5 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin]">
         {list.map((d) => {
           const t = totals[d] ?? 0, on = d === list[i], now = d === today, wk = wday(d);
           return (
@@ -253,6 +257,7 @@ function DayPicker({ ym, list, totals, today, current, onPick }: { ym: string; l
       </div>
     </div>
   );
+  return slot ? createPortal(body, slot) : body;
 }
 
 const NumCell = ({ v, on, canEdit, bg, label, span }: { v: number; on: (n: number) => void; canEdit: boolean; bg: string; label: string; span?: number }) => (
