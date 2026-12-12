@@ -13,6 +13,8 @@ import { ProductDetail } from './ProductDetail';
 import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
 import { baseName, sizeOf } from './sizes';
+import { usePackColor } from './packColor';
+import { sheetRank } from './companyOrder';
 import { HistoryImport } from './HistoryImport';
 import { TIERS, tierUi, useSalesTiers, type Tier } from './salesClass';
 import { NEG_BLOCKED, applyParts, auditSet, loadSheetUrls, postSheet, type StockRow } from './scan/scanDb';
@@ -83,7 +85,7 @@ export function StockSheet() {
   useEffect(() => { if (toast) { const t = window.setTimeout(() => setToast(null), 3500); return () => window.clearTimeout(t); } }, [toast]);
 
   const vb = view || null;
-  const companies = useMemo(() => [...new Set(items.map((i) => i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => a.localeCompare(b, 'th')), [items]);
+  const companies = useMemo(() => [...new Set(items.map((i) => i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th')), [items]);
   const coCount = useMemo(() => { const m = new Map<string, number>(); for (const i of items) { const k = i.brand || 'ไม่ระบุบริษัท'; m.set(k, (m.get(k) ?? 0) + 1); } return m; }, [items]);
   /** A company's colour: the one staff picked, else one of the palette colours chosen from its name so neighbours differ. */
   const coColor = (n: string) => notesApi?.colorOf(`co:${n}`) || BLOCK_COLORS[[...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 8];
@@ -108,7 +110,7 @@ export function StockSheet() {
     const m = new Map<string, SItem[]>();
     for (const i of shown) { const k = i.brand || 'ไม่ระบุบริษัท'; (m.get(k) ?? m.set(k, []).get(k)!).push(i); }
     const keys = [...m.keys()];
-    if (!dq.trim() && sort === 'name') keys.sort((a, b) => a.localeCompare(b, 'th'));
+    if (!dq.trim() && sort === 'name') keys.sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th'));
     // small → large inside a company (by the size in the name), unless the shop dragged them into its own order
     const sortRows = !dq.trim() && sort === 'name';
     const ordOf = (i: SItem) => notesApi?.box(i.id).ord ?? null;
@@ -246,7 +248,7 @@ export function StockSheet() {
   const cols = 3 + (prices ? 5 : 0) + branchList.length + 3;
 
   return (
-    <div className="space-y-2 pb-4">
+    <div className="flex min-h-[calc(100dvh-135px)] flex-col gap-2">
       {/* Toolbar: the search row stays under the pinned tabs (57px header + 60px tabs + gap) while scrolling */}
       <div className="sticky top-[calc(env(safe-area-inset-top)+117px)] z-30 rounded-2xl bg-[var(--surface)] p-2 shadow-sm ring-1 ring-inset ring-[var(--line)]">
         <div className="flex flex-wrap items-center gap-2">
@@ -349,8 +351,8 @@ export function StockSheet() {
                   for (const i of rows) { const f = fOf(i); if (f) (members.get(f) ?? members.set(f, []).get(f)!).push(i); }
                   const flow: ({ one: SItem } | { f: string; list: SItem[] })[] = [], seen = new Set<string>();
                   for (const i of rows) { const f = fOf(i); if (!f) flow.push({ one: i }); else if (!seen.has(f)) { seen.add(f); flow.push({ f, list: members.get(f)! }); } }
-                  const cardBox = (i: SItem, w = 168) => (
-                    <div key={i.id} style={{ flex: `1 1 ${w}px`, maxWidth: 260, minWidth: 148 }} className={`relative flex ${arrange ? 'cursor-grab' : ''} ${drag === i.id ? 'opacity-40' : ''}`}
+                  const cardBox = (i: SItem, w = 250) => (
+                    <div key={i.id} style={{ flex: `1 1 ${w}px`, maxWidth: 340, minWidth: 210 }} className={`relative flex ${arrange ? 'cursor-grab' : ''} ${drag === i.id ? 'opacity-40' : ''}`}
                       draggable={arrange && !arranging} onDragStart={(e) => { setDrag(i.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => setDrag(null)}
                       onDragOver={(e) => { if (drag && drag !== i.id) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (drag) place(drag, g.name, i.id); }}>
                       <Card i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
@@ -371,11 +373,11 @@ export function StockSheet() {
                   return (
                     <div className="flex flex-wrap items-stretch gap-2.5 sm:gap-3">
                       {flow.map((x) => 'one' in x ? cardBox(x.one) : (
-                        <div key={`f-${x.f}`} style={{ flex: `${x.list.length} 1 ${x.list.length * 170}px`, maxWidth: x.list.length * 262 }} className="min-w-[148px]">
+                        <div key={`f-${x.f}`} style={{ flex: `${x.list.length} 1 ${x.list.length * 230}px`, maxWidth: x.list.length * 342 }} className="min-w-[210px]">
                           <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
                             <p className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-sm font-black"><span className="truncate">สูตร {x.f}</span><span className="num ml-auto shrink-0 text-xs font-semibold opacity-85">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
                           </BlockHeader>
-                          <div className="flex flex-wrap items-stretch gap-2 rounded-xl p-2" style={{ background: `color-mix(in srgb, ${notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} 16%, transparent)` }}>{x.list.map((i) => cardBox(i, 150))}</div>
+                          <div className="flex flex-wrap items-stretch gap-2 rounded-xl p-2" style={{ background: `color-mix(in srgb, ${notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} 16%, transparent)` }}>{x.list.map((i) => cardBox(i, 230))}</div>
                         </div>
                       ))}
                     </div>
@@ -441,8 +443,6 @@ export function StockSheet() {
             <button onClick={() => side(400)} aria-label="เลื่อนขวา" title="เลื่อนตารางไปขวา" className={fab}><ChevronRight size={20} /></button>
           </div>
         )}
-        <button onClick={toTop} aria-label="ขึ้นบนสุด" title="ขึ้นบนสุด" className={fab}><ArrowUpToLine size={19} /></button>
-        <button onClick={toEnd} aria-label="ลงล่างสุด" title="ลงล่างสุด" className={fab}><ArrowDownToLine size={19} /></button>
       </div>
 
       <CompanyTabs companies={companies} counts={coCount} total={items.length} value={company} onPick={setCompany} colorOf={coColor} />
@@ -560,9 +560,11 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
   const box = notes ? boxText(notes.box(i.id)) : '';
   const expDays = shownNote?.exp ? Math.ceil((new Date(shownNote.exp).getTime() - Date.now()) / 864e5) : null;
   const off = notes?.off(i.id) ?? null;
+  const pack = usePackColor(i.image);
   const expCls = expDays !== null && expDays <= 30 ? 'font-semibold text-[var(--danger)]' : expDays !== null && expDays <= 90 ? 'font-semibold text-amber-600' : '';
   return (
-    <article className={`group flex h-full w-full flex-col overflow-hidden rounded-2xl shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md ${off ? 'bg-[var(--bg)] [&_img]:grayscale' : 'bg-[var(--surface)]'}`}>
+    <article style={!off && pack ? { background: `color-mix(in srgb, ${pack} 26%, var(--surface))`, boxShadow: `inset 0 0 0 2px color-mix(in srgb, ${pack} 55%, transparent)` } : undefined}
+      className={`group flex h-full w-full flex-col overflow-hidden rounded-2xl shadow-sm ring-1 ring-inset ring-[var(--line)] transition hover:-translate-y-0.5 hover:shadow-md ${off ? 'bg-[var(--bg)] [&_img]:grayscale' : pack ? '' : 'bg-[var(--surface)]'}`}>
       <div className="relative aspect-[4/3] shrink-0 overflow-hidden bg-white">
         <button onClick={onOpen} aria-label={`ดูรายละเอียด ${i.name}`} className="absolute inset-2 block"><Thumb item={i} size={200} className="!h-full !w-full !rounded-xl !ring-0" /></button>
         {off ? <span className="absolute left-2 top-2 z-[1] rounded-full bg-slate-600 px-2 py-0.5 text-[10px] font-black text-white shadow">ปิดใช้งาน</span>
@@ -580,14 +582,14 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
       {off && <p className="border-t border-[var(--line)] bg-slate-500/10 px-2 py-1 text-center text-[11px] font-semibold text-slate-600 dark:text-slate-300">⛔ {off.reason || 'ปิดใช้งาน'}</p>}
       <div className={`flex flex-1 flex-col ${off ? 'opacity-60' : ''}`}>
         {/* name + SKU */}
-        <div className="border-t border-[var(--line)] bg-[#8E7CC3]/10 px-2.5 py-2 text-center">
-          <button onClick={onOpen} className="w-full"><h3 className="line-clamp-2 min-h-[2.5em] text-[13px] font-bold leading-tight text-[var(--ink)] hover:underline sm:text-[14px]">{i.name}</h3></button>
+        <div className="border-t border-[var(--line)] bg-white/40 px-2.5 py-2 text-center dark:bg-black/20">
+          <button onClick={onOpen} className="w-full"><h3 className="line-clamp-2 min-h-[2.5em] text-[15px] font-extrabold leading-tight text-[var(--ink)] hover:underline sm:text-[16px]">{i.name}</h3></button>
         </div>
-        <div className="flex justify-center border-t border-[var(--line)] bg-amber-300/15 py-0.5"><CopySku code={i.sku || i.barcode} className="text-[11px]" /></div>
+        <div className="flex justify-center border-t border-[var(--line)] bg-amber-300/45 py-1"><CopySku code={i.sku || i.barcode} className="!text-[18px] !font-black tracking-wide !text-[var(--ink)]" /></div>
 
         {/* prices */}
         {prices && (
-          <div className="num border-t border-[var(--line)] bg-[#8E7CC3]/5 px-2 py-1.5 text-center leading-snug">
+          <div className="num border-t border-[var(--line)] bg-white/30 px-2 py-1.5 text-center leading-snug dark:bg-black/10">
             <p className="text-[13px] font-bold text-[var(--ink)]">ทุน {m(p.cost)} <span className="text-[var(--ink-3)]">|</span> ร้าน {m(p.store)}</p>
             <p className="mt-0.5 flex justify-center gap-2 text-[11px] font-semibold">
               <span style={{ color: '#EE4D2D' }}>S {m(p.online.shopee)}</span><span style={{ color: '#1A3DD8' }}>L {m(p.online.lazada)}</span><span className="text-[var(--ink-2)]">T {m(p.online.tiktok)}</span>
@@ -601,7 +603,7 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
             <button onClick={() => notes?.open(i)} title={flagged.map((bid) => `${bn(bid)}: ${notes!.get(i.id, bid).note}`).join('\n')} aria-label="ดูหมายเหตุ"
               className="absolute left-2 top-2 grid h-7 min-w-7 place-items-center rounded-full bg-amber-400 px-1.5 text-sm font-black text-white shadow">!{flagged.length > 1 ? flagged.length : ''}</button>
           )}
-          <p className="num text-4xl font-black leading-none" style={{ color: st === 'ok' ? 'var(--ink)' : stUi.color }}>{num(total)}</p>
+          <p className="num text-5xl font-black leading-none" style={{ color: st === 'ok' ? 'var(--ink)' : stUi.color }}>{num(total)}</p>
           <p className="mt-1 text-[11px] text-[var(--ink-3)]">{vb ? `สาขา ${branches.find((b) => b.id === vb)?.name ?? ''}` : 'รวมทุกสาขา'}</p>
         </div>
 
@@ -610,7 +612,7 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
           {branches.map((b) => {
             const q = qtyOf(i, b.id);
             return (
-              <div key={b.id} className={`text-center ${view === b.id ? 'bg-teal-500/10' : 'bg-[var(--surface)]'}`}>
+              <div key={b.id} className={`text-center ${view === b.id ? 'bg-teal-500/25' : 'bg-white/50 dark:bg-black/20'}`}>
                 <p className="truncate px-0.5 pt-1 text-[10px] font-bold text-[var(--ink-3)]" title={b.name}>{b.name}</p>
                 <div className={q < 0 ? 'text-[#B91C1C]' : q === 0 ? 'text-[var(--ink-3)]' : ''}><Cell tag="div" td="" label={`${i.name} · สาขา ${b.name}`} value={q} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} /></div>
               </div>
@@ -734,7 +736,7 @@ function CompanyTabs({ companies, counts, total, value, onPick, colorOf }: { com
   useEffect(() => { box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [value]);
   const arrow = 'grid h-10 w-9 shrink-0 place-items-center bg-[var(--surface)] text-[var(--ink-2)] hover:bg-[var(--bg)]';
   return (
-    <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 -mx-1.5 border-t-2 border-[var(--line)] bg-[var(--surface)] lg:-mx-2 lg:bottom-0">
+    <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 -mx-1.5 mt-auto border-t-2 border-[var(--line)] bg-[var(--surface)] lg:-mx-2 lg:bottom-0">
       <div className="flex items-stretch">
         <button onClick={() => by(-400)} aria-label="เลื่อนซ้าย" className={arrow}><ChevronLeft size={18} /></button>
         <div ref={box} role="tablist" aria-label="เลือกบริษัท" className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
