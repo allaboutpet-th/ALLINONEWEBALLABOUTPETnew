@@ -569,8 +569,8 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
   const expCls = expDays !== null && expDays <= 30 ? 'font-semibold text-[var(--danger)]' : expDays !== null && expDays <= 90 ? 'font-semibold text-amber-600' : '';
   // The product colour covers its data like the sheet; text flips black/white so it always reads clearly.
   const fill = pack ? (manual || sheetC ? pack : `color-mix(in srgb, ${pack} 62%, white)`) : '#CBD5E1';
-  const ink = pack && (manual || sheetC) ? inkOn(pack) : '#111827';
-  const soft = ink === '#FFFFFF' ? 'rgba(255,255,255,.85)' : 'rgba(17,24,39,.75)';
+  const ink = '#111827'; // always black text, like the sheet
+  const soft = 'rgba(17,24,39,.8)';
   const line = 'border-slate-800/80 dark:border-slate-400/50';
   return (
     <article className={`group flex h-full w-full flex-col overflow-hidden border-2 bg-[var(--surface)] shadow-sm transition hover:shadow-lg ${line} ${off ? '[&_img]:grayscale' : ''}`}>
@@ -591,15 +591,15 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
         </div>
       </div>
       {/* SKU bar · badges on the left, tools on the right (kept off the photo) */}
-      <div className={`relative flex min-h-[28px] items-center justify-center border-t-2 bg-amber-200 px-1 py-0.5 text-slate-900 ${line}`}>
-        {off ? <span className="absolute left-1 rounded bg-slate-600 px-1 text-[9px] font-black text-white">ปิด</span>
-          : tier && <span className="absolute left-1 rounded px-1 text-[9px] font-black text-white" style={{ background: tierUi(tier).color }}>{tierUi(tier).short}</span>}
-        <CopySku code={i.sku || i.barcode} className="!text-[16px] !font-black tracking-wide !text-slate-900" />
+      <div className={`flex min-h-[36px] items-center gap-1 border-t-2 bg-amber-200 px-1 py-0.5 text-slate-900 ${line}`}>
+        {off ? <span className="shrink-0 rounded bg-slate-600 px-1 text-[9px] font-black text-white">ปิด</span>
+          : tier && <span className="shrink-0 rounded px-1 text-[9px] font-black text-white" style={{ background: tierUi(tier).color }}>{tierUi(tier).short}</span>}
+        <span className="flex min-w-0 flex-1 justify-center"><CopySku code={i.sku || i.barcode} className="!text-[15px] !font-black !text-slate-900" /></span>
         {canEdit && (
-          <span className="absolute right-0.5 flex items-center opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-70">
+          <span className="flex shrink-0 items-center gap-0.5">
             {notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch((e) => window.alert(`บันทึกสีไม่สำเร็จ: ${e instanceof Error ? e.message : e}`))} />}
-            <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} title="แก้ไขสินค้า" className="grid h-6 w-6 place-items-center rounded hover:bg-black/10"><Pencil size={13} /></button>
-            {notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`grid h-6 w-6 place-items-center rounded hover:bg-black/10 ${off ? 'text-emerald-700' : ''}`}><Power size={13} /></button>}
+            <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} title="แก้ไขสินค้า" className="grid h-8 w-8 place-items-center rounded-md hover:bg-black/10"><Pencil size={17} /></button>
+            {notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`grid h-8 w-8 place-items-center rounded-md ring-1 ring-inset hover:brightness-95 ${off ? 'bg-emerald-600 text-white ring-emerald-700' : 'bg-white text-red-600 ring-red-300'}`}><Power size={18} strokeWidth={2.75} /></button>}
           </span>
         )}
       </div>

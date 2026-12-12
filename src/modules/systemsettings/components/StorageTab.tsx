@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Database, Loader2, RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { HistoryBackup } from './HistoryBackup';
 
 interface Usage { db_bytes: number; tables: { name: string; bytes: number }[]; oldest: string }
 const LIMIT_KEY = 'aap:db-limit-mb';
@@ -58,6 +59,8 @@ export function StorageTab() {
       </div>
 
       {err && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
+
+      <HistoryBackup />
 
       {u && (
         <div className="rounded-[24px] border border-[var(--line)] bg-[var(--surface)] p-5">
