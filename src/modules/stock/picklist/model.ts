@@ -27,8 +27,8 @@ export interface Round {
 }
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
-/** What makes one thing to pick: seller SKU + variation (the option sold, e.g. "Renalof 30ml"), or name + variation when there is no SKU. */
-export const sourceKey = (l: Pick<PickLine, 'sku' | 'name' | 'variation'>) => (l.sku ? `sku:${norm(l.sku)}|${norm(l.variation)}` : `name:${norm(l.name)}|${norm(l.variation)}`);
+/** What makes one thing to pick: seller SKU + product name + variation (same SKU with a different name, e.g. "(12 กระป๋อง)" vs "(1 กระป๋อง)", stays separate; the option sold, e.g. "Renalof 30ml"), or name + variation when there is no SKU. */
+export const sourceKey = (l: Pick<PickLine, 'sku' | 'name' | 'variation'>) => `${l.sku ? 'sku:' + norm(l.sku) : 'name'}|${norm(l.name)}|${norm(l.variation)}`;
 
 export const refsOf = (l: PickLine) => l.orderIds ?? (l.order ? [l.order] : []);
 

@@ -108,7 +108,7 @@ export function Stock() {
       <NotesProvider on={!demo && !loading}>
         <div className="space-y-4">
           <header className="flex items-center gap-3">
-            <h1 className="mr-auto text-2xl font-bold text-[var(--ink)]">สต็อกสินค้า</h1>
+            <span className="mr-auto" />
             <PresenceChips people={room.people} meId={user?.id} />
             <button onClick={() => { setLoading(true); reload(); }} aria-label="โหลดใหม่" className="grid h-10 w-10 place-items-center rounded-xl text-[var(--ink-3)] hover:bg-[var(--surface)] hover:text-[var(--ink)]">
               <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />

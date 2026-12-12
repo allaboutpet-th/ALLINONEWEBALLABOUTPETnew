@@ -70,7 +70,8 @@ export function AppShell({ activeModule, onNavigate, children }: AppShellProps) 
     : 'relative';
 
   // Page layout
-  const mainClass = preferences.pageLayout === 'centered'
+  // The stock page wants the whole width (wide card grid, company tabs), whatever the layout preference says.
+  const mainClass = preferences.pageLayout === 'centered' && activeModule !== 'stock'
     ? 'mx-auto max-w-[1280px]'
     : '';
 

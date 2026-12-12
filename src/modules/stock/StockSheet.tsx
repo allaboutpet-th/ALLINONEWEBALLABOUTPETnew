@@ -301,7 +301,6 @@ export function StockSheet() {
             </button>
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
             {canEdit && !demo && <button onClick={syncSheet} disabled={syncing} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)] disabled:opacity-60">{syncing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}ส่งยอดลงชีต</button>}
-            {canEdit && notesApi && layout === 'cards' && <button onClick={() => setArrange((v) => !v)} aria-pressed={arrange} className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold ${arrange ? 'bg-[var(--ink)] text-[var(--surface)]' : 'text-[var(--ink-2)] hover:bg-[var(--bg)]'}`}><MoveHorizontal size={15} />{arrange ? 'เสร็จ' : 'จัดเรียง'}</button>}
             {canEdit && notesApi && layout === 'cards' && <button onClick={() => setFormulaTool(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดสูตร</button>}
             {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
@@ -457,6 +456,8 @@ export function StockSheet() {
         <button onClick={() => setJumpOpen((o) => !o)} aria-label="ไปที่บริษัท" title="ไปที่บริษัท" className={`${fab} ${jumpOpen ? '!bg-[var(--ink)] !text-[var(--surface)]' : ''}`}><Building2 size={19} /></button>
         <button onClick={toEnd} aria-label="ลงล่างสุด" title="ลงล่างสุด" className={fab}><ArrowDownToLine size={19} /></button>
       </div>
+
+      {groups.length > 1 && <CompanyBar groups={groups} onJump={jump} />}
 
       {finding && <ImageFinder onClose={() => setFinding(false)} />}
       {importing && <HistoryImport onClose={() => setImporting(false)} />}
@@ -729,6 +730,30 @@ function BlockHeader({ color, canPick, onPick, small, children }: { color: strin
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** Company tabs pinned to the bottom of the screen: ◀ [company] [company] … ▶ — tap one to jump to that company. */
+function CompanyBar({ groups, onJump }: { groups: { name: string; rows: unknown[] }[]; onJump: (gi: number) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [on, setOn] = useState(0);
+  const by = (d: number) => box.current?.scrollBy({ left: d, behavior: 'smooth' });
+  const arrow = 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--bg)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]';
+  return (
+    <div className="pointer-events-none sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 mt-3 lg:bottom-2">
+      <div className="pointer-events-auto mx-auto flex max-w-full items-center gap-1.5 rounded-2xl bg-[var(--surface)]/95 p-1.5 shadow-lg ring-1 ring-[var(--line)] backdrop-blur lg:mr-16">
+        <button onClick={() => by(-320)} aria-label="เลื่อนซ้าย" className={arrow}><ChevronLeft size={18} /></button>
+        <div ref={box} role="tablist" aria-label="เลือกบริษัท" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {groups.map((g, gi) => (
+            <button key={g.name} role="tab" aria-selected={gi === on} onClick={() => { setOn(gi); onJump(gi); }}
+              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm font-bold ${gi === on ? 'bg-[var(--ink)] text-[var(--surface)]' : 'bg-[var(--bg)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]'}`}>
+              <span className="max-w-[160px] truncate">{g.name}</span><span className="num text-[11px] opacity-70">{g.rows.length}</span>
+            </button>
+          ))}
+        </div>
+        <button onClick={() => by(320)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
+      </div>
     </div>
   );
 }
