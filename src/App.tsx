@@ -19,6 +19,7 @@ import { Salary } from '@/modules/salary/Salary';
 import { Sales } from '@/modules/sales/Sales';
 import { Stock } from '@/modules/stock/Stock';
 import { PicklistPage } from '@/modules/stock/picklist/PicklistPage';
+import { CompanyInfo } from '@/modules/company/CompanyInfo';
 import { Purchasing } from '@/modules/purchasing/Purchasing';
 import { Online } from '@/modules/online/Online';
 import { Marketing } from '@/modules/marketing/Marketing';
@@ -40,6 +41,7 @@ const SUB_TITLES: Record<string, string> = {
   my_profile: 'โปรไฟล์ของฉัน',
   services: 'บริการทั้งหมด',
   picklist: 'ใบหยิบสินค้า',
+  company: 'ข้อมูลบริษัท',
 };
 
 function AppContent() {
@@ -83,6 +85,7 @@ function AppContent() {
     sales_module: <Sales />,
     stock: <Stock />,
     picklist: <PicklistPage />,
+    company: <CompanyInfo />,
     purchasing: <Purchasing />,
     online: <Online />,
     marketing: <Marketing />,
