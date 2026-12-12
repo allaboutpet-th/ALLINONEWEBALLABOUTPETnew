@@ -4,13 +4,13 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ImagePlus, ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { useAuth } from '@/lib/auth';
-import { PLATS, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
+import { supabase } from '@/lib/supabase';
+import { PLATS, ZERO_ONLINE, priceOf, qtyOf, search, setPricesDb, valueOf, type SItem } from './data';
 import { Thumb, baht, num, useStock } from './parts';
 import { PALETTE, boxText, cellsOf, hasCells, useNotes } from './notes';
 import { parseExp } from './noteDate';
 import { NegCallout } from './scan/NegCallout';
 import { ProductDetail } from './ProductDetail';
-import { ProductForm } from './ProductForm';
 import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
 import { baseName, sizeOf } from './sizes';
@@ -141,7 +141,6 @@ export function StockSheet() {
   const [goto, setGoto] = useState<number | 'end' | null>(null);
   const [jumpOpen, setJumpOpen] = useState(false);
   const [fixing, setFixing] = useState(false);
-  const [newIn, setNewIn] = useState<string | null>(null); // company the blank card was clicked in
   const jump = (gi: number) => {
     const before = groups.slice(0, gi).reduce((t, g) => t + g.rows.length + 1, 0);
     setLimit((l) => Math.max(l, before + 80)); setGoto(gi); setJumpOpen(false);
@@ -325,7 +324,6 @@ export function StockSheet() {
       </div>
 
       {formulaTool && <FormulaTool onClose={() => setFormulaTool(false)} />}
-      {newIn !== null && <ProductForm item={null} preset={{ brand: newIn === 'ไม่ระบุบริษัท' ? '' : newIn }} onClose={() => setNewIn(null)} />}
       {negBlocked && <NegCallout onClose={() => setNegBlocked(false)} />}
 
       {/* Summary */}
@@ -398,7 +396,7 @@ export function StockSheet() {
                     return (
                       <div key={m || '-'} className="mb-3">
                         {m && <div className="mb-2 rounded-lg border-2 border-slate-800/80 py-1.5 text-center text-lg font-black text-slate-900" style={{ background: sheetMainColor(g.name, m) || '#FFFF00' }}>{m}</div>}
-                        <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} tail={canEdit && mk === mains.length - 1 ? <NewCard onClick={() => setNewIn(g.name)} /> : undefined} header={(x) => (
+                        <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} tail={canEdit && mk === mains.length - 1 ? <NewCard brand={g.name === 'ไม่ระบุบริษัท' ? '' : g.name} /> : undefined} header={(x) => (
                           <BlockHeader small color={sheetFormulaColor(g.name, x.f) || notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi && !sheetFormulaColor(g.name, x.f)} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
                             <p className="flex min-w-0 flex-1 items-center justify-center gap-2 py-1.5 pl-3 text-base font-black text-slate-900"><span className="truncate">{x.f}</span><span className="num shrink-0 text-xs font-semibold opacity-75">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
                           </BlockHeader>
@@ -756,19 +754,77 @@ function BlockHeader({ color, canPick, onPick, small, children }: { color: strin
  * Cards on an even grid like the sheet. A formula takes as many columns as it has sizes (its header just as wide),
  * so small formulas sit side by side instead of each leaving a mostly empty row.
  */
-/** An empty card drawn like the others, at the end of a company: click it to add a product there (name, photo, prices, cost). */
-function NewCard({ onClick }: { onClick: () => void }) {
-  const cell = 'border-dashed border-slate-400/70';
+/** An empty card drawn like the others, at the end of a company: type the name and SKU right in it, tap the photo to add one,
+ *  tap the price for a small cost / selling-price popup, then save. The company is the one it sits in. */
+function NewCard({ brand }: { brand: string }) {
+  const { saveProduct } = useStock();
+  const [name, setName] = useState(''), [sku, setSku] = useState(''), [image, setImage] = useState('');
+  const [cost, setCost] = useState(''), [store, setStore] = useState('');
+  const [pop, setPop] = useState(false), [busy, setBusy] = useState(''), [err, setErr] = useState('');
+  const file = useRef<HTMLInputElement>(null);
+  const line = 'border-slate-400/80';
+  const upload = async (f: File) => {
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) return setErr('รูปต้องเป็น JPG / PNG / WebP');
+    if (f.size > 5 * 1048576) return setErr('รูปต้องไม่เกิน 5MB');
+    setBusy('img'); setErr('');
+    try {
+      const path = `products/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${f.name.split('.').pop()?.toLowerCase() || 'jpg'}`;
+      const { error } = await supabase.storage.from('product-images').upload(path, f, { cacheControl: '3600', upsert: false });
+      if (error) throw error;
+      setImage(supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl);
+    } catch (e) { setErr(e instanceof Error ? e.message : 'อัปโหลดรูปไม่สำเร็จ'); } finally { setBusy(''); }
+  };
+  const save = async () => {
+    if (!name.trim()) return setErr('พิมพ์ชื่อสินค้าก่อน');
+    setBusy('save'); setErr('');
+    try {
+      const code = sku.trim();
+      await saveProduct(null, { name: name.trim(), brand, category: '', sku: code, barcode: /^\d{8,14}$/.test(code) ? code : '', image, unit: 'piece', min: 0, cost: Number(cost) || 0, store: Number(store) || 0, online: ZERO_ONLINE });
+      setName(''); setSku(''); setImage(''); setCost(''); setStore('');
+    } catch (e) { setErr(e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ'); } finally { setBusy(''); }
+  };
+  const filled = !!(name || sku || image || cost || store);
   return (
-    <button onClick={onClick} aria-label="เพิ่มสินค้าใหม่ในบริษัทนี้" title="เพิ่มสินค้าใหม่"
-      className="group flex min-h-[330px] flex-col overflow-hidden border-2 border-dashed border-slate-400/70 bg-[var(--surface)]/60 text-[var(--ink-3)] transition hover:border-[var(--brand)] hover:text-[var(--brand)]">
-      <div className="grid h-[128px] w-full grid-cols-[44%_1fr]">
-        <span className={`grid place-items-center border-r-2 ${cell}`}><ImagePlus size={28} /></span>
-        <span className="grid place-items-center px-2 text-sm font-bold">ชื่อสินค้า · ราคา</span>
+    <article className={`relative flex flex-col border-2 bg-[var(--surface)] ${filled ? 'border-solid border-slate-800/80' : `border-dashed ${line}`}`}>
+      <div className="grid h-[128px] grid-cols-[44%_1fr]">
+        <button onClick={() => file.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) upload(f); }} title="แตะหรือลากรูปมาวางเพื่ออัปโหลด" className={`relative grid place-items-center overflow-hidden border-r-2 border-dashed bg-white text-slate-400 hover:text-[var(--brand)] ${line}`}>
+          {image ? <img src={image} alt="" className="absolute inset-1 h-[calc(100%-8px)] w-[calc(100%-8px)] object-contain" />
+            : busy === 'img' ? <Loader2 className="animate-spin" /> : <span className="flex flex-col items-center gap-1 text-[11px] font-bold"><ImagePlus size={26} />ใส่รูป</span>}
+        </button>
+        <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} />
+        <div className="relative flex min-w-0 flex-col items-center justify-center gap-1 px-1.5 py-1.5 text-center">
+          <textarea value={name} onChange={(e) => setName(e.target.value)} rows={3} placeholder="พิมพ์ชื่อสินค้า" aria-label="ชื่อสินค้าใหม่"
+            className="w-full resize-none border-0 bg-transparent p-0 text-center text-[13px] font-extrabold leading-tight text-[var(--ink)] placeholder:font-semibold placeholder:text-slate-400 focus:outline-none focus:ring-0 [box-shadow:none!important]" />
+          <button onClick={() => setPop((v) => !v)} className="num rounded-md px-1.5 text-[20px] font-black text-[var(--ink)] hover:bg-black/5">
+            {store ? <>{Number(store).toLocaleString('th-TH')}<span className="text-sm">.-</span></> : <span className="text-xs font-bold text-slate-400">+ ใส่ราคา</span>}
+          </button>
+          {cost && <span className="num text-[10px] font-semibold text-[var(--ink-3)]">ทุน {Number(cost).toLocaleString('th-TH')}</span>}
+          {pop && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setPop(false)} />
+              <div className="absolute right-1 top-full z-50 w-44 space-y-1.5 rounded-xl bg-[var(--surface)] p-2.5 text-left shadow-xl ring-1 ring-[var(--line)]">
+                <label className="block text-[11px] font-bold text-[var(--ink-2)]">ทุน<input autoFocus type="number" inputMode="decimal" min={0} value={cost} onChange={(e) => setCost(e.target.value)} className="num mt-0.5 h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 text-sm text-[var(--ink)]" /></label>
+                <label className="block text-[11px] font-bold text-[var(--ink-2)]">ราคาขาย<input type="number" inputMode="decimal" min={0} value={store} onChange={(e) => setStore(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && setPop(false)} className="num mt-0.5 h-9 w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-2 text-sm text-[var(--ink)]" /></label>
+                <button onClick={() => setPop(false)} className="h-8 w-full rounded-lg bg-[var(--brand)] text-xs font-bold text-white">ตกลง</button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
-      <span className={`block h-9 w-full border-t-2 ${cell}`} />
-      <span className={`grid w-full flex-1 place-items-center border-t-2 ${cell}`}><span className="flex flex-col items-center gap-1 text-sm font-black"><PackagePlus size={30} />เพิ่มสินค้า</span></span>
-    </button>
+      <div className={`flex min-h-[36px] items-center border-t-2 border-dashed bg-amber-200/70 px-1 ${line}`}>
+        <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU / บาร์โค้ด" aria-label="SKU หรือบาร์โค้ด"
+          className="num h-8 w-full border-0 bg-transparent text-center text-[15px] font-black text-slate-900 placeholder:font-semibold placeholder:text-slate-500 focus:outline-none focus:ring-0 [box-shadow:none!important]" />
+      </div>
+      <div className={`flex flex-1 flex-col items-center justify-center gap-1.5 border-t-2 border-dashed p-2 ${line}`}>
+        {filled ? (
+          <>
+            <button onClick={save} disabled={!!busy} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--brand)] px-4 text-sm font-bold text-white disabled:opacity-50">{busy === 'save' ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}บันทึกสินค้า</button>
+            <button onClick={() => { setName(''); setSku(''); setImage(''); setCost(''); setStore(''); setErr(''); }} className="text-xs font-semibold text-[var(--ink-3)] hover:underline">ล้าง</button>
+          </>
+        ) : <span className="flex flex-col items-center gap-1 text-sm font-black text-slate-400"><PackagePlus size={28} />เพิ่มสินค้าใหม่</span>}
+        {err && <p className="text-center text-xs font-semibold text-[var(--danger)]">{err}</p>}
+      </div>
+    </article>
   );
 }
 
