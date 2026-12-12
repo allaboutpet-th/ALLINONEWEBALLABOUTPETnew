@@ -222,14 +222,30 @@ function parseShopee(items: Parameters<typeof pageLines>[0], prev?: ShopeeHeader
   for (const block of blocks) {
     const first = block[0];
     const name = joinCol(block, 2);
-    const sku = codeText(block.map((l) => l[3]).join(''));
-    const variation = joinCol(block, 4);
-    const qt = first[5].replace(/,/g, '');
-    const qty = /^\d+$/.test(qt) ? Number(qt) : 0;
-    const order = codeText(first[6].replace(/\s+package\s+\d+.*$/i, ''));
-    const parcel = block.map((l) => l[6]).join(' ').match(/\bpackage\s*(\d+)\b/i)?.[1] || '1';
-    if (!name || !/^[a-z0-9-]{6,}$/i.test(order) || !Number.isSafeInteger(qty) || qty < 1) { issues.push(`แถว ${first[0]} อ่านชื่อสินค้า จำนวน หรือเลขออเดอร์ได้ไม่ครบ`); continue; }
-    rows.push({ name, sku: dash.test(sku) ? '' : sku, variation, qty, order, parcel, nameBounds: block.map((c) => c.nameBounds).reduce(combineBounds, undefined), pictureAnchor: first.anchor });
+    const isQty = (l: SCells) => /^[\d,]+$/.test(l[5]) && Number(l[5].replace(/,/g, '')) > 0;
+    // One PDF row can hold several sold options (e.g. a basket "RENAL LOAF ×3 + RENAL WITH FISH ×1"): each has its own SKU / option / qty line.
+    const starts = block.map((l, i) => (isQty(l) ? i : -1)).filter((i) => i >= 0);
+    const groups = starts.length > 1 ? starts.map((st, k) => block.slice(st, starts[k + 1] ?? block.length)) : [block];
+    const subs = groups.map((g) => {
+      const sku = codeText(g.map((l) => l[3]).join(''));
+      const qt = (g.find(isQty)?.[5] ?? first[5]).replace(/,/g, '');
+      return { sku: dash.test(sku) ? '' : sku, variation: joinCol(g, 4), qty: /^\d+$/.test(qt) ? Number(qt) : 0 };
+    });
+    const ordersText = block.map((l) => l[6]).join(' ');
+    const ids = [...new Set((ordersText.match(/[A-Za-z0-9-]{6,}/g) ?? []).filter((x) => /\d/.test(x) && !/^package/i.test(x)))];
+    const parcel = ordersText.match(/\bpackage\s*(\d+)\b/i)?.[1] || '1';
+    const total = subs.reduce((n, x) => n + x.qty, 0);
+    const first_order = codeText(first[6].replace(/\s+package\s+\d+.*$/i, ''));
+    if (!name || !ids.length || !/^[a-z0-9-]{6,}$/i.test(first_order || ids[0]) || subs.some((x) => !Number.isSafeInteger(x.qty) || x.qty < 1)) { issues.push(`แถว ${first[0]} อ่านชื่อสินค้า จำนวน หรือเลขออเดอร์ได้ไม่ครบ`); continue; }
+    const base = { name, parcel, nameBounds: block.map((c) => c.nameBounds).reduce(combineBounds, undefined), pictureAnchor: first.anchor };
+    if (ids.length === total) {
+      // one order id per piece: every piece is its own order line, so packing by order is exact
+      let at = 0;
+      for (const sub of subs) for (let i = 0; i < sub.qty; i++) rows.push({ ...base, sku: sub.sku, variation: sub.variation, qty: 1, order: ids[at++], parcel });
+    } else {
+      if (subs.length > 1) issues.push(`แถว ${first[0]} มี ${subs.length} ตัวเลือก แต่เลขออเดอร์ ${ids.length} ไม่เท่าจำนวนชิ้น ${total} กรุณาเทียบกับ PDF`);
+      for (const sub of subs) rows.push({ ...base, sku: sub.sku, variation: sub.variation, qty: sub.qty, order: ids[0], parcel });
+    }
   }
   if (!blocks.length) issues.push('ไม่พบแถวสินค้าในหน้านี้');
   assignPictureBounds(rows, blocks.map((b) => b[0].anchor));
