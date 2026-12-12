@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
 import type { DailyOrderLog } from '../types';
-import { ALLABOUT, BUDDY, PINK, blankFrom, carrierCount, dayList, dayTotal, defaultDay, monthName, platColor, rowSum, tableSum, thDay, type Day } from './model';
+import { ALLABOUT, BUDDY, PINK, blankFrom, carrierCount, dayList, dayTotal, defaultDay, TH_MONTH_LONG, monthName, platColor, rowSum, tableSum, thDay, type Day } from './model';
 
 type Status = { kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string };
 type Patch = (fn: (d: Day) => Day) => void;
@@ -118,10 +118,25 @@ export function MonthSheet({ ym, canEdit, onStatus }: { ym: string; canEdit: boo
     return { plat, all, a, b };
   }, [days]);
 
+  const totals = useMemo(() => Object.fromEntries(Object.entries(days).map(([d, x]) => [d, dayTotal(x)])), [days]);
+  // which day block is on screen, for the picker
+  const [current, setCurrent] = useState(() => (today.slice(0, 7) === ym ? today : `${ym}-01`));
+  useEffect(() => {
+    if (loading) return;
+    const io = new IntersectionObserver((es) => {
+      const hit = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (hit) setCurrent(hit.target.id.slice(3));
+    }, { rootMargin: '-25% 0px -65% 0px' });
+    document.querySelectorAll('section.ob-day').forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [loading, ym]);
+  // open on today when this is the current month
+  useEffect(() => { if (!loading && today.slice(0, 7) === ym) document.getElementById(`ob-${today}`)?.scrollIntoView({ block: 'start' }); }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go = useCallback((d: string) => { setCurrent(d); document.getElementById(`ob-${d}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
+
   const people = useMemo(() => [...new Set(Object.values(days).flatMap((d) => d.printChecks.map((p) => p.responsible.trim())).filter(Boolean))].sort(), [days]);
   if (loading) return <div className="flex items-center justify-center gap-2 py-20 text-[var(--ink-3)]"><Loader2 className="animate-spin" size={18} />กำลังโหลด {monthName(ym)}…</div>;
 
-  const go = (d: string) => document.getElementById(`ob-${d}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
     <div className="space-y-6">
       {/* month report (rows 1–21 of the file) */}
@@ -149,21 +164,87 @@ export function MonthSheet({ ym, canEdit, onStatus }: { ym: string; canEdit: boo
         </table>
       </div>
 
-      {/* jump to a day */}
-      <div className="sticky top-0 z-20 -mx-2 flex gap-1 overflow-x-auto bg-white/95 px-2 py-1.5 backdrop-blur dark:bg-slate-900/95">
-        {list.map((d) => {
-          const t = dayTotal(days[d]);
-          return (
-            <button key={d} onClick={() => go(d)} title={thDay(d)}
-              className={`min-w-[38px] shrink-0 rounded-md px-1.5 py-1 text-center text-xs font-bold ring-1 ring-inset ${d === today ? 'bg-[var(--brand)] text-white ring-[var(--brand)]' : t ? 'bg-[#FFEAFD] text-slate-800 ring-[#FFA6C8]' : 'bg-white text-slate-400 ring-slate-200 dark:bg-slate-800'}`}>
-              {Number(d.slice(8))}<span className="block text-[9px] font-semibold opacity-80">{t || '–'}</span>
-            </button>
-          );
-        })}
-      </div>
+      <DayPicker ym={ym} list={list} totals={totals} today={today} current={current} onPick={go} />
 
       <div className="space-y-8 overflow-x-auto pb-2">
         {list.map((d) => <DayBlock key={d} day={days[d]} today={d === today} canEdit={canEdit} patch={patchers[d]} people={people} />)}
+      </div>
+    </div>
+  );
+}
+
+const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+const wday = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
+const longDay = (d: string) => `${['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'][wday(d)]} ${Number(d.slice(8))} ${TH_MONTH_LONG[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(0, 4)) + 543}`;
+
+/** Day picker: big current-day label with ‹ › arrows, a "today" button, a month calendar pop-up and a strip of the month's days. */
+function DayPicker({ ym, list, totals, today, current, onPick }: { ym: string; list: string[]; totals: Record<string, number>; today: string; current: string; onPick: (d: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const i = Math.max(0, list.indexOf(current));
+  useEffect(() => { strip.current?.querySelector<HTMLElement>('[aria-current="date"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [current]);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', off); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  const pick = (d: string) => { setOpen(false); onPick(d); };
+  const inMonth = today.slice(0, 7) === ym;
+  const arrow = 'grid h-9 w-9 place-items-center rounded-lg text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100 disabled:opacity-30 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800';
+  return (
+    <div className="sticky top-0 z-20 -mx-3 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/95">
+      <div className="flex flex-wrap items-center gap-2">
+        <button aria-label="วันก่อนหน้า" disabled={i === 0} onClick={() => pick(list[i - 1])} className={arrow}><ChevronLeft size={18} /></button>
+        <div ref={box} className="relative">
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"
+            className="flex h-9 items-center gap-2 rounded-lg bg-[#FFEAFD] px-3 font-black text-slate-800 ring-1 ring-inset ring-[#FFA6C8] hover:bg-[#ffd9f2]">
+            <CalendarDays size={17} className="text-pink-600" />
+            <span className="min-w-[190px] text-left">{longDay(list[i])}</span>
+            <span className="rounded bg-white px-1.5 text-xs font-bold tabular-nums text-pink-700">{(totals[list[i]] ?? 0).toLocaleString()} ออเดอร์</span>
+          </button>
+          {open && (
+            <div role="dialog" aria-label="เลือกวัน" className="absolute left-0 top-11 z-30 w-[330px] rounded-xl bg-white p-3 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+              <p className="mb-2 text-center font-black">{TH_MONTH_LONG[Number(ym.slice(5, 7)) - 1]} {Number(ym.slice(0, 4)) + 543}</p>
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {WD.map((w, k) => <span key={w} className={`pb-1 text-[11px] font-bold ${k === 0 ? 'text-red-500' : k === 6 ? 'text-violet-500' : 'text-slate-400'}`}>{w}</span>)}
+                {Array.from({ length: wday(list[0]) }, (_, k) => <span key={`b${k}`} />)}
+                {list.map((d) => {
+                  const t = totals[d] ?? 0, on = d === list[i], now = d === today, wk = wday(d);
+                  return (
+                    <button key={d} onClick={() => pick(d)} title={thDay(d)}
+                      className={`flex h-11 flex-col items-center justify-center rounded-lg text-sm font-bold leading-none transition ${on ? 'bg-pink-600 text-white shadow' : t ? 'bg-[#FFEAFD] text-slate-800 hover:bg-[#ffd9f2]' : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'} ${now && !on ? 'ring-2 ring-inset ring-[var(--brand)]' : ''} ${!on && !t && (wk === 0 || wk === 6) ? 'bg-slate-50 dark:bg-slate-800/50' : ''}`}>
+                      {Number(d.slice(8))}
+                      <span className={`mt-1 text-[9px] font-semibold tabular-nums ${on ? 'text-white/85' : 'text-pink-700/80'}`}>{t ? t.toLocaleString() : ''}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] text-slate-500 dark:border-slate-800">
+                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded bg-[#FFEAFD] ring-1 ring-[#FFA6C8]" />มีออเดอร์ (ตัวเลข = รวมทั้งวัน)</span>
+                {inMonth && <button onClick={() => pick(today)} className="rounded-md bg-[var(--brand)] px-2 py-1 font-bold text-white">ไปวันนี้</button>}
+              </div>
+            </div>
+          )}
+        </div>
+        <button aria-label="วันถัดไป" disabled={i === list.length - 1} onClick={() => pick(list[i + 1])} className={arrow}><ChevronRight size={18} /></button>
+        {inMonth && current !== today && <button onClick={() => pick(today)} className="h-9 rounded-lg bg-[var(--brand)] px-3 text-sm font-bold text-white">วันนี้</button>}
+      </div>
+      {/* the month's days in a row */}
+      <div ref={strip} className="mt-2 flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
+        {list.map((d) => {
+          const t = totals[d] ?? 0, on = d === list[i], now = d === today, wk = wday(d);
+          return (
+            <button key={d} onClick={() => pick(d)} title={thDay(d)} aria-current={on ? 'date' : undefined}
+              className={`flex w-[42px] shrink-0 flex-col items-center rounded-lg py-1 leading-none ring-1 ring-inset transition ${on ? 'bg-pink-600 text-white ring-pink-600 shadow' : t ? 'bg-[#FFEAFD] text-slate-800 ring-[#FFA6C8] hover:bg-[#ffd9f2]' : 'bg-white text-slate-400 ring-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:ring-slate-700'} ${now && !on ? '!ring-2 !ring-[var(--brand)]' : ''}`}>
+              <span className={`text-[10px] font-semibold ${on ? 'text-white/85' : wk === 0 ? 'text-red-500' : wk === 6 ? 'text-violet-500' : ''}`}>{WD[wk]}</span>
+              <span className="mt-0.5 text-[15px] font-black">{Number(d.slice(8))}</span>
+              <span className={`mt-0.5 text-[9px] font-semibold tabular-nums ${on ? 'text-white/85' : 'opacity-75'}`}>{t ? t.toLocaleString() : '–'}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
