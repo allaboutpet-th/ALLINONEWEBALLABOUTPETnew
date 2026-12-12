@@ -9,20 +9,28 @@ import { parseReason } from './scan/reason';
 export interface SaleRow { product_id: string; branch_id: string; quantity: number; total_amount: number; created_at: string }
 
 export async function fetchSales(fromISO: string, toISO?: string): Promise<SaleRow[]> {
-  const out: SaleRow[] = [];
-  for (let k = 0; ; k += 1000) {
-    let q = supabase.from('stock_movements').select('id, product_id, branch_id, quantity, total_amount, created_at, reason')
+  const page = (k: number, count?: 'exact') => {
+    let q = supabase.from('stock_movements').select('id, product_id, branch_id, quantity, total_amount, created_at, reason', count ? { count } : undefined)
       .eq('movement_type', 'withdraw').gt('total_amount', 0).gt('quantity', 0)
       .or('withdraw_type.is.null,withdraw_type.not.in.(buddy_credit,transfer_to_branch)')
-      .gte('created_at', fromISO).order('id').range(k, k + 999);
+      .gte('created_at', fromISO);
     if (toISO) q = q.lt('created_at', toISO);
-    const { data, error } = await q;
-    if (error) throw new Error(error.message);
-    for (const r of (data ?? []) as (SaleRow & { reason: string | null })[]) {
+    return q.order('id').range(k, k + 999);
+  };
+  const first = await page(0, 'exact');
+  if (first.error) throw new Error(first.error.message);
+  const total = first.count ?? (first.data?.length ?? 0);
+  const rest = await Promise.all(Array.from({ length: Math.max(0, Math.ceil(total / 1000) - 1) }, async (_, k) => {
+    const r = await page((k + 1) * 1000);
+    if (r.error) throw new Error(r.error.message);
+    return r.data ?? [];
+  }));
+  const out: SaleRow[] = [];
+  for (const data of [first.data ?? [], ...rest]) {
+    for (const r of data as (SaleRow & { reason: string | null })[]) {
       if (/บัดดี้|buddy|nik/i.test(parseReason(r.reason).ch)) continue;
       out.push({ product_id: r.product_id, branch_id: r.branch_id, quantity: Number(r.quantity), total_amount: Number(r.total_amount), created_at: r.created_at });
     }
-    if (!data || data.length < 1000) break;
   }
   return out;
 }
