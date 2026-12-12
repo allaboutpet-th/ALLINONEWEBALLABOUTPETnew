@@ -14,6 +14,7 @@ import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
 import { baseName, sizeOf } from './sizes';
 import { usePackColor } from './packColor';
+import { FixCompanies } from './FixCompanies';
 import { sheetRank } from './companyOrder';
 import { HistoryImport } from './HistoryImport';
 import { TIERS, tierUi, useSalesTiers, type Tier } from './salesClass';
@@ -129,6 +130,7 @@ export function StockSheet() {
   const tableRef = useRef<HTMLDivElement>(null);
   const [goto, setGoto] = useState<number | 'end' | null>(null);
   const [jumpOpen, setJumpOpen] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const jump = (gi: number) => {
     const before = groups.slice(0, gi).reduce((t, g) => t + g.rows.length + 1, 0);
     setLimit((l) => Math.max(l, before + 80)); setGoto(gi); setJumpOpen(false);
@@ -303,6 +305,7 @@ export function StockSheet() {
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
             {canEdit && !demo && <button onClick={syncSheet} disabled={syncing} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)] disabled:opacity-60">{syncing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}ส่งยอดลงชีต</button>}
             {canEdit && notesApi && layout === 'cards' && <button onClick={() => setFormulaTool(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดสูตร</button>}
+            {canEdit && <button onClick={() => setFixing(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดบริษัทตามชีต</button>}
             {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
             {canEdit && <button onClick={() => edit(null)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-semibold text-white"><PackagePlus size={15} />เพิ่มสินค้า</button>}
@@ -447,6 +450,7 @@ export function StockSheet() {
 
       <CompanyTabs companies={companies} counts={coCount} total={items.length} value={company} onPick={setCompany} colorOf={coColor} />
 
+      {fixing && <FixCompanies onClose={() => setFixing(false)} />}
       {finding && <ImageFinder onClose={() => setFinding(false)} />}
       {importing && <HistoryImport onClose={() => setImporting(false)} />}
       {opened && <ProductDetail item={opened} onClose={() => setOpenId(null)} onEdit={canEdit ? () => { setOpenId(null); edit(opened); } : undefined} />}
@@ -582,14 +586,14 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
       {off && <p className="border-t border-[var(--line)] bg-slate-500/10 px-2 py-1 text-center text-[11px] font-semibold text-slate-600 dark:text-slate-300">⛔ {off.reason || 'ปิดใช้งาน'}</p>}
       <div className={`flex flex-1 flex-col ${off ? 'opacity-60' : ''}`}>
         {/* name + SKU */}
-        <div className="border-t border-[var(--line)] bg-white/40 px-2.5 py-2 text-center dark:bg-black/20">
+        <div className="border-t border-[var(--line)] px-2.5 py-2 text-center">
           <button onClick={onOpen} className="w-full"><h3 className="line-clamp-2 min-h-[2.5em] text-[15px] font-extrabold leading-tight text-[var(--ink)] hover:underline sm:text-[16px]">{i.name}</h3></button>
         </div>
         <div className="flex justify-center border-t border-[var(--line)] bg-amber-300/45 py-1"><CopySku code={i.sku || i.barcode} className="!text-[18px] !font-black tracking-wide !text-[var(--ink)]" /></div>
 
         {/* prices */}
         {prices && (
-          <div className="num border-t border-[var(--line)] bg-white/30 px-2 py-1.5 text-center leading-snug dark:bg-black/10">
+          <div className="num border-t border-[var(--line)] px-2 py-1.5 text-center leading-snug">
             <p className="text-[13px] font-bold text-[var(--ink)]">ทุน {m(p.cost)} <span className="text-[var(--ink-3)]">|</span> ร้าน {m(p.store)}</p>
             <p className="mt-0.5 flex justify-center gap-2 text-[11px] font-semibold">
               <span style={{ color: '#EE4D2D' }}>S {m(p.online.shopee)}</span><span style={{ color: '#1A3DD8' }}>L {m(p.online.lazada)}</span><span className="text-[var(--ink-2)]">T {m(p.online.tiktok)}</span>
@@ -608,11 +612,11 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
         </div>
 
         {/* per branch: tap to audit */}
-        <div className="grid gap-px border-t border-[var(--line)] bg-[var(--line)]" style={{ gridTemplateColumns: `repeat(${branches.length}, minmax(0, 1fr))` }}>
+        <div className="grid gap-px border-t border-[var(--line)] bg-black/10 dark:bg-white/10" style={{ gridTemplateColumns: `repeat(${branches.length}, minmax(0, 1fr))` }}>
           {branches.map((b) => {
             const q = qtyOf(i, b.id);
             return (
-              <div key={b.id} className={`text-center ${view === b.id ? 'bg-teal-500/25' : 'bg-white/50 dark:bg-black/20'}`}>
+              <div key={b.id} className={`text-center ${view === b.id ? 'bg-teal-500/20' : ''}`}>
                 <p className="truncate px-0.5 pt-1 text-[10px] font-bold text-[var(--ink-3)]" title={b.name}>{b.name}</p>
                 <div className={q < 0 ? 'text-[#B91C1C]' : q === 0 ? 'text-[var(--ink-3)]' : ''}><Cell tag="div" td="" label={`${i.name} · สาขา ${b.name}`} value={q} qty canEdit={canEdit} allowNeg onSave={(v) => onAudit(b.id, v)} /></div>
               </div>

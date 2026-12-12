@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
  * (white / grey / black are ignored). Used to tint the whole stock card (pink box → pink card, green → green).
  * Computed in the browser once per picture and remembered (memory + localStorage). Pictures that do not allow it (CORS) give null.
  */
-const LS = 'aap:packcolor:v1';
+const LS = 'aap:packcolor:v2';
 const memo = new Map<string, string | null>();
 let loaded = false;
 const load = () => {
@@ -19,23 +19,35 @@ const save = () => {
 };
 
 function dominant(img: HTMLImageElement): string | null {
-  const S = 40, c = document.createElement('canvas'); c.width = c.height = S;
+  const S = 60, c = document.createElement('canvas'); c.width = c.height = S;
   const x = c.getContext('2d', { willReadFrequently: true }); if (!x) return null;
   x.drawImage(img, 0, 0, S, S);
   let d: Uint8ClampedArray;
   try { d = x.getImageData(0, 0, S, S).data; } catch { return null; } // picture from another site without CORS
-  const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
-  for (let i = 0; i < d.length; i += 4) {
+  const mk = () => Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  const edge = mk(), mid = mk();
+  for (let p = 0; p < S * S; p++) {
+    const i = p * 4;
     if (d[i + 3] < 128) continue;
     const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), df = mx - mn;
-    const s = mx ? df / mx : 0;
-    if (s < 0.3 || mx < 0.25) continue; // white, grey, black
+    const sat = mx ? df / mx : 0;
+    if (sat < 0.3 || mx < 0.25) continue; // white, grey, black
     const h = df === 0 ? 0 : mx === r ? ((g - b) / df + 6) % 6 : mx === g ? (b - r) / df + 2 : (r - g) / df + 4;
-    const k = bins[Math.floor((h / 6) * 12) % 12], w = s * mx;
+    const px = p % S, py = Math.floor(p / S), m = S * 0.16;
+    const inner = px >= m && px < S - m && py >= m && py < S - m;
+    const k = (inner ? mid : edge)[Math.floor((h / 6) * 12) % 12], w = sat * mx;
     k.w += w; k.r += d[i] * w; k.g += d[i + 1] * w; k.b += d[i + 2] * w;
   }
-  const best = bins.reduce((a, b) => (b.w > a.w ? b : a));
-  if (best.w < 8) return null; // hardly any colour in the picture
+  // The listing picture often has a coloured backdrop/frame (e.g. an orange banner) around the pack: the pack itself is what counts.
+  // So the colour that fills the edge of the picture is ignored when the middle has another colour of its own.
+  const top = (bins: typeof edge) => bins.reduce((a, b) => (b.w > a.w ? b : a));
+  const bi = edge.indexOf(top(edge)), frame = edge[bi].w > 10 ? bi : -1;
+  const near = (i: number) => frame >= 0 && Math.min((i - frame + 12) % 12, (frame - i + 12) % 12) <= 1;
+  const all = mid.map((b, i) => ({ ...b, i }));
+  const own = all.filter((b) => !near(b.i)), mainAll = all.reduce((a, b) => (b.w > a.w ? b : a));
+  const mainOwn = own.reduce((a, b) => (b.w > a.w ? b : a), { w: 0, r: 0, g: 0, b: 0, i: -1 });
+  let best = mainOwn.w >= Math.max(10, mainAll.w * 0.2) ? mainOwn : mainAll;
+  if (best.w < 8) { const e = top(edge); if (e.w < 8) return null; best = { ...e, i: -1 }; } // hardly any colour in the middle
   const hex = (v: number) => Math.round(v / best.w).toString(16).padStart(2, '0');
   return `#${hex(best.r)}${hex(best.g)}${hex(best.b)}`;
 }
