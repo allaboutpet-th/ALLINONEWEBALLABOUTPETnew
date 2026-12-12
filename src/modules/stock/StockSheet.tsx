@@ -576,7 +576,7 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
         {off ? <span className="absolute left-2 top-2 z-[1] rounded-full bg-slate-600 px-2 py-0.5 text-[10px] font-black text-white shadow">ปิดใช้งาน</span>
           : tier && <span className="absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-black text-white shadow" style={{ background: tierUi(tier).color }}>{tierUi(tier).label}</span>}
         {canEdit && notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded-full shadow ring-1 ring-black/5 transition ${off ? 'bg-emerald-500 text-white opacity-100' : 'bg-white/90 text-[var(--ink-2)] opacity-0 hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100'}`}><Power size={14} /></button>}
-        {canEdit && notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch(() => {})} />}
+        {canEdit && notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch((e) => window.alert(`บันทึกสีไม่สำเร็จ: ${e instanceof Error ? e.message : e}`))} />}
         {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-[var(--ink-2)] opacity-0 shadow ring-1 ring-black/5 transition group-hover:opacity-100 hover:text-[var(--ink)] focus:opacity-100"><Pencil size={14} /></button>}
       </div>
       {/* ขนาดกล่อง (web only): the row the sheet leaves under the photo · hidden with the ซ่อนขนาดกล่อง toggle */}

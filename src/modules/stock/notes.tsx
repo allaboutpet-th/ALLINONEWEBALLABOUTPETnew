@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Loader2, Palette, Power, StickyNote } from 'lucide-react';
 import { Modal } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
@@ -141,12 +141,15 @@ export function NotesProvider({ on, children }: { on: boolean; children: React.R
     setOffs((m) => { const c = new Map(m); if (v) c.set(p, { reason: v.reason.trim(), at, by: v.by }); else c.delete(p); return c; });
   }, []);
   const colorOf = useCallback((k: string) => colors[k] ?? '', [colors]);
+  // The colour shows at once; the save follows. Always built from the latest colours (a ref), so quick picks never overwrite each other,
+  // and a failed save puts the old colour back and tells the person why.
+  const colorsRef = useRef(colors); colorsRef.current = colors;
   const setColor = useCallback(async (k: string, hex: string) => {
-    const next = { ...colors }; if (hex) next[k] = hex; else delete next[k];
+    const before = colorsRef.current, next = { ...before }; if (hex) next[k] = hex; else delete next[k];
+    colorsRef.current = next; setColors(next);
     const { error } = await supabase.from('app_settings').upsert({ key: COLOR_KEY, value: JSON.stringify(next), updated_at: new Date().toISOString() });
-    if (error) throw new Error(error.message);
-    setColors(next);
-  }, [colors]);
+    if (error) { colorsRef.current = before; setColors(before); throw new Error(error.message); }
+  }, []);
   const saveBox = useCallback(async (p: string, v: Box) => {
     const empty = !boxText(v) && !v.formula.trim() && v.ord == null;
     const { error } = await supabase.from('products').update({ box_size: empty ? null : JSON.stringify(v) }).eq('id', p);
