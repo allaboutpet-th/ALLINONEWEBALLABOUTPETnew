@@ -84,6 +84,9 @@ export function StockSheet() {
 
   const vb = view || null;
   const companies = useMemo(() => [...new Set(items.map((i) => i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => a.localeCompare(b, 'th')), [items]);
+  const coCount = useMemo(() => { const m = new Map<string, number>(); for (const i of items) { const k = i.brand || 'ไม่ระบุบริษัท'; m.set(k, (m.get(k) ?? 0) + 1); } return m; }, [items]);
+  /** A company's colour: the one staff picked, else one of the palette colours chosen from its name so neighbours differ. */
+  const coColor = (n: string) => notesApi?.colorOf(`co:${n}`) || BLOCK_COLORS[[...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 8];
   const base = useMemo(() => (dq.trim() ? search(items, dq) : items).filter((i) => !company || (i.brand || 'ไม่ระบุบริษัท') === company), [items, dq, company]);
   const counts = useMemo(() => {
     const c: Record<Status, number> = { all: base.length, neg: 0, out: 0, low: 0, ok: 0, off: 0 };
@@ -243,9 +246,9 @@ export function StockSheet() {
   const cols = 3 + (prices ? 5 : 0) + branchList.length + 3;
 
   return (
-    <div className="space-y-3 pb-8">
+    <div className="space-y-2 pb-4">
       {/* Toolbar: the search row stays under the pinned tabs (57px header + 60px tabs + gap) while scrolling */}
-      <div className="sticky top-[calc(env(safe-area-inset-top)+121px)] z-30 -mx-1 rounded-2xl bg-[var(--surface)]/95 p-2.5 sm:p-3 sm:px-4 shadow-sm ring-1 ring-inset ring-[var(--line)] backdrop-blur">
+      <div className="sticky top-[calc(env(safe-area-inset-top)+117px)] z-30 rounded-2xl bg-[var(--surface)] p-2 shadow-sm ring-1 ring-inset ring-[var(--line)]">
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl bg-[var(--bg)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
             <Search size={18} className="shrink-0 text-[var(--ink-3)]" />
@@ -255,10 +258,6 @@ export function StockSheet() {
           </label>
           {/* phone: the three pickers share one row so the pinned bar stays short */}
           <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:w-auto sm:flex-1 sm:gap-2">
-          <select value={company} onChange={(e) => setCompany(e.target.value)} aria-label="บริษัท" className="h-10 min-w-0 truncate pl-2 pr-7 text-xs sm:h-11 sm:pl-3 sm:text-sm max-w-[220px] flex-1 basis-40 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]">
-            <option value="">ทุกบริษัท ({companies.length})</option>
-            {companies.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
           <select value={view} onChange={(e) => setView(e.target.value)} aria-label="ดูสาขา" className="h-10 min-w-0 truncate pl-2 pr-7 text-xs sm:h-11 sm:pl-3 sm:text-sm flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
             <option value="">ดูทุกสาขา</option>
             {branchList.map((b) => <option key={b.id} value={b.id}>สาขา {b.name}</option>)}
@@ -335,7 +334,7 @@ export function StockSheet() {
             return (
               <section key={g.name} id={`stk-grp-${groups.indexOf(g)}`} className="scroll-mt-[210px]">
                 <div onDragOver={(e) => { if (drag) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (drag) place(drag, g.name, null); }}>
-                <BlockHeader color={notesApi?.colorOf(`co:${g.name}`) || '#8E7CC3'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`co:${g.name}`, c)}>
+                <BlockHeader color={coColor(g.name)} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`co:${g.name}`, c)}>
                   <button onClick={() => setClosed((st) => { const n = new Set(st); if (n.has(g.name)) n.delete(g.name); else n.add(g.name); return n; })} className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left text-base font-black">
                     <ChevronDown size={18} className={`shrink-0 transition-transform ${isClosed ? '-rotate-90' : ''}`} /><span className="truncate">บริษัท {g.name}</span>
                     <span className="num ml-auto shrink-0 text-sm font-semibold opacity-85">{g.rows.length} รายการ · {num(g.rows.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span>
@@ -436,16 +435,6 @@ export function StockSheet() {
 
       {/* Quick moves: a floating column at the bottom right (above the phone's bottom bar) */}
       <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+92px)] right-3 z-40 flex flex-col items-end gap-1.5 lg:bottom-6 lg:right-6">
-        {jumpOpen && (
-          <div className="mb-1 max-h-[55vh] w-64 overflow-auto rounded-2xl bg-[var(--surface)] p-1 shadow-xl ring-1 ring-[var(--line)]">
-            <p className="px-3 py-2 text-xs font-bold text-[var(--ink-3)]">ไปที่บริษัท</p>
-            {groups.map((g, gi) => (
-              <button key={g.name} onClick={() => jump(gi)} className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-[var(--bg)]">
-                <span className="truncate font-semibold text-[var(--ink)]">{g.name}</span><span className="num shrink-0 text-xs text-[var(--ink-3)]">{g.rows.length}</span>
-              </button>
-            ))}
-          </div>
-        )}
         {layout === 'rows' && (
           <div className="flex gap-1.5">
             <button onClick={() => side(-400)} aria-label="เลื่อนซ้าย" title="เลื่อนตารางไปซ้าย" className={fab}><ChevronLeft size={20} /></button>
@@ -453,11 +442,10 @@ export function StockSheet() {
           </div>
         )}
         <button onClick={toTop} aria-label="ขึ้นบนสุด" title="ขึ้นบนสุด" className={fab}><ArrowUpToLine size={19} /></button>
-        <button onClick={() => setJumpOpen((o) => !o)} aria-label="ไปที่บริษัท" title="ไปที่บริษัท" className={`${fab} ${jumpOpen ? '!bg-[var(--ink)] !text-[var(--surface)]' : ''}`}><Building2 size={19} /></button>
         <button onClick={toEnd} aria-label="ลงล่างสุด" title="ลงล่างสุด" className={fab}><ArrowDownToLine size={19} /></button>
       </div>
 
-      {groups.length > 1 && <CompanyBar groups={groups} onJump={jump} />}
+      <CompanyTabs companies={companies} counts={coCount} total={items.length} value={company} onPick={setCompany} colorOf={coColor} />
 
       {finding && <ImageFinder onClose={() => setFinding(false)} />}
       {importing && <HistoryImport onClose={() => setImporting(false)} />}
@@ -734,25 +722,34 @@ function BlockHeader({ color, canPick, onPick, small, children }: { color: strin
   );
 }
 
-/** Company tabs pinned to the bottom of the screen: ◀ [company] [company] … ▶ — tap one to jump to that company. */
-function CompanyBar({ groups, onJump }: { groups: { name: string; rows: unknown[] }[]; onJump: (gi: number) => void }) {
+/** Excel-style sheet tabs pinned to the bottom: first "ทั้งหมด", then one coloured tab per company. A tab shows only that company. */
+function CompanyTabs({ companies, counts, total, value, onPick, colorOf }: { companies: string[]; counts: Map<string, number>; total: number; value: string; onPick: (c: string) => void; colorOf: (n: string) => string }) {
   const box = useRef<HTMLDivElement>(null);
-  const [on, setOn] = useState(0);
-  const by = (d: number) => box.current?.scrollBy({ left: d, behavior: 'smooth' });
-  const arrow = 'grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--bg)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]';
+  const by = (d: number) => {
+    const el = box.current; if (!el) return;
+    const from = el.scrollLeft, t0 = performance.now();
+    const step = (t: number) => { const k = Math.min(1, (t - t0) / 180); el.scrollLeft = from + d * (1 - (1 - k) * (1 - k)); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  };
+  useEffect(() => { box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [value]);
+  const arrow = 'grid h-10 w-9 shrink-0 place-items-center bg-[var(--surface)] text-[var(--ink-2)] hover:bg-[var(--bg)]';
   return (
-    <div className="pointer-events-none sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 mt-3 lg:bottom-2">
-      <div className="pointer-events-auto mx-auto flex max-w-full items-center gap-1.5 rounded-2xl bg-[var(--surface)]/95 p-1.5 shadow-lg ring-1 ring-[var(--line)] backdrop-blur lg:mr-16">
-        <button onClick={() => by(-320)} aria-label="เลื่อนซ้าย" className={arrow}><ChevronLeft size={18} /></button>
-        <div ref={box} role="tablist" aria-label="เลือกบริษัท" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {groups.map((g, gi) => (
-            <button key={g.name} role="tab" aria-selected={gi === on} onClick={() => { setOn(gi); onJump(gi); }}
-              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm font-bold ${gi === on ? 'bg-[var(--ink)] text-[var(--surface)]' : 'bg-[var(--bg)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]'}`}>
-              <span className="max-w-[160px] truncate">{g.name}</span><span className="num text-[11px] opacity-70">{g.rows.length}</span>
-            </button>
-          ))}
+    <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 -mx-1.5 border-t-2 border-[var(--line)] bg-[var(--surface)] lg:-mx-2 lg:bottom-0">
+      <div className="flex items-stretch">
+        <button onClick={() => by(-400)} aria-label="เลื่อนซ้าย" className={arrow}><ChevronLeft size={18} /></button>
+        <div ref={box} role="tablist" aria-label="เลือกบริษัท" className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {[{ name: '', label: 'ทั้งหมด', n: total, color: '#334155' }, ...companies.map((c) => ({ name: c, label: c, n: counts.get(c) ?? 0, color: colorOf(c) }))].map((t) => {
+            const on = value === t.name;
+            return (
+              <button key={t.name || 'all'} role="tab" aria-selected={on} onClick={() => onPick(t.name)}
+                className="flex h-10 shrink-0 items-center gap-1.5 border-r border-[var(--line)] px-3.5 text-sm"
+                style={on ? { background: t.color, color: inkOn(t.color), fontWeight: 800 } : { background: `color-mix(in srgb, ${t.color} 16%, var(--surface))`, color: 'var(--ink)', borderTop: `3px solid ${t.color}`, fontWeight: 600 }}>
+                <span className="max-w-[180px] truncate">{t.label}</span><span className="num text-[11px] opacity-70">{t.n}</span>
+              </button>
+            );
+          })}
         </div>
-        <button onClick={() => by(320)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
+        <button onClick={() => by(400)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
       </div>
     </div>
   );

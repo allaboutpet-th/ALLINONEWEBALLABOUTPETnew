@@ -106,18 +106,10 @@ export function Stock() {
       <StockCtx.Provider value={api}>
       <SheetSyncCtx.Provider value={sheetSync}>
       <NotesProvider on={!demo && !loading}>
-        <div className="space-y-4">
-          <header className="flex items-center gap-3">
-            <span className="mr-auto" />
-            <PresenceChips people={room.people} meId={user?.id} />
-            <button onClick={() => { setLoading(true); reload(); }} aria-label="โหลดใหม่" className="grid h-10 w-10 place-items-center rounded-xl text-[var(--ink-3)] hover:bg-[var(--surface)] hover:text-[var(--ink)]">
-              <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
-            </button>
-          </header>
-
+        <div className="space-y-2">
           {/* Tabs: pinned under the page header (57px) so switching never needs scrolling back up · 60px tall with its padding */}
-          <div className="sticky top-[calc(env(safe-area-inset-top)+57px)] z-40 -mx-2 bg-[var(--bg)]/90 px-2 py-1 backdrop-blur">
-          <nav role="tablist" aria-label="เมนูสต็อก" className="grid grid-cols-5 gap-1 sm:max-w-3xl rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
+          <div className="sticky top-[calc(env(safe-area-inset-top)+57px)] z-40 -mx-1.5 flex items-center gap-2 bg-[var(--bg)] px-1.5 py-1 lg:-mx-2 lg:px-2">
+          <nav role="tablist" aria-label="เมนูสต็อก" className="grid min-w-0 flex-1 grid-cols-5 gap-1 sm:max-w-3xl rounded-2xl bg-[var(--surface)] p-1 ring-1 ring-inset ring-[var(--line)]">
             {TABS.map((t) => {
               const on = t.key === tab;
               return (
@@ -129,6 +121,11 @@ export function Stock() {
               );
             })}
           </nav>
+          <span className="ml-auto" />
+          <span className="hidden md:block"><PresenceChips people={room.people} meId={user?.id} /></span>
+          <button onClick={() => { setLoading(true); reload(); }} aria-label="โหลดใหม่" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[var(--ink-3)] hover:bg-[var(--surface)] hover:text-[var(--ink)]">
+            <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
+          </button>
           </div>
 
           {demo && (

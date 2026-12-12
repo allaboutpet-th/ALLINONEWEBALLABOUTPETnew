@@ -211,7 +211,9 @@ export function Layout({
         transition={{ duration: 0.22, ease: 'easeOut' }}
         className={isTab
           ? `mx-auto max-w-screen-sm pb-[calc(96px+env(safe-area-inset-bottom))] lg:px-6 lg:pb-10 lg:pt-6 ${current === 'home' ? 'lg:max-w-6xl' : 'lg:max-w-3xl'}`
-          : 'mx-auto max-w-5xl px-4 py-4 pb-[calc(24px+env(safe-area-inset-bottom))] lg:max-w-7xl lg:px-8 lg:py-6'}
+          : current === 'stock'
+            ? 'w-full px-1.5 py-2 pb-[calc(24px+env(safe-area-inset-bottom))] lg:px-2 lg:py-3'
+            : 'mx-auto max-w-5xl px-4 py-4 pb-[calc(24px+env(safe-area-inset-bottom))] lg:max-w-7xl lg:px-8 lg:py-6'}
       >
         {children}
       </motion.main>
