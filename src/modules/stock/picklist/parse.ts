@@ -222,6 +222,11 @@ function parseShopee(items: Parameters<typeof pageLines>[0], prev?: ShopeeHeader
   for (const block of blocks) {
     const first = block[0];
     const name = joinCol(block, 2);
+    // A tight column gap can leave the quantity glued to the end of the option text ("RENAL WITH FISH 1"): move it back to the qty column
+    if (block.some((l) => /^[\d,]+$/.test(l[5]))) for (const l of block) {
+      const m = !l[5] && l[3] ? l[4].match(/^(.*\S)\s+(\d{1,3})$/) : null;
+      if (m) { l[4] = m[1]; l[5] = m[2]; }
+    }
     const isQty = (l: SCells) => /^[\d,]+$/.test(l[5]) && Number(l[5].replace(/,/g, '')) > 0;
     // One PDF row can hold several sold options (e.g. a basket "RENAL LOAF ×3 + RENAL WITH FISH ×1"): each has its own SKU / option / qty line.
     const starts = block.map((l, i) => (isQty(l) ? i : -1)).filter((i) => i >= 0);
