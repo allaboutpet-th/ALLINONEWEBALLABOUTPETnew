@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Loader2, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
@@ -7,7 +7,8 @@ import type { DailyOrderLog } from '../types';
 import { ALLABOUT, BUDDY, PINK, blankFrom, carrierCount, dayList, dayTotal, defaultDay, TH_MONTH_LONG, monthName, platColor, rowSum, tableSum, thDay, type Day } from './model';
 
 type Status = { kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string };
-type Patch = (fn: (d: Day) => Day) => void;
+/** Change one day; with `layout` the change is to the sheet itself (names, rows, columns) and later empty days follow it. */
+type Patch = (fn: (d: Day) => Day, layout?: boolean) => void;
 
 const fromLog = (l: DailyOrderLog): Day & { auto: boolean } => {
   const pd = (l.platform_data ?? {}) as { sections?: Day['sections']; auto?: boolean };
@@ -94,8 +95,12 @@ export function MonthSheet({ ym, canEdit, onStatus }: { ym: string; canEdit: boo
 
   const patchers = useMemo(() => {
     const m: Record<string, Patch> = {};
-    for (const d of dayList(ym)) m[d] = (fn) => {
-      setDays((all) => ({ ...all, [d]: { ...(fn(all[d]) as Day & { auto: boolean }), auto: all[d].auto } }));
+    for (const d of dayList(ym)) m[d] = (fn, layout) => {
+      setDays((all) => {
+        const next = { ...all, [d]: { ...(fn(all[d]) as Day & { auto: boolean }), auto: all[d].auto } };
+        if (layout) for (const x of Object.keys(all)) if (x > d && !all[x].id && !dayTotal(all[x])) next[x] = { ...blankFrom(next[d], x), id: null, auto: true };
+        return next;
+      });
       const t = timers.current.get(d);
       if (t) window.clearTimeout(t);
       timers.current.set(d, window.setTimeout(() => { timers.current.delete(d); void save(d); }, 700));
@@ -278,16 +283,59 @@ const CARRIER_COLOR: [RegExp, string][] = [
 ];
 const carrierBg = (n: string) => CARRIER_COLOR.find(([re]) => re.test(n.trim()))?.[1] ?? PINK;
 
+/**
+ * A name in the sheet that can be typed over like an Excel cell (click, type, Enter).
+ * Emptying it removes that row / column / table after a confirm.
+ */
+const EditText = ({ v, on, canEdit, label, onRemove, className = '' }: { v: string; on: (s: string) => void; canEdit: boolean; label: string; onRemove?: () => void; className?: string }) => {
+  if (!canEdit) return <>{v}</>;
+  return (
+    <span key={v} role="textbox" tabIndex={0} contentEditable suppressContentEditableWarning aria-label={label} title="คลิกเพื่อแก้ชื่อ · ลบข้อความทั้งหมดเพื่อลบ"
+      onFocus={(e) => { const r = document.createRange(); r.selectNodeContents(e.currentTarget); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(r); }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+        if (e.key === 'Escape') { e.currentTarget.textContent = v; e.currentTarget.blur(); }
+      }}
+      onBlur={(e) => {
+        const t = (e.currentTarget.textContent ?? '').replace(/\s+/g, ' ').trim();
+        if (t === v) return;
+        if (!t) {
+          if (onRemove && window.confirm(`ลบ "${v}" ออกจากตาราง?`)) onRemove();
+          else e.currentTarget.textContent = v;
+          return;
+        }
+        on(t);
+      }}
+      className={`block min-h-[1.2em] cursor-text rounded-sm outline-none hover:bg-white/50 focus:bg-white focus:ring-2 focus:ring-emerald-600 ${className}`}>{v}</span>
+  );
+};
+const AddBtn = ({ children, onClick, className = '' }: { children: ReactNode; onClick: () => void; className?: string }) => (
+  <button type="button" onClick={onClick}
+    className={`ob-add inline-flex items-center gap-0.5 rounded border border-dashed border-slate-500/60 bg-white/60 px-1.5 text-[11px] font-bold text-slate-600 hover:border-emerald-600 hover:bg-white hover:text-emerald-700 ${className}`}>
+    <Plus size={11} />{children}
+  </button>
+);
+const uid = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+const ask = (q: string) => (window.prompt(q) ?? '').trim();
+
 /** One day, laid out like the file: all platforms in one sheet on the left, totals · carriers · print checks on the right. */
 const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: { day: Day & { auto: boolean }; today: boolean; canEdit: boolean; patch: Patch; people: string[] }) {
   const total = dayTotal(day);
   const cols = Math.max(1, ...day.sections.flatMap((s) => s.tables.map((t) => t.data.carriers.length)));
+  type Sec = Day['sections'][number];
+  type Tab = Sec['tables'][number];
   const setCount = (si: number, ti: number, xi: number, ci: number, n: number) => patch((d) => ({
     ...d, sections: d.sections.map((s, a) => a !== si ? s : { ...s, tables: s.tables.map((t, b) => b !== ti ? t : { ...t, data: { ...t.data, stores: t.data.stores.map((x, c) => c !== xi ? x : { ...x, counts: x.counts.map((v, k) => k === ci ? n : v) }) } }) }),
   }));
   const setCheck = (i: number, v: Partial<Day['printChecks'][number]>) => patch((d) => ({ ...d, printChecks: d.printChecks.map((x, k) => k === i ? { ...x, ...v } : x) }));
+  // ---- layout edits (names, rows, columns); later empty days of the month follow ----
+  const editSec = (si: number, fn: (s: Sec) => Sec | null) => patch((d) => ({ ...d, sections: d.sections.flatMap((s, a) => { if (a !== si) return [s]; const r = fn(s); return r ? [r] : []; }) }), true);
+  const editTab = (si: number, ti: number, fn: (t: Tab) => Tab | null) => editSec(si, (s) => { const tables = s.tables.flatMap((t, b) => { if (b !== ti) return [t]; const r = fn(t); return r ? [r] : []; }); return tables.length ? { ...s, tables } : null; });
+  const newTable = (name: string, like?: Tab): Tab => ({ name, data: { carriers: like ? [...like.data.carriers] : ['ขนส่ง 1'], stores: (like?.data.stores ?? [{ id: '', name: 'ร้านใหม่', counts: [] }]).map((x) => ({ id: uid('s'), name: x.name, counts: Array((like?.data.carriers.length ?? 1)).fill(0) as number[] })) } });
+  const addPlatform = () => { const n = ask('ชื่อแพลตฟอร์มใหม่ (เช่น Facebook)'); if (n) patch((d) => ({ ...d, sections: [...d.sections, { name: n, color: 'bg-slate-500', tables: [newTable('ขนส่ง')] }] }), true); };
+
   return (
-    <section id={`ob-${day.date}`} className={`ob-day w-max scroll-mt-24 ${today ? 'outline outline-[3px] outline-offset-2 outline-[var(--brand)]' : ''}`}>
+    <section id={`ob-${day.date}`} className={`ob-day w-max scroll-mt-40 ${today ? 'outline outline-[3px] outline-offset-2 outline-[var(--brand)]' : ''}`}>
       {/* date bar across the whole day */}
       <div className="border border-b-0 border-slate-400 text-center" style={{ background: PINK }}>
         <p className="py-0.5 text-[15px] font-black">วันที่</p>
@@ -295,52 +343,83 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
       </div>
       <div className="flex items-stretch">
         {/* every platform in one sheet; the platform name runs down its whole block */}
-        <table className="ob-grid ob-tight">
-          <tbody>
-            {day.sections.map((s, si) => {
-              const c = platColor(s.name);
-              const span = s.tables.reduce((a, t) => a + 2 + t.data.stores.length, 0);
-              const wide = Math.max(...s.tables.map((t) => t.data.carriers.length));
-              return s.tables.map((t, ti) => {
-                const n = t.data.carriers.length, one = n === 1;
-                const fill = (k: number, head: boolean) => (head ? <th key={`p${k}`} /> : <td key={`p${k}`} style={{ background: n < wide ? '#999' : c.cell }} />);
-                const pad = (head: boolean) => (one ? [] : Array.from({ length: cols - n }, (_, k) => fill(k, head)));
-                return [
-                  <tr key={`h${si}-${ti}`} style={{ background: c.head }}>
-                    {ti === 0 && <th rowSpan={span} className="w-24 text-[15px]">{s.name}</th>}
-                    <th rowSpan={2} className="w-28">ร้านค้า</th>
-                    <th colSpan={cols}>{one ? t.name : /^ขนส่ง$/.test(t.name) ? 'ขนส่ง' : t.name}</th>
-                    <th rowSpan={2} className="w-16">รวมออเดอร์ร้าน</th>
-                    <th rowSpan={2} className="w-24">{s.name} {t.name.replace(/[\d.:\-]+น?\.?$/, '').replace(/^ขนส่ง$/, '').trim()} รวม</th>
-                  </tr>,
-                  <tr key={`c${si}-${ti}`} style={{ background: c.head }}>
-                    {t.data.carriers.map((name, k) => <th key={k} colSpan={one ? cols : 1} className={`w-[92px] ${/delivery/i.test(name) ? (/spx\)/i.test(name) ? 'text-red-600' : 'text-blue-700') : ''}`}>{name}</th>)}
-                    {pad(true)}
-                  </tr>,
-                  ...t.data.stores.map((x, xi) => (
-                    <tr key={`${si}-${ti}-${x.id}`}>
-                      <td style={{ background: c.head }} className="text-center font-bold">{x.name}</td>
-                      {x.counts.map((v, ci) => <NumCell key={ci} v={v} span={one ? cols : undefined} bg={c.cell} canEdit={canEdit} label={`${day.date} ${s.name} ${x.name} ${t.data.carriers[ci]}`} on={(v2) => setCount(si, ti, xi, ci, v2)} />)}
-                      {pad(false)}
-                      <td style={{ background: c.cell }} className="text-center font-bold tabular-nums">{rowSum(x.counts)}</td>
-                      {xi === 0 && <td rowSpan={t.data.stores.length} style={{ background: c.head }} className="text-center align-middle text-[22px] font-black tabular-nums">{tableSum(t)}</td>}
-                    </tr>
-                  )),
-                ];
-              });
-            })}
-          </tbody>
-        </table>
+        <div className="flex flex-col">
+          <table className="ob-grid ob-tight">
+            <tbody>
+              {day.sections.map((s, si) => {
+                const c = platColor(s.name);
+                const span = s.tables.reduce((a, t) => a + 2 + t.data.stores.length + (canEdit ? 1 : 0), 0);
+                const wide = Math.max(...s.tables.map((t) => t.data.carriers.length));
+                return s.tables.map((t, ti) => {
+                  const n = t.data.carriers.length, one = n === 1;
+                  const fill = (k: number, head: boolean) => (head ? <th key={`p${k}`} /> : <td key={`p${k}`} style={{ background: n < wide ? '#999' : c.cell }} />);
+                  const pad = (head: boolean) => (one ? [] : Array.from({ length: cols - n }, (_, k) => fill(k, head)));
+                  return [
+                    <tr key={`h${si}-${ti}`} style={{ background: c.head }}>
+                      {ti === 0 && (
+                        <th rowSpan={span} className="w-24 text-[15px]">
+                          <EditText v={s.name} canEdit={canEdit} label="ชื่อแพลตฟอร์ม" on={(v) => editSec(si, (x) => ({ ...x, name: v }))} onRemove={() => editSec(si, () => null)} />
+                          {canEdit && <AddBtn className="mt-2" onClick={() => { const nm = ask(`ชื่อตารางใหม่ของ ${s.name} (เช่น ( Drop OFF ))`); if (nm) editSec(si, (x) => ({ ...x, tables: [...x.tables, newTable(nm, x.tables[x.tables.length - 1])] })); }}>ตาราง</AddBtn>}
+                        </th>
+                      )}
+                      <th rowSpan={2} className="w-28">ร้านค้า</th>
+                      <th colSpan={cols}>
+                        <span className="flex items-center justify-center gap-2">
+                          <EditText v={t.name} canEdit={canEdit} label={`ชื่อตาราง ${s.name}`} on={(v) => editTab(si, ti, (x) => ({ ...x, name: v }))} onRemove={() => editTab(si, ti, () => null)} />
+                          {canEdit && <AddBtn onClick={() => { const nm = ask('ชื่อขนส่งใหม่ (คอลัมน์)'); if (nm) editTab(si, ti, (x) => ({ ...x, data: { carriers: [...x.data.carriers, nm], stores: x.data.stores.map((y) => ({ ...y, counts: [...y.counts, 0] })) } })); }}>ขนส่ง</AddBtn>}
+                        </span>
+                      </th>
+                      <th rowSpan={2} className="w-16">รวมออเดอร์ร้าน</th>
+                      <th rowSpan={2} className="w-24">{s.name} {t.name.replace(/[\d.:-]+น?\.?$/, '').replace(/^ขนส่ง$/, '').trim()} รวม</th>
+                    </tr>,
+                    <tr key={`c${si}-${ti}`} style={{ background: c.head }}>
+                      {t.data.carriers.map((name, k) => (
+                        <th key={k} colSpan={one ? cols : 1} className={`w-[92px] ${/delivery/i.test(name) ? (/spx\)/i.test(name) ? 'text-red-600' : 'text-blue-700') : ''}`}>
+                          <EditText v={name} canEdit={canEdit} label={`ชื่อขนส่ง ${t.name}`}
+                            on={(v) => editTab(si, ti, (x) => ({ ...x, data: { ...x.data, carriers: x.data.carriers.map((q, j) => j === k ? v : q) } }))}
+                            onRemove={n > 1 ? () => editTab(si, ti, (x) => ({ ...x, data: { carriers: x.data.carriers.filter((_, j) => j !== k), stores: x.data.stores.map((y) => ({ ...y, counts: y.counts.filter((_, j) => j !== k) })) } })) : undefined} />
+                        </th>
+                      ))}
+                      {pad(true)}
+                    </tr>,
+                    ...t.data.stores.map((x, xi) => (
+                      <tr key={`${si}-${ti}-${x.id}`}>
+                        <td style={{ background: c.head }} className="text-center font-bold">
+                          <EditText v={x.name} canEdit={canEdit} label={`ชื่อร้าน ${s.name}`}
+                            on={(v) => editTab(si, ti, (q) => ({ ...q, data: { ...q.data, stores: q.data.stores.map((y, j) => j === xi ? { ...y, name: v } : y) } }))}
+                            onRemove={t.data.stores.length > 1 ? () => editTab(si, ti, (q) => ({ ...q, data: { ...q.data, stores: q.data.stores.filter((_, j) => j !== xi) } })) : undefined} />
+                        </td>
+                        {x.counts.map((v, ci) => <NumCell key={ci} v={v} span={one ? cols : undefined} bg={c.cell} canEdit={canEdit} label={`${day.date} ${s.name} ${x.name} ${t.data.carriers[ci]}`} on={(v2) => setCount(si, ti, xi, ci, v2)} />)}
+                        {pad(false)}
+                        <td style={{ background: c.cell }} className="text-center font-bold tabular-nums">{rowSum(x.counts)}</td>
+                        {xi === 0 && <td rowSpan={t.data.stores.length + (canEdit ? 1 : 0)} style={{ background: c.head }} className="text-center align-middle text-[22px] font-black tabular-nums">{tableSum(t)}</td>}
+                      </tr>
+                    )),
+                    ...(canEdit ? [
+                      <tr key={`a${si}-${ti}`}>
+                        <td className="!py-0.5 text-center" style={{ background: c.cell }}>
+                          <AddBtn onClick={() => { const nm = ask(`ชื่อร้านใหม่ใน ${s.name} ${t.name}`); if (nm) editTab(si, ti, (q) => ({ ...q, data: { ...q.data, stores: [...q.data.stores, { id: uid('s'), name: nm, counts: q.data.carriers.map(() => 0) }] } })); }}>ร้าน</AddBtn>
+                        </td>
+                        <td colSpan={cols + 1} style={{ background: c.cell }} />
+                      </tr>,
+                    ] : []),
+                  ];
+                });
+              })}
+            </tbody>
+          </table>
+          {canEdit && <div className="border-x border-b border-slate-400 bg-slate-50 p-1"><AddBtn onClick={addPlatform}>แพลตฟอร์ม</AddBtn></div>}
+        </div>
 
         {/* right side, glued to the sheet like columns J–M */}
-        <div className="flex flex-col border-y border-r border-slate-400" style={{ background: PINK }}>
-          <div className="flex flex-1 items-stretch">
+        <div className="flex flex-col self-start border-y border-r border-slate-400" style={{ background: PINK }}>
+          <div className="flex items-stretch">
             <div className="flex w-40 flex-col border-r border-slate-400 text-center" style={{ background: '#FFEAFD' }}>
               <p className="border-b border-slate-400 px-2 py-3 text-[15px] font-black" style={{ background: PINK }}>ออเดอร์รวมทั้งหมด</p>
               <p className="grid flex-1 place-items-center text-[44px] font-black leading-none tabular-nums">{total.toLocaleString()}</p>
               <p className="border-t border-slate-400 py-3 text-[18px] font-black" style={{ background: PINK }}>ออเดอร์</p>
             </div>
-            <table className="ob-grid ob-tight self-start">
+            <table className="ob-grid ob-tight">
               <thead><tr style={{ background: PINK }}><th className="w-44">ขนส่ง</th><th className="w-24">จำนวนออเดอร์</th><th className="w-16">ขนส่งเข้ารับแล้ว</th></tr></thead>
               <tbody>
                 {day.carriers.map((c, i) => {
@@ -348,7 +427,11 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
                   const bg = carrierBg(c.name);
                   return (
                     <tr key={c.id} style={{ background: bg }}>
-                      <td className={`!whitespace-normal py-1.5 font-semibold ${/^ส่งด่วน/.test(c.name) ? 'text-blue-700' : ''}`}>{c.name}</td>
+                      <td className={`!whitespace-normal py-1.5 font-semibold ${/^ส่งด่วน/.test(c.name) ? 'text-blue-700' : ''}`}>
+                        <EditText v={c.name} canEdit={canEdit} label="ชื่อขนส่ง"
+                          on={(v) => patch((d) => ({ ...d, carriers: d.carriers.map((x, k) => k === i ? { ...x, name: v } : x) }), true)}
+                          onRemove={() => patch((d) => ({ ...d, carriers: d.carriers.filter((_, k) => k !== i) }), true)} />
+                      </td>
                       {auto !== null || !canEdit
                         ? <td className="text-center text-[15px] font-black tabular-nums" title={auto !== null ? 'คำนวณจากตารางร้านค้า' : undefined}>{auto ?? c.count}</td>
                         : <NumCell v={c.count} bg={bg} canEdit label={`${day.date} ${c.name}`} on={(v) => patch((d) => ({ ...d, carriers: d.carriers.map((x, k) => k === i ? { ...x, count: v } : x) }))} />}
@@ -360,6 +443,11 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
                     </tr>
                   );
                 })}
+                {canEdit && (
+                  <tr style={{ background: '#FFEAFD' }}><td colSpan={3} className="!py-0.5">
+                    <AddBtn onClick={() => { const nm = ask('ชื่อขนส่งใหม่'); if (nm) patch((d) => ({ ...d, carriers: [...d.carriers, { id: uid('c'), name: nm, count: 0, picked_up: false }] }), true); }}>ขนส่ง</AddBtn>
+                  </td></tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -368,7 +456,11 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
             <tbody>
               {day.printChecks.map((p, i) => (
                 <tr key={p.id} style={{ background: PINK }}>
-                  <td className="!whitespace-normal !px-2 py-1.5 text-[12px] font-bold leading-tight">{p.label}</td>
+                  <td className="!whitespace-normal !px-2 py-1.5 text-[12px] font-bold leading-tight">
+                    <EditText v={p.label} canEdit={canEdit} label="ชื่อรายการตรวจ"
+                      on={(v) => patch((d) => ({ ...d, printChecks: d.printChecks.map((x, k) => k === i ? { ...x, label: v } : x) }), true)}
+                      onRemove={() => patch((d) => ({ ...d, printChecks: d.printChecks.filter((_, k) => k !== i) }), true)} />
+                  </td>
                   <td className="!p-1">
                     <input disabled={!canEdit} defaultValue={showStamp(p.timestamp)} key={p.timestamp} placeholder="วัน/เดือน/ปี, ชม:นาที" aria-label={`${p.label} เวลา`}
                       onBlur={(e) => {
@@ -402,6 +494,11 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
                   </td>
                 </tr>
               ))}
+              {canEdit && (
+                <tr style={{ background: '#FFEAFD' }}><td colSpan={4} className="!py-0.5">
+                  <AddBtn onClick={() => { const nm = ask('ชื่อรายการตรวจใหม่ (เช่น ปริ้นออเดอร์ รอบเย็น)'); if (nm) patch((d) => ({ ...d, printChecks: [...d.printChecks, { id: uid('p'), label: nm, timestamp: '', done: false, responsible: '' }] }), true); }}>รายการตรวจ</AddBtn>
+                </td></tr>
+              )}
             </tbody>
           </table>
         </div>
