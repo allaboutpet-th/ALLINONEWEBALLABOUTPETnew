@@ -179,20 +179,14 @@ export function applyWithdraw(items: SItem[], branch: string, lines: WithdrawLin
 
 // ---------- database ----------
 
-/** All rows of a table: the first page also says how many rows there are, the rest are fetched at the same time. */
 async function all<T>(table: string, cols: string, f: (q: any) => any = (q) => q): Promise<T[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
-  const page = (from: number, count?: 'exact') => f(supabase.from(table).select(cols, count ? { count } : undefined)).range(from, from + 999);
-  const first = await page(0, 'exact');
-  if (first.error) throw new Error(first.error.message);
-  const rows: T[] = [...(first.data as T[])];
-  const total: number = first.count ?? rows.length;
-  const rest = await Promise.all(Array.from({ length: Math.max(0, Math.ceil(total / 1000) - 1) }, async (_, k) => {
-    const r = await page((k + 1) * 1000);
-    if (r.error) throw new Error(r.error.message);
-    return r.data as T[];
-  }));
-  for (const r of rest) rows.push(...r);
-  return rows;
+  const rows: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await f(supabase.from(table).select(cols)).range(from, from + 999);
+    if (error) throw new Error(error.message);
+    rows.push(...(data as T[]));
+    if (!data || data.length < 1000) return rows;
+  }
 }
 
 interface LotRow { id: string; product_id: string; branch_id: string | null; lot_number: string | null; quantity: number; cost_price: number; sell_price: number; price_storefront: number | null; price_shopee: number | null; price_tiktok: number | null; price_lazada: number | null; price_line: number | null; expiry_date: string | null; created_at: string }
@@ -200,9 +194,9 @@ interface LotRow { id: string; product_id: string; branch_id: string | null; lot
 export async function loadStock(): Promise<SItem[]> {
   const [products, lots, images] = await Promise.all([
     all<{ id: string; name: string; brand: string | null; category: string | null; sku: string | null; barcode: string | null; image_url: string | null; base_unit: string; min_stock_alert: number }>(
-      'products', 'id, name, brand, category, sku, barcode, image_url, base_unit, min_stock_alert', (q) => q.neq('status', 'inactive').order('name').order('id')),
-    all<LotRow>('lots', 'id, product_id, branch_id, lot_number, quantity, cost_price, sell_price, price_storefront, price_shopee, price_tiktok, price_lazada, price_line, expiry_date, created_at', (q) => q.eq('is_active', true).order('id')),
-    all<{ product_id: string; url: string }>('product_images', 'product_id, url', (q) => q.order('sort_order').order('id')),
+      'products', 'id, name, brand, category, sku, barcode, image_url, base_unit, min_stock_alert', (q) => q.neq('status', 'inactive').order('name')),
+    all<LotRow>('lots', 'id, product_id, branch_id, lot_number, quantity, cost_price, sell_price, price_storefront, price_shopee, price_tiktok, price_lazada, price_line, expiry_date, created_at', (q) => q.eq('is_active', true)),
+    all<{ product_id: string; url: string }>('product_images', 'product_id, url', (q) => q.order('sort_order')),
   ]);
   const byProduct = new Map<string, SLot[]>();
   for (const l of lots) {
