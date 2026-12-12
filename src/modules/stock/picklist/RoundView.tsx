@@ -8,6 +8,8 @@ import { build, isTrial, metaGet, patchRound, type Meta, type OrderLog, type Pac
 import { printPack, printPick } from './print';
 import { CameraScan } from './CameraScan';
 import { ZoomImg } from './Zoom';
+import { qtyOf, type SItem } from '../data';
+import { auditSet } from '../scan/scanDb';
 
 type Mode = 'pick' | 'pack';
 type Filter = 'all' | 'todo' | 'short';
@@ -133,6 +135,18 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
   const got = (p: PickProduct) => st.picked[p.key] ?? 0;
   const setPick = (p: PickProduct, n: number) => commit({ picked: { [p.key]: n }, meta: n >= p.qty && isShort(cur.current, p.key) ? { [`s:${p.key}`]: null } : undefined }, 'pick');
   const saveShort = (p: PickProduct, n: number, note: string) => { commit({ picked: { [p.key]: n }, meta: { [`s:${p.key}`]: { note, by: me, at: new Date().toISOString() } satisfies Short } }, 'pick'); setShorting(null); };
+  // The stock product a picked line is (same SKU / barcode), so a shortage can also fix what the web thinks is on the shelf.
+  const stockOf = (p: PickProduct): SItem | null => { const mine = norm(p.sku); return mine ? items.find((i) => [i.sku, i.barcode].some((x) => x && norm(x) === mine)) ?? null : null; };
+  const fixStock = async (p: PickProduct, item: SItem, target: number) => {
+    const branch = round.branch_id; if (!branch) return;
+    const before = qtyOf(item, branch);
+    try {
+      const { data } = await supabase.auth.getUser();
+      await auditSet(item, branch, target, data.user?.id ?? null);
+      commit({ meta: { [`a:${p.key}`]: { by: me, at: new Date().toISOString(), from: before, to: target } } }, 'pick');
+      setFlash({ ok: true, msg: `ปรับสต๊อกเว็บ ${item.name}: ${before} → ${target}` });
+    } catch (e) { setFlash({ ok: false, msg: `ปรับสต๊อกไม่สำเร็จ: ${e instanceof Error ? e.message : ''}` }); }
+  };
   const clearShort = (p: PickProduct) => { commit({ meta: { [`s:${p.key}`]: null } }, 'pick'); setShorting(null); };
   const pkey = (o: PackOrder, k: string) => `${o.key}#${k}`;
   const setPack = (o: PackOrder, k: string, n: number) => {
@@ -342,15 +356,19 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
       <WorkLog st={st} products={products} orders={orders} branchName={branchName} />
 
       {shorting && <ShortDialog p={shorting} got={got(shorting)} short={metaGet<Short>(st.meta, `s:${shorting.key}`)}
-        onClose={() => setShorting(null)} onSave={(n, note) => saveShort(shorting, n, note)} onClear={() => clearShort(shorting)} />}
+        stock={trial || !round.branch_id ? null : stockOf(shorting)} branch={round.branch_id ?? ''} branchName={branchName}
+        onClose={() => setShorting(null)} onSave={(n, note, fix) => { const it = stockOf(shorting); if (fix != null && it && !trial) fixStock(shorting, it, fix); saveShort(shorting, n, note); }} onClear={() => clearShort(shorting)} />}
     </div>
   );
 }
 
-function ShortDialog({ p, got, short, onClose, onSave, onClear }: {
-  p: PickProduct; got: number; short: Short | null;
-  onClose: () => void; onSave: (n: number, note: string) => void; onClear: () => void;
+function ShortDialog({ p, got, short, stock, branch, branchName, onClose, onSave, onClear }: {
+  p: PickProduct; got: number; short: Short | null; stock: SItem | null; branch: string; branchName: string;
+  onClose: () => void; onSave: (n: number, note: string, fix: number | null) => void; onClear: () => void;
 }) {
+  const webQty = stock ? qtyOf(stock, branch) : 0;
+  const [fix, setFix] = useState(false);
+  const [real, setReal] = useState('');
   const [n, setN] = useState(String(Math.min(got, p.qty - 1 < 0 ? 0 : p.qty - 1)));
   const [note, setNote] = useState(short?.note ?? '');
   const nn = Math.max(0, Math.min(p.qty - 1, Math.floor(Number(n) || 0)));
@@ -364,7 +382,14 @@ function ShortDialog({ p, got, short, onClose, onSave, onClear }: {
           <p className="text-sm font-bold text-[var(--ink)]">หยิบได้จริงน้อยกว่าที่ต้องการ</p>
           <label className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-2)]">หยิบได้จริง<input type="number" inputMode="numeric" min={0} max={p.qty - 1} value={n} onChange={(e) => setN(e.target.value)} className="num h-11 w-24 rounded-xl bg-[var(--bg)] px-3 text-lg font-bold ring-1 ring-inset ring-[var(--line)]" />จาก {p.qty} <b className="text-[var(--danger)]">ขาด {p.qty - nn}</b></label>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="หมายเหตุ เช่น ของหมดชั้น / ของเสียหาย / หาไม่เจอ" className="w-full rounded-xl bg-[var(--bg)] p-3 text-[15px] ring-1 ring-inset ring-[var(--line)]" />
-          <div className="flex flex-wrap gap-2"><button onClick={() => onSave(nn, note.trim())} className="min-h-[44px] flex-1 rounded-xl bg-[var(--danger)] font-bold text-white">บันทึกของขาด</button>
+          {stock && (
+            <div className={`space-y-2 rounded-xl p-3 ring-1 ring-inset ${fix ? 'bg-[var(--danger)]/5 ring-[var(--danger)]/40' : 'ring-[var(--line)]'}`}>
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm"><input type="checkbox" checked={fix} onChange={(e) => setFix(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--danger)]" />
+                <span><b className="text-[var(--ink)]">ของจริงขาด แต่ในเว็บยังมี</b> — ปรับสต๊อกในเว็บให้ตรงของจริง<span className="block text-xs text-[var(--ink-3)]">ในเว็บ{branchName ? ` (${branchName})` : ''} ตอนนี้มี <b className="num">{webQty}</b> ชิ้น</span></span></label>
+              {fix && <label className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-2)]">ของจริงบนชั้นมีทั้งหมด<input type="number" inputMode="numeric" min={0} value={real === '' ? String(nn) : real} onChange={(e) => setReal(e.target.value)} className="num h-11 w-24 rounded-xl bg-[var(--bg)] px-3 text-lg font-bold ring-1 ring-inset ring-[var(--line)]" />ชิ้น (ก่อนหยิบ)</label>}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2"><button onClick={() => onSave(nn, note.trim(), fix ? Math.max(0, Math.floor(Number(real === '' ? nn : real) || 0)) : null)} className="min-h-[44px] flex-1 rounded-xl bg-[var(--danger)] font-bold text-white">บันทึกของขาด</button>
             {short && <button onClick={onClear} className="h-11 rounded-xl px-4 font-semibold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]">ยกเลิกของขาด</button>}</div>
         </div>
       </div>
