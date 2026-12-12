@@ -564,7 +564,9 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
   const box = notes ? boxText(notes.box(i.id)) : '';
   const expDays = shownNote?.exp ? Math.ceil((new Date(shownNote.exp).getTime() - Date.now()) / 864e5) : null;
   const off = notes?.off(i.id) ?? null;
-  const pack = usePackColor(i.image);
+  const auto = usePackColor(i.image);
+  const manual = notes?.colorOf(`pk:${i.id}`) || '';
+  const pack = manual || auto; // a colour picked by staff wins over the detected one
   const expCls = expDays !== null && expDays <= 30 ? 'font-semibold text-[var(--danger)]' : expDays !== null && expDays <= 90 ? 'font-semibold text-amber-600' : '';
   return (
     <article style={!off && pack ? { background: `color-mix(in srgb, ${pack} 26%, var(--surface))`, boxShadow: `inset 0 0 0 2px color-mix(in srgb, ${pack} 55%, transparent)` } : undefined}
@@ -574,6 +576,7 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
         {off ? <span className="absolute left-2 top-2 z-[1] rounded-full bg-slate-600 px-2 py-0.5 text-[10px] font-black text-white shadow">ปิดใช้งาน</span>
           : tier && <span className="absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-black text-white shadow" style={{ background: tierUi(tier).color }}>{tierUi(tier).label}</span>}
         {canEdit && notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded-full shadow ring-1 ring-black/5 transition ${off ? 'bg-emerald-500 text-white opacity-100' : 'bg-white/90 text-[var(--ink-2)] opacity-0 hover:text-[var(--ink)] group-hover:opacity-100 focus:opacity-100'}`}><Power size={14} /></button>}
+        {canEdit && notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch(() => {})} />}
         {canEdit && <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-[var(--ink-2)] opacity-0 shadow ring-1 ring-black/5 transition group-hover:opacity-100 hover:text-[var(--ink)] focus:opacity-100"><Pencil size={14} /></button>}
       </div>
       {/* ขนาดกล่อง (web only): the row the sheet leaves under the photo · hidden with the ซ่อนขนาดกล่อง toggle */}
@@ -725,6 +728,38 @@ function BlockHeader({ color, canPick, onPick, small, children }: { color: strin
         </>
       )}
     </div>
+  );
+}
+
+/** Pick a card's colour by hand (overrides the colour read from the photo); "อัตโนมัติ" goes back to the detected one. */
+function PackPicker({ value, auto, onPick }: { value: string; auto: string | null; onPick: (c: string) => void }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const show = () => { const r = btn.current!.getBoundingClientRect(); setAt({ x: Math.min(r.left, window.innerWidth - 250), y: r.top > 200 ? r.top - 8 : r.bottom + 8 }); };
+  const up = (at?.y ?? 0) < (btn.current?.getBoundingClientRect().top ?? 0);
+  return (
+    <>
+      <button ref={btn} onClick={() => (at ? setAt(null) : show())} aria-label="เลือกสีการ์ด" title="เลือกสีการ์ด (ถ้าไม่เลือก ระบบตรวจสีจากรูปให้เอง)"
+        className={`absolute bottom-2 left-2 z-[1] grid h-8 w-8 place-items-center rounded-full shadow ring-1 ring-black/5 transition focus:opacity-100 ${value ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`} style={{ background: value || auto || '#fff' }}>
+        <Palette size={14} className="text-black/60" />
+      </button>
+      {at && createPortal(
+        <>
+          <div className="fixed inset-0 z-[70]" onClick={() => setAt(null)} />
+          <div className="fixed z-[71] w-[236px] rounded-xl bg-[var(--surface)] p-2.5 shadow-xl ring-1 ring-[var(--line)]" style={{ left: at.x, top: at.y, transform: up ? 'translateY(-100%)' : undefined }}>
+            <p className="mb-1.5 text-xs font-bold text-[var(--ink-2)]">สีการ์ด</p>
+            <div className="flex flex-wrap gap-1.5">
+              {PALETTE.filter(Boolean).concat(['#F97316', '#EF4444', '#22C55E', '#3B82F6', '#A855F7', '#14B8A6', '#78716C']).map((c) => (
+                <button key={c} aria-label={`สี ${c}`} onClick={() => { setAt(null); onPick(c); }} className={`h-7 w-7 rounded-full ring-1 ring-black/15 ${c === value ? 'ring-2 ring-[var(--ink)]' : ''}`} style={{ background: c }} />
+              ))}
+              <label className="grid h-7 w-7 cursor-pointer place-items-center rounded-full bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)] ring-1 ring-black/15" title="เลือกสีอื่น">
+                <input type="color" value={value || auto || '#f97316'} onChange={(e) => onPick(e.target.value)} className="sr-only" />
+              </label>
+            </div>
+            <button onClick={() => { setAt(null); onPick(''); }} className={`mt-2 w-full rounded-lg px-2 py-1.5 text-xs font-bold ${value ? 'bg-[var(--bg)] text-[var(--ink-2)]' : 'bg-[var(--brand-50)] text-[var(--brand)]'}`}>อัตโนมัติ (ตรวจจากรูป){!value ? ' ✓' : ''}</button>
+          </div>
+        </>, document.body)}
+    </>
   );
 }
 
