@@ -1038,3 +1038,7 @@ html.dark .text-gray-700, html.dark .text-slate-700, html.dark .text-slate-600 {
 .ob-grid th, .ob-grid td { border: 1px solid #94a3b8; padding: 4px 8px; }
 .ob-grid td { white-space: nowrap; }
 .ob-grid th { font-weight: 800; text-align: center; line-height: 1.2; }
+
+.ob-tight { font-size: 12px; }
+.ob-tight th, .ob-tight td { padding: 1px 6px; }
+.ob-tight th { font-size: 11px; }
