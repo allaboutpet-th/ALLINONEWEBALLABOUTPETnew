@@ -1,11 +1,12 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Loader2, Plus } from 'lucide-react';
-import { createPortal } from 'react-dom';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { AddBtn, DayPicker, EditText, ask, uid } from './cells';
+import { nowStamp, readStamp, showStamp } from './stamp';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
 import type { DailyOrderLog } from '../types';
-import { ALLABOUT, BUDDY, PINK, blankFrom, carrierCount, dayList, dayTotal, defaultDay, TH_MONTH_LONG, monthName, platColor, rowSum, tableSum, thDay, type Day } from './model';
+import { ALLABOUT, BUDDY, PINK, blankFrom, carrierCount, dayList, dayTotal, defaultDay, monthName, platColor, rowSum, tableSum, thDay, type Day } from './model';
 
 type Status = { kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string };
 /** Change one day; with `layout` the change is to the sheet itself (names, rows, columns) and later empty days follow it. */
@@ -15,23 +16,6 @@ const fromLog = (l: DailyOrderLog): Day & { auto: boolean } => {
   const pd = (l.platform_data ?? {}) as { sections?: Day['sections']; auto?: boolean };
   return { id: l.id, date: l.log_date, sections: pd.sections ?? [], carriers: l.carrier_list ?? [], printChecks: l.print_checks ?? [], auto: !!pd.auto };
 };
-const nowStamp = () => new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' }).replace(' ', 'T');
-/** Stored stamp ⇄ the sheet's "12/12/2026, 8:43:43" (Bangkok time). */
-const isoLocal = (s: string) => {
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) && !/[zZ+]/.test(s.slice(19))) return s.slice(0, 19);
-  const d = new Date(s);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' }).replace(' ', 'T');
-};
-const showStamp = (s: string) => {
-  const m = s ? isoLocal(s).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):?(\d{2})?/) : null;
-  return m ? `${+m[3]}/${+m[2]}/${m[1]}, ${+m[4]}:${m[5]}:${m[6] ?? '00'}` : s;
-};
-const readStamp = (v: string) => {
-  const m = v.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-  const p = (n: string | number) => String(n).padStart(2, '0');
-  return m ? `${m[3]}-${p(m[2])}-${p(m[1])}T${p(m[4])}:${m[5]}:${m[6] ?? '00'}` : null;
-};
-
 /**
  * One month tab of the order workbook: the month summary on top, then a block per day exactly like the file
  * (store × carrier counts with their totals, carrier pickups, print checks). Every cell saves by itself.
@@ -170,94 +154,13 @@ export function MonthSheet({ ym, canEdit, onStatus }: { ym: string; canEdit: boo
         </table>
       </div>
 
-      <DayPicker ym={ym} list={list} totals={totals} today={today} current={current} onPick={go} />
+      <DayPicker slotId="ob-day-slot" unit="ออเดอร์" ym={ym} list={list} totals={totals} today={today} current={current} onPick={go} />
 
       <div className="space-y-8 overflow-x-auto pb-2">
         {list.map((d) => <DayBlock key={d} day={days[d]} today={d === today} canEdit={canEdit} patch={patchers[d]} people={people} />)}
       </div>
     </div>
   );
-}
-
-const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
-const wday = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
-const longDay = (d: string) => `${['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'][wday(d)]} ${Number(d.slice(8))} ${TH_MONTH_LONG[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(0, 4)) + 543}`;
-
-/** Day picker: big current-day label with ‹ › arrows, a "today" button, a month calendar pop-up and a strip of the month's days. */
-function DayPicker({ ym, list, totals, today, current, onPick }: { ym: string; list: string[]; totals: Record<string, number>; today: string; current: string; onPick: (d: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
-  const i = Math.max(0, list.indexOf(current));
-  useEffect(() => { strip.current?.querySelector<HTMLElement>('[aria-current="date"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [current]);
-  useEffect(() => {
-    if (!open) return;
-    const off = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', off); document.addEventListener('keydown', esc);
-    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', esc); };
-  }, [open]);
-  const pick = (d: string) => { setOpen(false); onPick(d); };
-  const inMonth = today.slice(0, 7) === ym;
-  // sits beside the page title when the page has the slot, else on top of the sheet
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => setSlot(document.getElementById('ob-day-slot')), []);
-  const arrow = 'grid h-9 w-9 place-items-center rounded-lg text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100 disabled:opacity-30 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800';
-  const body = (
-    <div className={slot ? 'relative z-30' : 'sticky top-0 z-20 -mx-3 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/95'}>
-      <div className="flex flex-wrap items-center gap-2">
-        <button aria-label="วันก่อนหน้า" disabled={i === 0} onClick={() => pick(list[i - 1])} className={arrow}><ChevronLeft size={18} /></button>
-        <div ref={box} className="relative">
-          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"
-            className="flex h-9 items-center gap-2 rounded-lg bg-[#FFEAFD] px-3 font-black text-slate-800 ring-1 ring-inset ring-[#FFA6C8] hover:bg-[#ffd9f2]">
-            <CalendarDays size={17} className="text-pink-600" />
-            <span className="min-w-[190px] text-left">{longDay(list[i])}</span>
-            <span className="rounded bg-white px-1.5 text-xs font-bold tabular-nums text-pink-700">{(totals[list[i]] ?? 0).toLocaleString()} ออเดอร์</span>
-          </button>
-          {open && (
-            <div role="dialog" aria-label="เลือกวัน" className="absolute left-0 top-11 z-30 w-[330px] rounded-xl bg-white p-3 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
-              <p className="mb-2 text-center font-black">{TH_MONTH_LONG[Number(ym.slice(5, 7)) - 1]} {Number(ym.slice(0, 4)) + 543}</p>
-              <div className="grid grid-cols-7 gap-1 text-center">
-                {WD.map((w, k) => <span key={w} className={`pb-1 text-[11px] font-bold ${k === 0 ? 'text-red-500' : k === 6 ? 'text-violet-500' : 'text-slate-400'}`}>{w}</span>)}
-                {Array.from({ length: wday(list[0]) }, (_, k) => <span key={`b${k}`} />)}
-                {list.map((d) => {
-                  const t = totals[d] ?? 0, on = d === list[i], now = d === today, wk = wday(d);
-                  return (
-                    <button key={d} onClick={() => pick(d)} title={thDay(d)}
-                      className={`flex h-11 flex-col items-center justify-center rounded-lg text-sm font-bold leading-none transition ${on ? 'bg-pink-600 text-white shadow' : t ? 'bg-[#FFEAFD] text-slate-800 hover:bg-[#ffd9f2]' : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'} ${now && !on ? 'ring-2 ring-inset ring-[var(--brand)]' : ''} ${!on && !t && (wk === 0 || wk === 6) ? 'bg-slate-50 dark:bg-slate-800/50' : ''}`}>
-                      {Number(d.slice(8))}
-                      <span className={`mt-1 text-[9px] font-semibold tabular-nums ${on ? 'text-white/85' : 'text-pink-700/80'}`}>{t ? t.toLocaleString() : ''}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] text-slate-500 dark:border-slate-800">
-                <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded bg-[#FFEAFD] ring-1 ring-[#FFA6C8]" />มีออเดอร์ (ตัวเลข = รวมทั้งวัน)</span>
-                {inMonth && <button onClick={() => pick(today)} className="rounded-md bg-[var(--brand)] px-2 py-1 font-bold text-white">ไปวันนี้</button>}
-              </div>
-            </div>
-          )}
-        </div>
-        <button aria-label="วันถัดไป" disabled={i === list.length - 1} onClick={() => pick(list[i + 1])} className={arrow}><ChevronRight size={18} /></button>
-        {inMonth && current !== today && <button onClick={() => pick(today)} className="h-9 rounded-lg bg-[var(--brand)] px-3 text-sm font-bold text-white">วันนี้</button>}
-      </div>
-      {/* the month's days in a row */}
-      <div ref={strip} className="mt-1.5 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin]">
-        {list.map((d) => {
-          const t = totals[d] ?? 0, on = d === list[i], now = d === today, wk = wday(d);
-          return (
-            <button key={d} onClick={() => pick(d)} title={thDay(d)} aria-current={on ? 'date' : undefined}
-              className={`flex w-[42px] shrink-0 flex-col items-center rounded-lg py-1 leading-none ring-1 ring-inset transition ${on ? 'bg-pink-600 text-white ring-pink-600 shadow' : t ? 'bg-[#FFEAFD] text-slate-800 ring-[#FFA6C8] hover:bg-[#ffd9f2]' : 'bg-white text-slate-400 ring-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:ring-slate-700'} ${now && !on ? '!ring-2 !ring-[var(--brand)]' : ''}`}>
-              <span className={`text-[10px] font-semibold ${on ? 'text-white/85' : wk === 0 ? 'text-red-500' : wk === 6 ? 'text-violet-500' : ''}`}>{WD[wk]}</span>
-              <span className="mt-0.5 text-[15px] font-black">{Number(d.slice(8))}</span>
-              <span className={`mt-0.5 text-[9px] font-semibold tabular-nums ${on ? 'text-white/85' : 'opacity-75'}`}>{t ? t.toLocaleString() : '–'}</span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-  return slot ? createPortal(body, slot) : body;
 }
 
 const NumCell = ({ v, on, canEdit, bg, label, span }: { v: number; on: (n: number) => void; canEdit: boolean; bg: string; label: string; span?: number }) => (
@@ -287,41 +190,6 @@ const CARRIER_COLOR: [RegExp, string][] = [
   [/^คุณ/, '#E6BEFF'], [/^pantang spx/i, '#FF3E3E'], [/^pantang/i, '#8FA3FF'],
 ];
 const carrierBg = (n: string) => CARRIER_COLOR.find(([re]) => re.test(n.trim()))?.[1] ?? PINK;
-
-/**
- * A name in the sheet that can be typed over like an Excel cell (click, type, Enter).
- * Emptying it removes that row / column / table after a confirm.
- */
-const EditText = ({ v, on, canEdit, label, onRemove, className = '' }: { v: string; on: (s: string) => void; canEdit: boolean; label: string; onRemove?: () => void; className?: string }) => {
-  if (!canEdit) return <>{v}</>;
-  return (
-    <span key={v} role="textbox" tabIndex={0} contentEditable suppressContentEditableWarning aria-label={label} title="คลิกเพื่อแก้ชื่อ · ลบข้อความทั้งหมดเพื่อลบ"
-      onFocus={(e) => { const r = document.createRange(); r.selectNodeContents(e.currentTarget); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(r); }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
-        if (e.key === 'Escape') { e.currentTarget.textContent = v; e.currentTarget.blur(); }
-      }}
-      onBlur={(e) => {
-        const t = (e.currentTarget.textContent ?? '').replace(/\s+/g, ' ').trim();
-        if (t === v) return;
-        if (!t) {
-          if (onRemove && window.confirm(`ลบ "${v}" ออกจากตาราง?`)) onRemove();
-          else e.currentTarget.textContent = v;
-          return;
-        }
-        on(t);
-      }}
-      className={`block min-h-[1.2em] cursor-text rounded-sm outline-none hover:bg-white/50 focus:bg-white focus:ring-2 focus:ring-emerald-600 ${className}`}>{v}</span>
-  );
-};
-const AddBtn = ({ children, onClick, className = '' }: { children: ReactNode; onClick: () => void; className?: string }) => (
-  <button type="button" onClick={onClick}
-    className={`ob-add inline-flex items-center gap-0.5 rounded border border-dashed border-slate-500/60 bg-white/60 px-1.5 text-[11px] font-bold text-slate-600 hover:border-emerald-600 hover:bg-white hover:text-emerald-700 ${className}`}>
-    <Plus size={11} />{children}
-  </button>
-);
-const uid = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-const ask = (q: string) => (window.prompt(q) ?? '').trim();
 
 /** One day, laid out like the file: all platforms in one sheet on the left, totals · carriers · print checks on the right. */
 const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: { day: Day & { auto: boolean }; today: boolean; canEdit: boolean; patch: Patch; people: string[] }) {
