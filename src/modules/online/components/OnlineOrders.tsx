@@ -129,7 +129,7 @@ export function OnlineOrders() {
   const hasActiveFilters = statusFilter !== 'all' || platformFilter !== 'all' || search || dateFrom || dateTo;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-1 sm:space-y-5 sm:px-2">
+    <div className="w-full space-y-4 px-1 sm:space-y-5 sm:px-2">
       {/* Summary cards */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         <StatBox icon={<DollarSign className="h-4 w-4 sm:h-5 sm:w-5" />} label="ยอดขาย" value={fmtBaht(totalSales)} />

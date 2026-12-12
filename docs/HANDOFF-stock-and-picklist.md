@@ -57,3 +57,10 @@ Repo: `dat123445/ALLINONEWEBALLABOUTPETnew` · Stack: React + Vite + TS + Tailwi
 - PostgREST ต้อง `NOTIFY pgrst, 'reload schema';` หลังเปลี่ยนสคีมา (อยู่ในไฟล์ SQL แล้ว)
 - เมนูมาจาก DB + `src/lib/menu.ts`; เพิ่มหน้าใหม่ต้องแก้ `menu.ts`, `App.tsx` (`pages`, `SUB_TITLES`)
 - push ตรงเข้า `main` (Vercel deploy อัตโนมัติ)
+
+## 6. ประสิทธิภาพ (สำคัญ)
+- `picklist_rounds.lines` เก็บรูปจาก PDF เป็น data-URL → แถวละหลาย MB. ห้าม `select *` รายการรอบ: ใช้ `listRounds()` (ไม่มี lines) และ `getRound(id)` เมื่อเปิดรอบเท่านั้น
+- ยอดรวมชิ้นของรอบเก็บใน `meta.total` (รอบเก่าไม่มี จะโชว์แค่ยอดหยิบ)
+- ตอนกดหยิบ ใช้ RPC `picklist_patch_light` (ส่งกลับเฉพาะยอด) — ต้องรัน `20261212120000_picklist_light.sql`; ถ้ายังไม่รัน โค้ดสำรองไปใช้ `picklist_patch` ตัวเดิม (หนักกว่า)
+- แผงรอบหยิบในหน้ายิงสินค้า (`ScanPanel`) ไม่ฟัง realtime แล้ว ดึงรายการเบาๆ ทุก 30 วินาที
+- ทางต่อยอดที่ดีที่สุด: ย้ายรูปไป Supabase Storage แล้วเก็บแค่ URL ใน lines

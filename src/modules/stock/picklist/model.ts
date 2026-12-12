@@ -74,13 +74,22 @@ export function slimImages(lines: PickLine[]): PickLine[] {
 export const lineId = (l: PickLine) => JSON.stringify([l.platform, l.orderIds ?? l.order ?? l.file, l.parcel, l.sku, l.name, l.variation, l.qty]);
 
 // ---------- database ----------
+const LIGHT = 'id, name, branch_id, picked, packed, meta, status, created_by, created_by_name, created_at, updated_at';
+/** The round list WITHOUT the lines (they carry the PDF pictures and can weigh megabytes per round): open a round with getRound. */
 export async function listRounds(): Promise<Round[]> {
-  const { data, error } = await supabase.from('picklist_rounds').select('*').order('created_at', { ascending: false }).limit(40);
+  const { data, error } = await supabase.from('picklist_rounds').select(LIGHT).order('created_at', { ascending: false }).limit(40);
   if (error) throw new Error(error.message);
-  return (data ?? []) as Round[];
+  return ((data ?? []) as Omit<Round, 'lines'>[]).map((r) => ({ ...r, lines: [] }));
+}
+/** One round with everything in it (lines and pictures). */
+export async function getRound(id: string): Promise<Round> {
+  const { data, error } = await supabase.from('picklist_rounds').select('*').eq('id', id).single();
+  if (error) throw new Error(error.message);
+  return data as Round;
 }
 export async function createRound(r: { name: string; branch_id: string | null; lines: PickLine[]; by: string; uid: string | null }): Promise<Round> {
-  const { data, error } = await supabase.from('picklist_rounds').insert({ name: r.name, branch_id: r.branch_id, lines: slimImages(r.lines), created_by: r.uid, created_by_name: r.by }).select('*').single();
+  const meta = { total: r.lines.reduce((s, l) => s + l.qty, 0) };
+  const { data, error } = await supabase.from('picklist_rounds').insert({ name: r.name, branch_id: r.branch_id, lines: slimImages(r.lines), meta, created_by: r.uid, created_by_name: r.by }).select('*').single();
   if (error) throw new Error(error.message);
   return data as Round;
 }
@@ -103,9 +112,18 @@ export function trialRound(items: SItem[], branchId: string | null): Round {
 
 export interface Patch { picked?: Record<string, number>; packed?: Record<string, number>; meta?: Meta; status?: Round['status'] }
 /** Merge a change into the round on the server (key by key), return the merged round. Trial rounds stay in memory. */
+let lightRpc = true;
 export async function patchRound(id: string, p: Patch): Promise<Round | null> {
   if (isTrial(id)) return null;
-  const { data, error } = await supabase.rpc('picklist_patch', { p_id: id, p_picked: p.picked ?? {}, p_packed: p.packed ?? {}, p_meta: p.meta ?? {}, p_status: p.status ?? null });
+  const args = { p_id: id, p_picked: p.picked ?? {}, p_packed: p.packed ?? {}, p_meta: p.meta ?? {}, p_status: p.status ?? null };
+  if (lightRpc) {
+    // new function: answers with the counters only (the old one sends the whole round with every picture back on each tap)
+    const { data, error } = await supabase.rpc('picklist_patch_light', args);
+    if (!error) return data as Round;
+    if (!/picklist_patch_light|schema cache|does not exist/i.test(error.message)) throw new Error(error.message);
+    lightRpc = false;
+  }
+  const { data, error } = await supabase.rpc('picklist_patch', args);
   if (error) throw new Error(error.message);
   return data as Round;
 }

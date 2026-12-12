@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { num } from '../parts';
 import { usePickEnv } from './env';
 import { dumpPdf, parsePickPdf, PLATFORM_LABEL, type PickLine } from './parse';
-import { build, createRound, deleteRound, lineId, listRounds, metaGet, trialRound, type Round, type Who } from './model';
+import { build, createRound, deleteRound, getRound, lineId, listRounds, metaGet, trialRound, type Round, type Who } from './model';
 import { RoundView } from './RoundView';
 
 /** Pick list: read marketplace pick-list PDFs, pick everything by SKU, check packing per order. Never touches stock. */
@@ -15,6 +15,7 @@ export function Picklist() {
   const me = userName.replace(/^เว็บ:/, '');
   const [rounds, setRounds] = useState<Round[]>([]);
     const [active, setActive] = useState<Round | null>(null);
+    const openRef = useRef(false); openRef.current = !!active;
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [needSql, setNeedSql] = useState(false);
@@ -32,7 +33,7 @@ export function Picklist() {
   useEffect(() => {
     if (demo) return;
     let t: number | undefined;
-    const soon = () => { window.clearTimeout(t); t = window.setTimeout(reload, 300); };
+    const soon = () => { window.clearTimeout(t); t = window.setTimeout(() => { if (!openRef.current) reload(); }, 600); };
     const ch = supabase.channel('picklist-rounds-list').on('postgres_changes', { event: '*', schema: 'public', table: 'picklist_rounds' }, soon).subscribe();
     const vis = () => { if (!document.hidden) soon(); };
     document.addEventListener('visibilitychange', vis);
@@ -175,13 +176,13 @@ export function Picklist() {
         {rounds.length === 0 ? <p className="rounded-2xl bg-[var(--surface)] p-6 text-center text-sm text-[var(--ink-3)] ring-1 ring-[var(--line)]">ยังไม่มีรอบหยิบ อ่านใบหยิบ PDF ด้านบนเพื่อเริ่ม</p> : (
           <ul className="space-y-2">
             {rounds.map((r) => {
-              const pieces = r.lines.reduce((s, l) => s + l.qty, 0), got = Object.values(r.picked).reduce((s, n) => s + n, 0);
+              const pieces = r.lines.length ? r.lines.reduce((s, l) => s + l.qty, 0) : Number(r.meta?.total) || 0, got = Object.values(r.picked).reduce((s, n) => s + n, 0);
               const pk = metaGet<Who>(r.meta, 'pick'), pc = metaGet<Who>(r.meta, 'pack');
               return (
                 <li key={r.id} className="flex items-center gap-2 rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-[var(--line)]">
-                  <button onClick={() => setActive(r)} className="min-w-0 flex-1 text-left">
+                  <button onClick={async () => { try { setActive(await getRound(r.id)); } catch { setErr('เปิดรอบไม่สำเร็จ ลองอีกครั้ง'); } }} className="min-w-0 flex-1 text-left">
                     <span className="block truncate font-bold text-[var(--ink)]">{r.name}</span>
-                    <span className="block text-xs text-[var(--ink-3)]">{new Date(r.created_at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {r.created_by_name || '—'} · {branchList.find((b) => b.id === r.branch_id)?.name ?? ''} · หยิบ {num(got)}/{num(pieces)}</span>
+                    <span className="block text-xs text-[var(--ink-3)]">{new Date(r.created_at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {r.created_by_name || '—'} · {branchList.find((b) => b.id === r.branch_id)?.name ?? ''} · หยิบ {num(got)}{pieces ? `/${num(pieces)}` : ' ชิ้น'}</span>
                     {(pk || pc) && <span className="block truncate text-xs text-[var(--ink-3)]">{pk && `หยิบ: ${pk.by.join(', ')}`}{pc && ` · ตรวจ: ${pc.by.join(', ')}`}</span>}
                   </button>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${r.status === 'done' ? 'bg-emerald-500/15 text-emerald-700' : 'bg-[var(--bg)] text-[var(--ink-3)]'}`}>{r.status === 'done' ? 'เสร็จ' : r.status === 'packing' ? 'ตรวจแพ็ก' : 'กำลังหยิบ'}</span>

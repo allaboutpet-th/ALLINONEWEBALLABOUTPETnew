@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Check, ClipboardList } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { useStock } from '../parts';
 import { CameraScan } from './CameraScan';
 import { ZoomImg } from './Zoom';
-import { build, listRounds, metaGet, patchRound, type Round, type Short, type Who } from './model';
+import { build, getRound, listRounds, metaGet, patchRound, type Round, type Short, type Who } from './model';
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '').replace(/^0+(?=\d)/, '');
 
@@ -23,19 +22,32 @@ export function ScanPanel({ branch }: { branch: string }) {
   const [open, setOpen] = useState(true);
   const [needSql, setNeedSql] = useState(false);
   const inflight = useRef(0);
+  const [lines, setLines] = useState<Record<string, Round['lines']>>({});
 
+  // Light list only (no pictures), refreshed every 30 s while the page is visible: this panel sits on the busiest screen,
+  // so it must never pull megabytes or listen to every tap of every other person.
   const load = useCallback(async () => {
-    try { setRounds((await listRounds()).filter((r) => r.status !== 'done')); setNeedSql(false); } catch { setNeedSql(true); }
+    if (inflight.current || document.hidden) return;
+    try { const r = (await listRounds()).filter((x) => x.status !== 'done'); setRounds(r); setNeedSql(false); } catch { setNeedSql(true); }
   }, []);
   useEffect(() => {
     load();
-    const ch = supabase.channel('scanpanel-rounds').on('postgres_changes', { event: '*', schema: 'public', table: 'picklist_rounds' }, () => { if (!inflight.current) load(); }).subscribe();
-    return () => { supabase.removeChannel(ch); };
+    const t = window.setInterval(load, 30000);
+    const vis = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', vis); };
   }, [load]);
 
   const mine = useMemo(() => rounds.filter((r) => !r.branch_id || r.branch_id === branch), [rounds, branch]);
   const round = mine.find((r) => r.id === sel) ?? mine[0];
-  const { products } = useMemo(() => build(round?.lines ?? []), [round]);
+  // the pictures of the round shown are fetched once, only when it is shown
+  useEffect(() => {
+    if (!round || lines[round.id]) return;
+    let on = true;
+    getRound(round.id).then((r) => { if (on) setLines((m) => ({ ...m, [r.id]: r.lines })); }).catch(() => {});
+    return () => { on = false; };
+  }, [round?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { products } = useMemo(() => build((round && lines[round.id]) || []), [round, lines]);
   if (needSql || !round) return null;
 
   const picked = round.picked ?? {};
@@ -105,7 +117,7 @@ export function ScanPanel({ branch }: { branch: string }) {
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-[var(--surface)]"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${total ? (got / total) * 100 : 0}%` }} /></div>
           <p className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-3)]">ยังต้องหยิบ / ยิง ({todo.length})</p>
-          <ul className="space-y-2">{todo.map((p) => <Card key={p.key} p={p} />)}{todo.length === 0 && <li className="rounded-2xl bg-emerald-500/10 p-4 text-center text-sm font-bold text-emerald-700">หยิบครบทุกรายการแล้ว</li>}</ul>
+          <ul className="space-y-2">{todo.map((p) => <Card key={p.key} p={p} />)}{todo.length === 0 && !lines[round.id] && <li className="rounded-2xl bg-[var(--surface)] p-4 text-center text-sm text-[var(--ink-3)]">กำลังโหลดรายการ…</li>}{todo.length === 0 && !!lines[round.id] && <li className="rounded-2xl bg-emerald-500/10 p-4 text-center text-sm font-bold text-emerald-700">หยิบครบทุกรายการแล้ว</li>}</ul>
           {finished.length > 0 && (<>
             <p className="text-xs font-extrabold uppercase tracking-wide text-[var(--ink-3)]">หยิบครบแล้ว ({finished.length})</p>
             <ul className="space-y-2">{finished.map((p) => <Card key={p.key} p={p} dim />)}</ul>
