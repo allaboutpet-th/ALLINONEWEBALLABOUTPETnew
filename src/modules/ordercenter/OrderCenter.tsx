@@ -14,7 +14,7 @@ export function OrderCenter() {
           <h2 className="text-[26px] font-extrabold leading-tight text-[var(--ink)] sm:text-[32px]">ศูนย์คัดแยกออเดอร์</h2>
         </div>
         {/* the month tab's day picker is put here (beside the title) */}
-        <div id="ob-day-slot" className="min-w-0 flex-1 empty:hidden" />
+        <div id="ob-day-slot" className="w-full min-w-0 empty:hidden lg:w-auto lg:flex-1" />
       </div>
       <OrderBook />
     </div>

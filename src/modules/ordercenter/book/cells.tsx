@@ -65,18 +65,18 @@ export function DayPicker({ slotId, unit, ym, list, totals, today, current, onPi
   useEffect(() => setSlot(document.getElementById(slotId)), [slotId]);
   const arrow = 'grid h-9 w-9 place-items-center rounded-lg text-slate-600 ring-1 ring-inset ring-slate-200 hover:bg-slate-100 disabled:opacity-30 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800';
   const body = (
-    <div className={slot ? 'relative z-30 flex min-w-0 items-center gap-3' : 'sticky top-0 z-20 -mx-3 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/95'}>
-      <div className={`flex items-center gap-2 ${slot ? 'shrink-0' : 'flex-wrap'}`}>
+    <div className={slot ? 'relative z-30 flex min-w-0 flex-col gap-1.5 lg:flex-row lg:items-center lg:gap-3' : 'sticky top-0 z-20 -mx-3 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-sm backdrop-blur dark:border-slate-700 dark:bg-slate-900/95'}>
+      <div className={`flex items-center gap-1.5 sm:gap-2 ${slot ? 'shrink-0' : 'flex-wrap'}`}>
         <button aria-label="วันก่อนหน้า" disabled={i === 0} onClick={() => pick(list[i - 1])} className={arrow}><ChevronLeft size={18} /></button>
         <div ref={box} className="relative">
           <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"
-            className="flex h-9 items-center gap-2 rounded-lg bg-[#FFEAFD] px-3 font-black text-slate-800 ring-1 ring-inset ring-[#FFA6C8] hover:bg-[#ffd9f2]">
+            className="flex h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-[#FFEAFD] px-2.5 text-[14px] font-black sm:px-3 sm:text-base text-slate-800 ring-1 ring-inset ring-[#FFA6C8] hover:bg-[#ffd9f2]">
             <CalendarDays size={17} className="text-pink-600" />
-            <span className="min-w-[190px] text-left">{longDay(list[i])}</span>
-            <span className="rounded bg-white px-1.5 text-xs font-bold tabular-nums text-pink-700">{(totals[list[i]] ?? 0).toLocaleString()} {unit}</span>
+            <span className="text-left sm:min-w-[190px]">{longDay(list[i])}</span>
+            <span className="hidden rounded bg-white sm:inline px-1.5 text-xs font-bold tabular-nums text-pink-700">{(totals[list[i]] ?? 0).toLocaleString()} {unit}</span>
           </button>
           {open && (
-            <div role="dialog" aria-label="เลือกวัน" className="absolute left-0 top-11 z-30 w-[330px] rounded-xl bg-white p-3 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+            <div role="dialog" aria-label="เลือกวัน" className="absolute left-0 top-11 z-30 w-[min(330px,calc(100vw-24px))] rounded-xl bg-white p-3 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
               <p className="mb-2 text-center font-black">{TH_MONTH_LONG[Number(ym.slice(5, 7)) - 1]} {Number(ym.slice(0, 4)) + 543}</p>
               <div className="grid grid-cols-7 gap-1 text-center">
                 {WD.map((w, k) => <span key={w} className={`pb-1 text-[11px] font-bold ${k === 0 ? 'text-red-500' : k === 6 ? 'text-violet-500' : 'text-slate-400'}`}>{w}</span>)}
@@ -100,10 +100,10 @@ export function DayPicker({ slotId, unit, ym, list, totals, today, current, onPi
           )}
         </div>
         <button aria-label="วันถัดไป" disabled={i === list.length - 1} onClick={() => pick(list[i + 1])} className={arrow}><ChevronRight size={18} /></button>
-        {inMonth && current !== today && <button onClick={() => pick(today)} className="h-9 rounded-lg bg-[var(--brand)] px-3 text-sm font-bold text-white">วันนี้</button>}
+        {inMonth && current !== today && <button onClick={() => pick(today)} className="h-9 shrink-0 rounded-lg bg-[var(--brand)] px-3 text-sm font-bold text-white">วันนี้</button>}
       </div>
       {/* the month's days in a row */}
-      <div ref={strip} className={`flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin] ${slot ? 'min-w-0 flex-1 pt-1' : 'mt-1.5'}`}>
+      <div ref={strip} className={`flex gap-1 overflow-x-auto pb-1 [scrollbar-width:thin] ${slot ? 'min-w-0 lg:flex-1 lg:pt-1' : 'mt-1.5'}`}>
         {list.map((d) => {
           const t = totals[d] ?? 0, on = d === list[i], now = d === today, wk = wday(d);
           return (

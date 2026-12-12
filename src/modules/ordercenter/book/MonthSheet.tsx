@@ -214,7 +214,7 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
         <p className="py-0.5 text-[15px] font-black">วันที่</p>
         <p className="border-t border-slate-400 py-0.5 text-[14px] font-black" style={{ background: '#FFEAFD' }}>{thDay(day.date)}{today && <span className="ml-2 rounded bg-[var(--brand)] px-1.5 text-[11px] text-white">วันนี้</span>}</p>
       </div>
-      <div className="flex items-stretch">
+      <div className="flex flex-col items-start xl:flex-row xl:items-stretch">
         {/* every platform in one sheet; the platform name runs down its whole block */}
         <div className="flex flex-col">
           <table className="ob-grid ob-tight">
@@ -285,11 +285,11 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
         </div>
 
         {/* right side, glued to the sheet like columns J–M */}
-        <div className="flex flex-col self-start border-y border-r border-slate-400" style={{ background: PINK }}>
-          <div className="flex items-stretch">
-            <div className="flex w-40 flex-col border-r border-slate-400 text-center" style={{ background: '#FFEAFD' }}>
+        <div className="mt-3 flex flex-col self-start border border-slate-400 xl:mt-0 xl:border-l-0" style={{ background: PINK }}>
+          <div className="flex flex-col items-stretch sm:flex-row">
+            <div className="flex flex-col border-b border-slate-400 text-center sm:w-40 sm:border-b-0 sm:border-r" style={{ background: '#FFEAFD' }}>
               <p className="border-b border-slate-400 px-2 py-3 text-[15px] font-black" style={{ background: PINK }}>ออเดอร์รวมทั้งหมด</p>
-              <p className="grid flex-1 place-items-center text-[44px] font-black leading-none tabular-nums">{total.toLocaleString()}</p>
+              <p className="grid flex-1 place-items-center py-2 text-[44px] font-black leading-none tabular-nums">{total.toLocaleString()}</p>
               <p className="border-t border-slate-400 py-3 text-[18px] font-black" style={{ background: PINK }}>ออเดอร์</p>
             </div>
             <table className="ob-grid ob-tight">

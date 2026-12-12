@@ -17,7 +17,7 @@ export function CustomerService() {
           <h2 className="text-[26px] font-extrabold leading-tight text-[var(--ink)] sm:text-[32px]">บันทึกเวลาตอบแชท</h2>
         </div>
         {/* the month tab's day picker is put here (beside the title) */}
-        <div id="cb-day-slot" className="min-w-0 flex-1 empty:hidden" />
+        <div id="cb-day-slot" className="w-full min-w-0 empty:hidden lg:w-auto lg:flex-1" />
       </div>
       <ChatBook />
     </div>

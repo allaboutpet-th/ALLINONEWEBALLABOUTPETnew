@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
 import { dayList, monthName, thDay, TH_MONTH_LONG } from '@/modules/ordercenter/book/model';
 import { AddBtn, DayPicker, EditText, ask } from '@/modules/ordercenter/book/cells';
-import { nowStamp, readStamp, showStamp } from '@/modules/ordercenter/book/stamp';
+import { isoLocal, nowStamp, readStamp } from '@/modules/ordercenter/book/stamp';
 import { DATE_BG, blankGroups, defaultGroups, doneCount, groupColor, isEmpty, lateBy, rounds, type ChatDay, type Group, type Round } from './model';
 
 export type Status = { kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string };
@@ -14,6 +14,14 @@ type Patch = (fn: (d: ChatDay) => ChatDay, layout?: boolean) => void;
 type Row = { id: string; log_date: string; groups: Group[] };
 
 const LAST_BY = 'aap:chat-by';
+/** The day is in the block's header, so a round shows its time only ("9:43:09"). */
+const showTime = (s: string) => { const m = s ? isoLocal(s).match(/T(\d{2}):(\d{2}):?(\d{2})?/) : null; return m ? `${+m[1]}:${m[2]}:${m[3] ?? '00'}` : ''; };
+/** "9:43", "09.43", "9:43:09" (on `date`) or a full "12/12/2026, 9:43:09"; null when unreadable. */
+const readTime = (v: string, date: string) => {
+  const m = v.trim().match(/^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/);
+  if (m && +m[1] < 24 && +m[2] < 60) return `${date}T${m[1].padStart(2, '0')}:${m[2]}:${m[3] ?? '00'}`;
+  return readStamp(v);
+};
 export const missingTable = (m: string) => /cs_chat_logs|does not exist|schema cache/i.test(m);
 const SQL_HINT = ' — ให้แอดมินรัน SQL ไฟล์ 20261212190000_cs_chat_logs.sql หนึ่งครั้ง';
 
@@ -159,11 +167,11 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
     return (
       <table className="ob-grid">
         <thead>
-          <tr style={{ background: bg.head }} className="text-[14px]">
-            <th className="w-44">{kind === 'chat' ? 'แพลนเวลา' : 'แพลนเวลาโปรโมท'}</th>
-            <th className="w-20">{kind === 'chat' ? 'ตอบแล้ว' : 'โปรโมทแล้ว'}</th>
-            <th className="w-44">เวลา</th>
-            <th className="w-28">ผู้ดำเนินการ</th>
+          <tr style={{ background: bg.head }} className="text-[12px] sm:text-[14px]">
+            <th className="w-[116px] sm:w-44">{kind === 'chat' ? 'แพลนเวลา' : 'แพลนเวลาโปรโมท'}</th>
+            <th className="w-14 sm:w-20">{kind === 'chat' ? 'ตอบแล้ว' : 'โปรโมทแล้ว'}</th>
+            <th className="w-[84px] sm:w-32">เวลา</th>
+            <th className="w-[76px] sm:w-28">ผู้ดำเนินการ</th>
           </tr>
         </thead>
         <tbody>
@@ -178,21 +186,21 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
                 </td>
                 <td className="text-center">
                   <input type="checkbox" disabled={!canEdit} checked={x.done} aria-label={`${g.name} ${x.label} ทำแล้ว`}
-                    onChange={(e) => tick(gi, kind, ri, x, e.currentTarget.checked)} className="h-[18px] w-[18px] accent-emerald-700" />
+                    onChange={(e) => tick(gi, kind, ri, x, e.currentTarget.checked)} className="h-5 w-5 accent-emerald-700" />
                 </td>
                 <td className="!p-0.5">
                   {canEdit ? (
-                    <input defaultValue={showStamp(x.time)} key={x.time} aria-label={`${x.label} เวลา`} placeholder={x.done ? '' : '—'}
+                    <input defaultValue={showTime(x.time)} key={x.time} aria-label={`${x.label} เวลา`} placeholder={x.done ? '' : '—'}
                       title={late !== null && late > 60 ? `ช้ากว่าแพลน ${Math.floor(late / 60)} ชม. ${late % 60} นาที` : undefined}
                       onBlur={(e) => {
                         const v = e.currentTarget.value.trim();
-                        const t = v ? readStamp(v) : '';
-                        if (t === null) { e.currentTarget.value = showStamp(x.time); return; }
+                        const t = v ? readTime(v, day.date) : '';
+                        if (t === null) { e.currentTarget.value = showTime(x.time); return; }
                         if (t !== x.time) setRound(gi, kind, ri, { time: t, done: !!t || x.done });
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                      className={`h-7 w-full bg-transparent px-1.5 text-[12px] tabular-nums outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 ${late !== null && late > 60 ? 'font-bold text-red-600' : ''}`} />
-                  ) : <span className={`px-1.5 text-[12px] tabular-nums ${late !== null && late > 60 ? 'font-bold text-red-600' : ''}`}>{showStamp(x.time)}</span>}
+                      className={`h-8 w-full bg-transparent px-1.5 text-[12px] tabular-nums outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 ${late !== null && late > 60 ? 'font-bold text-red-600' : ''}`} />
+                  ) : <span className={`px-1.5 text-[12px] tabular-nums ${late !== null && late > 60 ? 'font-bold text-red-600' : ''}`}>{showTime(x.time)}</span>}
                 </td>
                 <td className="!p-0.5">
                   <select disabled={!canEdit} value={x.by} aria-label={`${x.label} ผู้ดำเนินการ`}
@@ -202,7 +210,7 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
                       if (v) { try { localStorage.setItem(LAST_BY, v); } catch { /* private mode */ } }
                       setRound(gi, kind, ri, { by: v });
                     }}
-                    className="h-7 w-full rounded border-0 bg-transparent py-0 pl-1 pr-5 text-[12px] font-semibold focus:ring-2 focus:ring-emerald-600">
+                    className="h-8 w-full rounded border-0 bg-transparent py-0 pl-1 pr-5 text-[12px] font-semibold focus:ring-2 focus:ring-emerald-600">
                     <option value="">—</option>
                     {[...new Set([...people, x.by].filter(Boolean))].map((n) => <option key={n} value={n}>{n}</option>)}
                     <option value="__new">+ เพิ่มชื่อ…</option>
@@ -234,9 +242,9 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
           const c = groupColor(g.name, gi);
           const ncol = Math.max(1, ...g.stores.map((r) => r.length));
           return (
-            <div key={gi} className="flex items-start gap-4">
+            <div key={gi} className="flex flex-col items-start gap-3 lg:flex-row lg:gap-4">
               <div>
-                <div className="border border-b-0 border-slate-400 px-2 py-1.5 text-[20px] font-black" style={{ background: c.head }}>
+                <div className="border border-b-0 border-slate-400 px-2 py-1.5 text-[18px] font-black sm:text-[20px]" style={{ background: c.head }}>
                   <EditText v={g.name} canEdit={canEdit} label="ชื่อกลุ่มร้านค้า" on={(v) => editGroup(gi, (q) => ({ ...q, name: v }))} onRemove={() => editGroup(gi, () => null)} />
                 </div>
                 {roundTable(g, gi, 'chat', c)}
@@ -247,7 +255,7 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
                     {g.stores.map((row, ri) => (
                       <tr key={ri} style={{ background: c.head }} className={ri === 0 ? 'text-[14px]' : 'text-[12px]'}>
                         {Array.from({ length: ncol }, (_, k) => (
-                          <td key={k} className="w-36 font-bold">
+                          <td key={k} className="w-24 font-bold sm:w-36">
                             <EditText v={row[k] ?? ''} canEdit={canEdit} label={`${g.name} ร้านค้า`}
                               on={(v) => editGroup(gi, (q) => ({ ...q, stores: q.stores.map((r2, a) => a !== ri ? r2 : Array.from({ length: ncol }, (_, b) => (b === k ? v : r2[b] ?? ''))) }))}
                               onRemove={() => editGroup(gi, (q) => ({ ...q, stores: q.stores.map((r2, a) => a !== ri ? r2 : r2.map((x, b) => (b === k ? '' : x))).filter((r2) => r2.some(Boolean)) }))} />
