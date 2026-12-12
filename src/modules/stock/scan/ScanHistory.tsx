@@ -1,11 +1,12 @@
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, Download, History, Loader2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Thumb, baht, num, useStock } from '../parts';
 import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor, type Channel } from './channels';
 import type { SyncState } from './sheetSync';
 import { parseReason } from './reason';
+import { HistoryReport } from './HistoryReport';
 import { RETURN_IN, RETURN_OUT, applyParts, cancelMove, changeChannel, loadSheetUrls, postSheet, type Mode } from './scanDb';
 
 interface Move { id: string; created_at: string; created_by: string | null; product_id: string; quantity: number; unit_price: number | null; total_amount: number | null; reason: string | null; withdraw_type: string | null }
@@ -24,6 +25,7 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
   sync?: SyncState | null; onCheck?: () => void;
 }) {
   const { items, branchName, branchList, demo, canEdit, mutate, userName } = useStock();
+  const [reporting, setReporting] = useState(false);
   const [undoing, setUndoing] = useState('');
   const [chaning, setChaning] = useState('');
   /** Pick the right channel for a saved scan: the row, its bill and the scan sheet row all follow. */
@@ -118,10 +120,12 @@ export function ScanHistory({ mode, branch, refresh, sync, onCheck }: {
           <Search size={15} className="shrink-0 text-[var(--ink-3)]" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นในที่โหลดมา: ชื่อ / SKU / ช่องทาง" className="min-w-0 flex-1 !border-0 bg-transparent p-0 text-sm [box-shadow:none!important] focus:ring-0" />
         </label>
+        {!demo && <button onClick={() => setReporting((v) => !v)} aria-label="ดาวน์โหลดรายงาน" title="ดาวน์โหลดรายงาน (เลือกวัน/เดือน)" className={`grid h-9 w-9 place-items-center rounded-lg hover:bg-[var(--bg)] ${reporting ? 'text-[var(--brand)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)]'}`}><Download size={16} /></button>}
         <button onClick={() => { onCheck?.(); load(0); }} aria-label="โหลดใหม่และเช็กการยกเลิกในชีต" className="grid h-9 w-9 place-items-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--bg)] hover:text-[var(--ink)]">
           {busy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
         </button>
       </header>
+      {reporting && !demo && <HistoryReport mode={mode} branch={branch} onClose={() => setReporting(false)} />}
       {!demo && (
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-4 py-2">
           <select value={chF} onChange={(e) => setChF(e.target.value)} aria-label="ช่องทาง" className="h-9 rounded-lg border-0 bg-[var(--bg)] text-sm font-semibold ring-1 ring-inset ring-[var(--line)]">
