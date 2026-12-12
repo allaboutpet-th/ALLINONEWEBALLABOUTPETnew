@@ -69,10 +69,25 @@ export function FixCompanies({ onClose }: { onClose: () => void }) {
       }
       let pics = 0;
       if (doImg) {
-        for (const x of imgs) {
-          const { error } = await supabase.from('products').update({ image_url: `${location.origin}/sheet-img/${x.code}.webp` }).eq('id', x.item.id);
-          if (error) failed = [...failed, `${x.item.name}: ${error.message}`]; else pics++;
-          setDone((d) => d + 1);
+        // over a thousand saves in a row: the network drops some ("Failed to fetch"), so each one is retried with a pause
+        const put = async (x: (typeof imgs)[number]) => {
+          let last = '';
+          for (let t = 0; t < 5; t++) {
+            if (t) await new Promise((r) => setTimeout(r, 800 * t));
+            try {
+              const { error } = await supabase.from('products').update({ image_url: `${location.origin}/sheet-img/${x.code}.webp` }).eq('id', x.item.id);
+              if (!error) return '';
+              last = error.message;
+              if (!/fetch|network|timeout|5\d\d|rate/i.test(last)) break;
+            } catch (e) { last = e instanceof Error ? e.message : String(e); }
+          }
+          return last;
+        };
+        for (let k = 0; k < imgs.length; k += 4) {
+          const part = imgs.slice(k, k + 4);
+          const res = await Promise.all(part.map(put));
+          res.forEach((m, j) => { if (m) failed = [...failed, `${part[j].item.name}: ${m}`]; else pics++; });
+          setDone((d) => d + part.length);
         }
       }
       if (made || pics) await reload();

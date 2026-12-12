@@ -61,7 +61,8 @@ export function StockSheet() {
   const [view, setView] = useState(saved.view ?? ''); // '' = every branch
   const [prices, setPrices] = useState(saved.prices ?? window.innerWidth >= 640);
   const [showBox, setShowBox] = useState(saved.showBox ?? true);
-  const [sort, setSort] = useState<Sort>(saved.sort ?? 'name');
+  const sort = 'name' as Sort; // quantity sorting gave way to the formula filter
+  const [formula, setFormula] = useState(''); // '' = every formula (สูตร)
   const [layout, setLayout] = useState<Layout>(saved.layout ?? 'rows');
   const [tierSel, setTierSel] = useState<'' | Tier>('');
   const [tools, setTools] = useState(false);
@@ -90,7 +91,8 @@ export function StockSheet() {
 
   useEffect(() => { try { localStorage.setItem(LS, JSON.stringify({ status, company, view, prices, showBox, sort, layout })); } catch { /* private mode */ } }, [status, company, view, prices, showBox, sort, layout]);
   useEffect(() => { loadSheetUrls().then((u) => { urls.current = u; }).catch(() => {}); }, []);
-  useEffect(() => { setLimit(120); }, [dq, status, company, view, sort, tierSel]);
+  useEffect(() => { setLimit(120); }, [dq, status, company, view, sort, tierSel, formula]);
+  useEffect(() => { setFormula(''); }, [company]);
   useEffect(() => { if (toast) { const t = window.setTimeout(() => setToast(null), 3500); return () => window.clearTimeout(t); } }, [toast]);
 
   const vb = view || null;
@@ -118,11 +120,18 @@ export function StockSheet() {
     for (const i of base) { const t = tiers.tier(i.id, vb, qtyOf(i, vb)); if (t) c[t]++; }
     return c;
   }, [base, tiers, vb]);
+  // the formula (สูตร) a product sits under: the sheet's, else the one staff typed on its card
+  const formOf = (i: SItem) => sheetFormulaOf([i.barcode, i.sku]) || (notesApi?.box(i.id).formula ?? '').trim();
+  const formulas = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const i of base) { const f = formOf(i); if (f) m.set(f, Math.min(m.get(f) ?? Infinity, sheetOrdOf([i.barcode, i.sku]) ?? Infinity)); }
+    return [...m].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0], 'th')).map(([f]) => f);
+  }, [base, notesApi]);
   const shown = useMemo(() => {
-    const list = base.filter((i) => (status === 'all' || (status === 'off' ? isOff(i.id) : !isOff(i.id) && statusOf(i, vb) === status)) && (!tierSel || tiers.tier(i.id, vb, qtyOf(i, vb)) === tierSel));
+    const list = base.filter((i) => (!formula || formOf(i) === formula) && (status === 'all' || (status === 'off' ? isOff(i.id) : !isOff(i.id) && statusOf(i, vb) === status)) && (!tierSel || tiers.tier(i.id, vb, qtyOf(i, vb)) === tierSel));
     if (sort !== 'name') list.sort((a, b) => (sort === 'low' ? qtyOf(a, vb) - qtyOf(b, vb) : qtyOf(b, vb) - qtyOf(a, vb)));
     return list;
-  }, [base, status, sort, vb, tierSel, tiers, notesApi]);
+  }, [base, status, sort, vb, tierSel, tiers, notesApi, formula]);
   // Group by company (searching keeps best matches first inside each group).
   const groups = useMemo(() => {
     const m = new Map<string, SItem[]>();
@@ -294,8 +303,9 @@ export function StockSheet() {
             <option value="">ดูทุกสาขา</option>
             {branchList.map((b) => <option key={b.id} value={b.id}>สาขา {b.name}</option>)}
           </select>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="เรียง" className="h-10 min-w-0 truncate pl-2 pr-7 text-xs sm:h-11 sm:pl-3 sm:text-sm flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
-            <option value="name">เรียงตามบริษัท</option><option value="low">คงเหลือน้อย → มาก</option><option value="high">คงเหลือมาก → น้อย</option>
+          <select value={formulas.includes(formula) ? formula : ''} onChange={(e) => setFormula(e.target.value)} aria-label="กรองตามสูตร" className="h-10 min-w-0 truncate pl-2 pr-7 text-xs sm:h-11 sm:pl-3 sm:text-sm flex-1 basis-32 rounded-xl border-0 bg-[var(--bg)] text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:flex-none">
+            <option value="">ทุกสูตร</option>
+            {formulas.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
           </div>
         </div>
