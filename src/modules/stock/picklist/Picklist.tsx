@@ -45,20 +45,26 @@ export function Picklist() {
   const [rbranch, setRbranch] = useState(branch ?? branchList[0]?.id ?? '');
   const seen = useRef(new Set<string>());
   const kept = useRef<File[]>([]);
-  const input = useRef<HTMLInputElement>(null);
+  const reading = useRef(false);
   useEffect(() => { if (!rbranch && branchList[0]) setRbranch(branchList[0].id); }, [branchList, rbranch]);
 
   const readFiles = async (files: FileList | File[]) => {
+    if (busy || reading.current || demo || !canEdit || !files.length) return;
+    reading.current = true;
     setBusy(true); setErr('');
     const add: PickLine[] = [], notices: string[] = [], names: string[] = [];
     for (const f of Array.from(files)) {
       if (!/\.pdf$/i.test(f.name)) { notices.push(`${f.name} · เลือกไฟล์ PDF ใบหยิบ`); continue; }
       const sig = `${f.name}|${f.size}|${f.lastModified}`;
       if (seen.current.has(sig)) { notices.push(`${f.name} · ข้าม ไฟล์นี้อ่านไปแล้ว`); continue; }
-      seen.current.add(sig); kept.current.push(f);
-      const r = await parsePickPdf(f);
-      notices.push(...r.notices);
-      if (r.lines.length) { add.push(...r.lines); names.push(f.name); }
+      try {
+        const r = await parsePickPdf(f);
+        seen.current.add(sig); kept.current.push(f);
+        notices.push(...r.notices);
+        if (r.lines.length) { add.push(...r.lines); names.push(f.name); }
+      } catch {
+        notices.push(f.name + ' · อ่านไฟล์ไม่สำเร็จ กรุณาลองเลือกไฟล์อีกครั้ง');
+      }
     }
     setDraft((d) => {
       // Lines that appear in more than one PDF (the same order exported twice) count once.
@@ -74,6 +80,7 @@ export function Picklist() {
       if (dup) notices.push(`ข้าม ${dup} แถวที่ซ้ำกับไฟล์ก่อนหน้า`);
       return { lines: [...d.lines, ...fresh], notices: [...d.notices, ...notices], files: [...d.files, ...names] };
     });
+    reading.current = false;
     setBusy(false);
   };
   const dBuilt = useMemo(() => build(draft.lines), [draft.lines]);
@@ -110,17 +117,28 @@ export function Picklist() {
       {err && <p className="rounded-xl bg-[var(--danger)]/10 px-3 py-2 text-sm text-[var(--danger)]">{err}</p>}
       {demo && <p className="rounded-xl bg-violet-500/10 px-3 py-2 text-sm text-violet-800 dark:text-violet-200">โหมดตัวอย่าง: ยังบันทึกรอบหยิบไม่ได้ (ต้องมีสินค้าจริงในสต๊อกก่อน)</p>}
 
-      <section className="rounded-3xl bg-[var(--surface)] p-4 ring-1 ring-[var(--line)]">
-        <button type="button" disabled={busy || demo || !canEdit} onClick={() => input.current?.click()}
-          onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!demo && canEdit) readFiles(e.dataTransfer.files); }}
-          className="flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-[var(--brand)]/40 bg-[var(--brand-50)] px-4 py-8 text-center transition hover:border-[var(--brand)] disabled:opacity-50">
-          {busy ? <Loader2 size={32} className="animate-spin text-[var(--brand-600)]" /> : <FileUp size={32} className="text-[var(--brand-600)]" />}
-          <span className="text-base font-extrabold text-[var(--ink)]">{busy ? 'กำลังอ่าน PDF…' : 'ลากใบหยิบ PDF มาวาง หรือกดเลือกไฟล์'}</span>
-          <span className="text-xs text-[var(--ink-3)]">เลือกได้หลายไฟล์พร้อมกัน · ไฟล์เดิมหรือออเดอร์ซ้ำจะนับครั้งเดียว</span>
-        </button>
+      <section className="min-w-0 rounded-3xl bg-[var(--surface)] p-3 ring-1 ring-[var(--line)] sm:p-4">
+        <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void readFiles(e.dataTransfer.files); }}
+          className="rounded-2xl border border-dashed border-[var(--brand)]/40 bg-[var(--brand-50)] p-3 text-center sm:p-5">
+          <label className="relative inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand)] px-3 py-2 text-base font-bold text-white focus-within:ring-2 focus-within:ring-[var(--brand)] focus-within:ring-offset-2 has-[:disabled]:opacity-50 sm:w-auto sm:px-5">
+            {busy ? <Loader2 size={20} className="shrink-0 animate-spin" aria-hidden /> : <FileUp size={20} className="shrink-0" aria-hidden />}
+            <span>{busy ? 'กำลังอ่าน PDF…' : 'เลือกไฟล์ PDF'}</span>
+            <input type="file" accept=".pdf,application/pdf" multiple disabled={busy || demo || !canEdit}
+              aria-label="เลือกไฟล์ PDF" aria-describedby="picklist-upload-help"
+              className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+              onChange={(e) => {
+                const files = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = '';
+                void readFiles(files);
+              }} />
+          </label>
+          <p id="picklist-upload-help" className="mt-2 text-sm text-[var(--ink-2)]">
+            {!canEdit ? 'บัญชีนี้มีสิทธิ์ดูใบหยิบ หากต้องการนำเข้า PDF ให้ผู้ดูแลเปิดสิทธิ์แก้ไขสต๊อก' :
+              demo ? 'เลือกไฟล์ได้เมื่อเปิดใช้ข้อมูลสต๊อกจริง' : 'เลือกได้หลายไฟล์ หรือวางไฟล์ลงในกรอบนี้บนคอมพิวเตอร์'}
+          </p>
+        </div>
         <button type="button" onClick={() => setActive(trialRound(items, rbranch || null))} disabled={!items.length}
-          className="mt-3 inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--bg)] px-4 text-sm font-bold text-[var(--brand-600)] ring-1 ring-inset ring-[var(--brand)]/40 disabled:opacity-40">ทดลองใช้ด้วยข้อมูลตัวอย่าง (ไม่บันทึก ไม่ต้องมีไฟล์)</button>
-        <input ref={input} type="file" accept="application/pdf,.pdf" multiple hidden onChange={(e) => { if (e.target.files) readFiles(e.target.files); e.target.value = ''; }} />
+          className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[var(--bg)] px-3 py-2 text-center text-sm font-bold text-[var(--brand-600)] ring-1 ring-inset ring-[var(--brand)]/40 disabled:opacity-40 sm:w-auto">ทดลองใช้ด้วยข้อมูลตัวอย่าง (ไม่บันทึก ไม่ต้องมีไฟล์)</button>
 
         {draft.lines.length > 0 && (
           <div className="mt-4 space-y-3">
@@ -134,13 +152,13 @@ export function Picklist() {
                 return <li key={f} className="flex flex-wrap items-center justify-between gap-x-3"><span className="min-w-0 truncate font-semibold text-[var(--ink)]">{f}</span><span className="num shrink-0 text-xs text-[var(--ink-3)]">{pl} · {ls.length} แถว · {num(ls.reduce((s, l) => s + l.qty, 0))} ชิ้น</span></li>; })}
             </ul>
             <p className="text-xs text-[var(--ink-3)]">จำนวนไม่ตรงกับ PDF? <button type="button" onClick={async () => { const t = (await Promise.all(kept.current.map(dumpPdf))).join('\n\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain;charset=utf-8' })); a.download = 'ข้อมูลวินิจฉัย-ใบหยิบ.txt'; a.click(); URL.revokeObjectURL(a.href); }} className="font-bold text-[var(--brand-600)] underline">ดาวน์โหลดไฟล์วินิจฉัย</button> (ข้อความและตำแหน่งในหน้า PDF ไม่มีรูป) ส่งให้ผมปรับตัวอ่านได้</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ชื่อรอบ (ไม่ใส่ก็ได้)" className="h-11 min-w-[12rem] flex-1 rounded-xl bg-[var(--bg)] px-3 text-[15px] ring-1 ring-inset ring-[var(--line)]" />
-              <select value={rbranch} onChange={(e) => setRbranch(e.target.value)} aria-label="สาขา" className="h-11 rounded-xl bg-[var(--bg)] px-3 text-[15px] ring-1 ring-inset ring-[var(--line)]">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_auto_auto]">
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ชื่อรอบ (ไม่ใส่ก็ได้)" aria-label="ชื่อรอบ" className="col-span-2 h-11 min-w-0 w-full rounded-xl bg-[var(--bg)] px-3 text-base ring-1 ring-inset ring-[var(--line)] sm:col-span-1" />
+              <select value={rbranch} onChange={(e) => setRbranch(e.target.value)} aria-label="สาขา" className="col-span-2 h-11 min-w-0 w-full rounded-xl bg-[var(--bg)] px-3 text-base ring-1 ring-inset ring-[var(--line)] sm:col-span-1">
                 {branchList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
-              <button onClick={create} disabled={busy} className="h-11 rounded-xl bg-[var(--brand)] px-5 font-bold text-white disabled:opacity-50">สร้างรอบหยิบ</button>
-              <button onClick={() => { setDraft({ lines: [], notices: [], files: [] }); seen.current.clear(); kept.current = []; }} className="h-11 rounded-xl px-3 text-sm font-semibold text-[var(--ink-3)] hover:bg-[var(--bg)]">ล้าง</button>
+              <button onClick={create} disabled={busy} className="min-h-[44px] rounded-xl bg-[var(--brand)] px-2 py-2 font-bold text-white disabled:opacity-50 sm:px-5">สร้างรอบหยิบ</button>
+              <button onClick={() => { setDraft({ lines: [], notices: [], files: [] }); seen.current.clear(); kept.current = []; }} disabled={busy} className="min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold text-[var(--ink-3)] hover:bg-[var(--bg)] disabled:opacity-50">ล้าง</button>
             </div>
           </div>
         )}
