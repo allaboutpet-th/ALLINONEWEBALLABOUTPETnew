@@ -29,14 +29,14 @@ function Pic({ p, size }: { p: PickProduct; size: number }) {
 }
 /** Product name as in the PDF: the cut-out picture of it when there is one (Thai text from PDFs can come out wrong), else the text. */
 function PName({ p, big }: { p: PickProduct; big?: boolean }) {
-  return p.nameImg ? <img src={p.nameImg.url} alt={p.name} className="block max-w-full" style={{ width: Math.min(p.nameImg.width * (big ? 1.15 : 1), 520) }} />
+  return p.nameImg ? <img src={p.nameImg.url} alt={p.name} className="block max-w-full mix-blend-multiply dark:rounded dark:bg-white dark:mix-blend-normal" style={{ width: Math.min(p.nameImg.width * (big ? 0.78 : 0.68), 380) }} />
     : <p className={`${big ? 'text-[17px]' : 'text-[16px]'} font-extrabold leading-snug text-[var(--ink)]`}>{p.name}</p>;
 }
 
 /** The option that was sold (Shopee 'ตัวเลือก' / variation). It decides which item to take off the shelf, so it is shown big and highlighted. */
-function Variant({ v }: { v: string }) {
+function Variant({ v, n }: { v: string; n?: number }) {
   if (!v.trim() || /^[-–—]+$/.test(v.trim())) return null;
-  return <p className="mt-1.5 inline-block max-w-full rounded-lg bg-yellow-200 px-3 py-1 text-[19px] font-black leading-snug text-yellow-950 ring-2 ring-yellow-500">{v}</p>;
+  return <p className="mt-1.5 inline-block max-w-full rounded-lg bg-yellow-200 px-2.5 py-1 text-[16px] font-bold leading-snug text-yellow-950 ring-1 ring-yellow-500">{v}{n != null && <span className="num ml-2 font-extrabold">× {n}</span>}</p>;
 }
 
 function Step({ v, max, on, off }: { v: number; max: number; on: (n: number) => void; off?: boolean }) {
@@ -246,7 +246,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
                   <Pic p={p} size={84} />
                   <div className="min-w-0 flex-1">
                     <PName p={p} big />
-                    <div><Variant v={p.variation} /></div>
+                    <div><Variant v={p.variation} n={p.qty} /></div>
                     <p className="num mt-1 break-all text-[16px] font-bold tracking-wide text-[var(--brand-600)]">SKU {p.sku || '—'}</p>
                     <div className="mt-1 flex flex-wrap gap-1">{[...p.platforms].map((pl) => <PlatChip key={pl} p={pl} />)}</div>
                   </div>
@@ -308,7 +308,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
                         <li key={it.key} className={`rounded-2xl p-3 ring-1 ${sh ? 'bg-[var(--danger)]/[0.06] ring-[var(--danger)]/40' : g >= it.qty ? 'bg-emerald-500/[0.07] ring-emerald-500/30' : 'bg-[var(--surface)] ring-[var(--line)]'}`}>
                           <div className="flex items-start gap-3">
                             <Pic p={p} size={88} />
-                            <div className="min-w-0 flex-1"><PName p={p} /><div><Variant v={p.variation} /></div><p className="num mt-1 break-all text-[15px] font-bold text-[var(--brand-600)]">SKU {p.sku || '—'}</p></div>
+                            <div className="min-w-0 flex-1"><PName p={p} /><div><Variant v={p.variation} n={it.qty} /></div><p className="num mt-1 break-all text-[15px] font-bold text-[var(--brand-600)]">SKU {p.sku || '—'}</p></div>
                           </div>
                           <div className="mt-3 flex items-center justify-between gap-3 border-t border-[var(--line)] pt-3">
                             <p className="num text-3xl font-black leading-none text-[var(--ink)]">{g}<span className="text-lg text-[var(--ink-3)]">/{it.qty}</span></p>
