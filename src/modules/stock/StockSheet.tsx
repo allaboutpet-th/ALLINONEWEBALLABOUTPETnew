@@ -597,7 +597,7 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
         <span className="flex min-w-0 flex-1 justify-center"><CopySku code={i.sku || i.barcode} className="!text-[15px] !font-black !text-slate-900" /></span>
         {canEdit && (
           <span className="flex shrink-0 items-center gap-0.5">
-            {notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch((e) => window.alert(`บันทึกสีไม่สำเร็จ: ${e instanceof Error ? e.message : e}`))} />}
+            {notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch((e) => window.alert(/row-level security/.test(String(e instanceof Error ? e.message : e)) ? 'บันทึกสีไม่สำเร็จ: บัญชีนี้ยังไม่มีสิทธิ์บันทึกสี — ให้แอดมินรัน SQL ไฟล์ 20261212150000_stock_colors_policy.sql หนึ่งครั้ง' : `บันทึกสีไม่สำเร็จ: ${e instanceof Error ? e.message : e}`))} />}
             <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} title="แก้ไขสินค้า" className="grid h-8 w-8 place-items-center rounded-md hover:bg-black/10"><Pencil size={17} /></button>
             {notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`grid h-8 w-8 place-items-center rounded-md ring-1 ring-inset hover:brightness-95 ${off ? 'bg-emerald-600 text-white ring-emerald-700' : 'bg-white text-red-600 ring-red-300'}`}><Power size={18} strokeWidth={2.75} /></button>}
           </span>
