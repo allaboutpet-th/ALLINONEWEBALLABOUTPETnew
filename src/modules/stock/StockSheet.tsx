@@ -631,9 +631,9 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
           <button onClick={() => notes?.open(i)} title={flagged.map((bid) => `${bn(bid)}: ${notes!.get(i.id, bid).note}`).join('\n')} aria-label="ดูหมายเหตุ"
             className="absolute left-1.5 top-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-amber-400 px-1 text-xs font-black text-white shadow">!{flagged.length > 1 ? flagged.length : ''}</button>
         )}
-        {off && <p className="absolute inset-x-0 top-0.5 truncate px-8 text-[10px] font-bold text-slate-600 dark:text-slate-300" title={off.reason}>⛔ {off.reason || 'ปิดใช้งาน'}</p>}
-        <p className="num text-[56px] font-black leading-none" style={{ color: off || st === 'ok' || st === 'low' ? (off ? '#0B1B6B' : ink) : stUi.color, textShadow: !off && st !== 'ok' && st !== 'low' ? '0 0 3px #fff, 0 0 6px #fff' : undefined }}>{num(total)}</p>
-        {st !== 'ok' && <p className="mt-0.5 rounded bg-white/90 px-1.5 text-[11px] font-black" style={{ color: stUi.color }}>{label}</p>}
+        {off && <p className="mb-1 max-w-[92%] truncate rounded bg-slate-700 px-2 py-0.5 text-[11px] font-bold text-white" title={off.reason}>ปิดใช้งาน{off.reason ? ` · ${off.reason}` : ''}</p>}
+        <p className={`num font-black leading-none ${off ? 'text-[40px]' : 'text-[56px]'}`} style={{ color: off || st === 'ok' || st === 'low' ? (off ? '#0B1B6B' : ink) : stUi.color, textShadow: !off && st !== 'ok' && st !== 'low' ? '0 0 3px #fff, 0 0 6px #fff' : undefined }}>{num(total)}</p>
+        {!off && st !== 'ok' && <p className="mt-0.5 rounded bg-white/90 px-1.5 text-[11px] font-black" style={{ color: stUi.color }}>{label}</p>}
         {vb && <p className="text-[10px] font-semibold" style={{ color: off ? undefined : soft }}>สาขา {branches.find((b) => b.id === vb)?.name ?? ''}</p>}
       </div>
 
@@ -838,7 +838,7 @@ function FormulaFlow({ singles, groups, card, header, tail }: { tail?: React.Rea
   }, []);
   return (
     <div ref={ref} className="space-y-2">
-      {(singles.length > 0 || tail) && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>{singles.map((i) => card(i))}{tail}</div>}
+      {singles.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>{singles.map((i) => card(i))}</div>}
       {groups.length > 0 && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {groups.map((g) => {
         const span = Math.min(g.list.length, cols);
@@ -850,6 +850,7 @@ function FormulaFlow({ singles, groups, card, header, tail }: { tail?: React.Rea
         );
       })}
       </div>}
+      {tail && <div className="grid items-stretch gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>{tail}</div>}
     </div>
   );
 }
