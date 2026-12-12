@@ -14,7 +14,10 @@ import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
 import { baseName, sizeOf } from './sizes';
 import { usePackColor } from './packColor';
-import { sheetCompanyColor, sheetFormulaColor, sheetFormulaOf, sheetOrdOf, sheetProductColor } from './sheetColors';
+import { sheetCompanyColor, sheetFormulaColor, sheetFormulaOf, sheetOrdOf, sheetProductColor, sheetTabOf } from './sheetColors';
+
+// Company = the sheet tab the product sits in (names exactly like the tabs at the bottom of the sheet); otherwise its saved company.
+const coOf = (i: SItem) => sheetTabOf([i.barcode, i.sku]) || i.brand || 'ไม่ระบุบริษัท';
 import { FixCompanies } from './FixCompanies';
 import { sheetRank } from './companyOrder';
 import { HistoryImport } from './HistoryImport';
@@ -87,11 +90,11 @@ export function StockSheet() {
   useEffect(() => { if (toast) { const t = window.setTimeout(() => setToast(null), 3500); return () => window.clearTimeout(t); } }, [toast]);
 
   const vb = view || null;
-  const companies = useMemo(() => [...new Set(items.map((i) => i.brand || 'ไม่ระบุบริษัท'))].sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th')), [items]);
-  const coCount = useMemo(() => { const m = new Map<string, number>(); for (const i of items) { const k = i.brand || 'ไม่ระบุบริษัท'; m.set(k, (m.get(k) ?? 0) + 1); } return m; }, [items]);
+  const companies = useMemo(() => [...new Set(items.map(coOf))].sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th')), [items]);
+  const coCount = useMemo(() => { const m = new Map<string, number>(); for (const i of items) { const k = coOf(i); m.set(k, (m.get(k) ?? 0) + 1); } return m; }, [items]);
   /** A company's colour: the one staff picked, else one of the palette colours chosen from its name so neighbours differ. */
   const coColor = (n: string) => notesApi?.colorOf(`co:${n}`) || sheetCompanyColor(n) || BLOCK_COLORS[[...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 8];
-  const base = useMemo(() => (dq.trim() ? search(items, dq) : items).filter((i) => !company || (i.brand || 'ไม่ระบุบริษัท') === company), [items, dq, company]);
+  const base = useMemo(() => (dq.trim() ? search(items, dq) : items).filter((i) => !company || coOf(i) === company), [items, dq, company]);
   const counts = useMemo(() => {
     const c: Record<Status, number> = { all: base.length, neg: 0, out: 0, low: 0, ok: 0, off: 0 };
     for (const i of base) { if (notesApi?.off(i.id)) c.off++; else c[statusOf(i, vb)]++; }
@@ -110,7 +113,7 @@ export function StockSheet() {
   // Group by company (searching keeps best matches first inside each group).
   const groups = useMemo(() => {
     const m = new Map<string, SItem[]>();
-    for (const i of shown) { const k = i.brand || 'ไม่ระบุบริษัท'; (m.get(k) ?? m.set(k, []).get(k)!).push(i); }
+    for (const i of shown) { const k = coOf(i); (m.get(k) ?? m.set(k, []).get(k)!).push(i); }
     const keys = [...m.keys()];
     if (!dq.trim() && sort === 'name') keys.sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th'));
     // small → large inside a company (by the size in the name), unless the shop dragged them into its own order
@@ -175,9 +178,9 @@ export function StockSheet() {
     const formula = neighbour ? notesApi.box(neighbour.id).formula : notesApi.box(id).formula;
     setArranging(true);
     try {
-      if ((moved.brand || 'ไม่ระบุบริษัท') !== company) await quickEdit([id], { brand: company === 'ไม่ระบุบริษัท' ? '' : company });
+      if (coOf(moved) !== company) await quickEdit([id], { brand: company === 'ไม่ระบุบริษัท' ? '' : company });
       await Promise.all(list.map((x, n) => notesApi.saveBox(x.id, { ...notesApi.box(x.id), ord: n + 1, formula: x.id === id ? formula : notesApi.box(x.id).formula })));
-      setToast({ ok: true, msg: `ย้าย ${moved.name} แล้ว${(moved.brand || 'ไม่ระบุบริษัท') !== company ? ` ไปบริษัท ${company}` : ''}` });
+      setToast({ ok: true, msg: `ย้าย ${moved.name} แล้ว${coOf(moved) !== company ? ` ไปบริษัท ${company}` : ''}` });
     } catch (e) { setToast({ ok: false, msg: e instanceof Error ? e.message : 'ย้ายไม่สำเร็จ' }); } finally { setArranging(false); setDrag(null); }
   };
   const nudge = (company: string, i: SItem, d: -1 | 1) => {
@@ -243,7 +246,7 @@ export function StockSheet() {
     const rows = shown.map((i) => {
       const p = priceOf(i);
       return {
-        บริษัท: i.brand, SKU: i.sku || i.barcode, ชื่อสินค้า: i.name, ทุน: p.cost, หน้าร้าน: p.store, Shopee: p.online.shopee, Lazada: p.online.lazada, TikTok: p.online.tiktok,
+        บริษัท: coOf(i), SKU: i.sku || i.barcode, ชื่อสินค้า: i.name, ทุน: p.cost, หน้าร้าน: p.store, Shopee: p.online.shopee, Lazada: p.online.lazada, TikTok: p.online.tiktok,
         ...Object.fromEntries(branchList.map((b) => [b.name, qtyOf(i, b.id)])), รวม: qtyOf(i, null), ขั้นต่ำ: i.min, มูลค่าทุน: Math.round(valueOf(i, null)),
       };
     });
@@ -383,7 +386,7 @@ export function StockSheet() {
                   const singles = flow.filter((x): x is { one: SItem } => 'one' in x), groupsF = flow.filter((x): x is { f: string; list: SItem[] } => 'f' in x);
                   return (
                     <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} header={(x) => (
-                      <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${x.f}`) || sheetFormulaColor(x.f) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
+                      <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${x.f}`) || sheetFormulaColor(g.name, x.f) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
                         <p className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-sm font-black"><span className="truncate">{x.f}</span><span className="num ml-auto shrink-0 text-xs font-semibold opacity-85">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
                       </BlockHeader>
                     )} />

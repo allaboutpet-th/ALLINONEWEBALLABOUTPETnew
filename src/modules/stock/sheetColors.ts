@@ -12,10 +12,13 @@ export const sheetProductColor = (codes: (string | null | undefined)[]) => {
   for (const c of codes) if (c && S.pc[c.trim()]) return S.pc[c.trim()];
   return '';
 };
-export const sheetFormulaColor = (f: string) => S.fc[formIx.get(norm(f)) ?? ''] ?? '';
+/** a formula header's colour inside one tab (the same name can be coloured differently in another tab) */
+export const sheetFormulaColor = (tab: string, f: string) => S.fc[`${tabIx.get(norm(tab)) ?? ''}|${formIx.get(norm(f)) ?? ''}`] ?? '';
 export const sheetCompanyColor = (co: string) => S.tc[tabIx.get(norm(co)) ?? ''] ?? '';
 
 // Where the product sits in the sheet: its formula header and its place in the tab (top-left → bottom-right).
 const entry = (codes: (string | null | undefined)[]) => { for (const c of codes) { const e = c && S.m[c.trim()]; if (e) return e; } return null; };
 export const sheetFormulaOf = (codes: (string | null | undefined)[]) => { const e = entry(codes); return e && e[1] >= 0 ? S.f[e[1]] : ''; };
 export const sheetOrdOf = (codes: (string | null | undefined)[]) => entry(codes)?.[2] ?? null;
+/** the sheet tab (= company) the product sits in */
+export const sheetTabOf = (codes: (string | null | undefined)[]) => { const e = entry(codes); return e ? S.t[e[0]] : ''; };
