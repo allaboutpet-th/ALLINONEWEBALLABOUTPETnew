@@ -5,18 +5,19 @@ import type { Round } from './model';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
-const CSS = `body{font-family:"Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif;margin:16px;color:#111}
-h1{font-size:22px;margin:0}.meta{margin:2px 0 10px;color:#555;font-size:13px}
-.sign{display:flex;gap:24px;margin:0 0 12px;font-size:14px}.sign span{flex:1;border-bottom:1.5px solid #333;padding-bottom:3px;min-height:20px}
-table{width:100%;border-collapse:collapse}th{background:#eef2f0;text-align:left;font-size:12px;padding:6px 8px;border-bottom:2px solid #333}
-td{padding:6px 8px;border-bottom:1px solid #ccc;vertical-align:middle}tr{page-break-inside:avoid}
-.c{text-align:center;width:30px;color:#666}.box{display:inline-block;width:20px;height:20px;border:2px solid #333;border-radius:4px}
-.img{width:78px}.img img{width:70px;height:70px;object-fit:contain}.nimg{display:block}.var{display:inline-block;background:#fde047;border:2px solid #ca8a04;border-radius:6px;padding:1px 8px;margin-top:3px;font-size:17px;font-weight:900;line-height:1.35}.nm{font-size:16px;font-weight:700;line-height:1.3}.sub{font-size:12px;color:#666}
-.sku{font-family:ui-monospace,Consolas,monospace;font-size:16px;font-weight:800;white-space:nowrap}.q{font-size:26px;font-weight:900;text-align:right;width:64px}
-.short{display:inline-block;background:#dc2626;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:800;margin-top:2px}.note{font-size:12px;color:#b91c1c}
-.order{border:2px solid #333;border-radius:10px;margin:0 0 14px;padding:8px 10px;page-break-inside:avoid}.oh{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.oid{font-family:ui-monospace,Consolas,monospace;font-size:20px;font-weight:900}.ch{font-size:13px;font-weight:800;border-radius:12px;padding:2px 10px;color:#fff}
-.chk{display:flex;gap:24px;margin-top:8px;font-size:13px}.chk span{flex:1;border-bottom:1.5px solid #333;padding-bottom:3px;min-height:18px}
+// compact so a long round fits on few pages: small pictures, tight rows
+const CSS = `@page{margin:8mm}body{font-family:"Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif;margin:0;color:#111}
+h1{font-size:15px;margin:0}.meta{margin:1px 0 5px;color:#555;font-size:10px}
+.sign{display:flex;gap:16px;margin:0 0 6px;font-size:10px}.sign span{flex:1;border-bottom:1px solid #333;padding-bottom:2px;min-height:14px}
+table{width:100%;border-collapse:collapse}th{background:#eef2f0;text-align:left;font-size:9px;padding:2px 4px;border-bottom:1.5px solid #333}
+td{padding:2px 4px;border-bottom:1px solid #ccc;vertical-align:middle}tr{page-break-inside:avoid}
+.c{text-align:center;width:18px;color:#666;font-size:10px}.box{display:inline-block;width:13px;height:13px;border:1.5px solid #333;border-radius:3px}
+.img{width:38px}.img img{width:34px;height:34px;object-fit:contain;display:block}.nimg{display:block;max-height:30px;width:auto!important;max-width:100%}.var{display:inline-block;background:#fde047;border:1.5px solid #ca8a04;border-radius:4px;padding:0 5px;margin-top:1px;font-size:11px;font-weight:900;line-height:1.3}.nm{font-size:11px;font-weight:700;line-height:1.25}.sub{font-size:9px;color:#666}
+.sku{font-family:ui-monospace,Consolas,monospace;font-size:11px;font-weight:800;white-space:nowrap}.q{font-size:16px;font-weight:900;text-align:right;width:36px}
+.short{display:inline-block;background:#dc2626;color:#fff;border-radius:4px;padding:0 5px;font-size:9px;font-weight:800;margin-top:1px}.note{font-size:9px;color:#b91c1c}
+.order{border:1.5px solid #333;border-radius:6px;margin:0 0 6px;padding:4px 6px;page-break-inside:avoid}.oh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.oid{font-family:ui-monospace,Consolas,monospace;font-size:13px;font-weight:900}.ch{font-size:10px;font-weight:800;border-radius:10px;padding:0 7px;color:#fff}
+.chk{display:flex;gap:16px;margin-top:4px;font-size:10px}.chk span{flex:1;border-bottom:1px solid #333;padding-bottom:2px;min-height:13px}
 .unm{background:#fef3c7}`;
 const CH: Record<string, string> = { shopee: '#EE4D2D', lazada: '#1A1AB0', tiktok: '#111827', unknown: '#6B7280' };
 
