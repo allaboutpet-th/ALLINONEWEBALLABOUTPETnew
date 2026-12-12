@@ -15,7 +15,7 @@ import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
 import { baseName, sizeOf } from './sizes';
 import { usePackColor } from './packColor';
-import { sheetCompanyColor, sheetFormulaColor, sheetFormulaOf, sheetOrdOf, sheetProductColor, tabResolver, sheetMainOf, sheetMainColor } from './sheetColors';
+import { sheetCompanyColor, sheetFormulaColor, sheetFormulaOf, sheetOrdOf, sheetProductColor, tabResolver, sheetMainOf, sheetMainColor, sheetKeyOf } from './sheetColors';
 
 import { FixCompanies } from './FixCompanies';
 import { sheetRank } from './companyOrder';
@@ -359,10 +359,15 @@ export function StockSheet() {
                 {rows.length > 0 && (() => {
                   // One flowing row of cards and formula blocks (like the sheet): a formula's sizes sit together under one coloured header,
                   // and the next card or block continues on the same line whenever there is room.
-                  const fOf = (i: SItem) => sheetFormulaOf([i.barcode, i.sku]); // formulas come from the sheet's headers only
+                  // Formulas come from the sheet's headers. A product the sheet doesn't have (e.g. just added) can be put into one of
+                  // this company's sheet formulas by hand; it then sits after the sheet's sizes, under the same main header.
+                  const sheetForms = new Map<string, string>();
+                  for (const i of rows) { const f = sheetFormulaOf([i.barcode, i.sku]); if (f && !sheetForms.has(f)) sheetForms.set(f, sheetMainOf([i.barcode, i.sku])); }
+                  const inSheet = (i: SItem) => !!sheetKeyOf([i.barcode, i.sku]);
+                  const fOf = (i: SItem) => { if (inSheet(i)) return sheetFormulaOf([i.barcode, i.sku]); const f = (notesApi?.box(i.id).formula ?? '').trim(); return sheetForms.has(f) ? f : ''; };
                   // Main headers (e.g. "PFT CARE DOG") split the company like the sheet; formula headers sit side by side inside each.
                   const mains: { m: string; rows: SItem[] }[] = [];
-                  for (const i of rows) { const m = sheetMainOf([i.barcode, i.sku]); const last = mains.find((x) => x.m === m); if (last) last.rows.push(i); else mains.push({ m, rows: [i] }); }
+                  for (const i of rows) { const m = sheetMainOf([i.barcode, i.sku]) || sheetForms.get(fOf(i)) || ''; const last = mains.find((x) => x.m === m); if (last) last.rows.push(i); else mains.push({ m, rows: [i] }); }
                   const flowOf = (part: SItem[]) => {
                     const members = new Map<string, SItem[]>();
                     for (const i of part) { const f = fOf(i); if (f) (members.get(f) ?? members.set(f, []).get(f)!).push(i); }
@@ -375,6 +380,8 @@ export function StockSheet() {
                       draggable={arrange && !arranging} onDragStart={(e) => { setDrag(i.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => setDrag(null)}
                       onDragOver={(e) => { if (drag && drag !== i.id) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); if (drag) place(drag, g.name, i.id); }}>
                       <Card i={i} prices={prices} showBox={showBox} branches={branchList} view={view} canEdit={canEdit}
+                        forms={!inSheet(i) && notesApi && sheetForms.size ? [...sheetForms.keys()] : undefined} formula={fOf(i)}
+                        onFormula={(f) => notesApi && run(notesApi.saveBox(i.id, { ...notesApi.box(i.id), formula: f }))}
                         onAudit={(b, v) => run(audit(i, b, v))} onEdit={() => edit(i)} onOpen={() => setOpenId(i.id)} tier={tiers.tier(i.id, vb, qtyOf(i, vb))} />
                       {arrange && (
                         <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-1 px-1.5 py-1.5 text-white shadow-lg" style={{ background: '#1E293B' }}>
@@ -564,7 +571,8 @@ function Row({ i, zebra, prices, branches, view, canEdit, onAudit, onPrice, onMi
  * Big-picture card, laid out like the stock sheet's cards: photo · name · SKU · ทุน | ร้าน · S L T · big count ·
  * count per branch (tap to audit) · status and the next lot to expire. Colour follows the status so empty/negative stand out.
  */
-function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, onOpen, tier }: {
+function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, onOpen, tier, forms, formula, onFormula }: {
+  forms?: string[]; formula?: string; onFormula?: (f: string) => unknown;
   i: SItem; prices: boolean; showBox: boolean; branches: { id: string; name: string }[]; view: string; canEdit: boolean;
   onAudit: (b: string, v: number) => Promise<unknown>; onEdit: () => void; onOpen: () => void; tier: Tier | null;
 }) {
@@ -613,20 +621,30 @@ function Card({ i, prices, showBox, branches, view, canEdit, onAudit, onEdit, on
       </div>
       {/* SKU bar · badges on the left, tools on the right (kept off the photo) */}
       <div className={`flex min-h-[36px] items-center gap-1 border-t-2 bg-amber-200 px-1 py-0.5 text-slate-900 ${line}`}>
-        {off ? <span className="shrink-0 rounded bg-slate-600 px-1 text-[9px] font-black text-white">ปิด</span>
-          : tier && <span className="shrink-0 rounded px-1 text-[9px] font-black text-white" style={{ background: tierUi(tier).color }}>{tierUi(tier).short}</span>}
-        <span className="flex min-w-0 flex-1 justify-center"><CopySku code={i.sku || i.barcode} className="!text-[15px] !font-black !text-slate-900" /></span>
+        <span className="flex min-w-0 flex-1 justify-center"><CopySku code={i.sku || i.barcode} className="!max-w-none !overflow-visible !px-0.5 !text-[14px] !font-black !tracking-tight !text-slate-900 [&_span]:!overflow-visible" /></span>
         {canEdit && (
           <span className="flex shrink-0 items-center gap-0.5">
             {notes && <PackPicker value={manual} auto={auto} onPick={(c) => notes.setColor(`pk:${i.id}`, c).catch((e) => window.alert(/row-level security/.test(String(e instanceof Error ? e.message : e)) ? 'บันทึกสีไม่สำเร็จ: บัญชีนี้ยังไม่มีสิทธิ์บันทึกสี — ให้แอดมินรัน SQL ไฟล์ 20261212150000_stock_colors_policy.sql หนึ่งครั้ง' : `บันทึกสีไม่สำเร็จ: ${e instanceof Error ? e.message : e}`))} />}
-            <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} title="แก้ไขสินค้า" className="grid h-8 w-8 place-items-center rounded-md hover:bg-black/10"><Pencil size={17} /></button>
-            {notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`grid h-8 w-8 place-items-center rounded-md ring-1 ring-inset hover:brightness-95 ${off ? 'bg-emerald-600 text-white ring-emerald-700' : 'bg-white text-red-600 ring-red-300'}`}><Power size={18} strokeWidth={2.75} /></button>}
+            {forms && onFormula && (
+              <label title="ใส่เข้าสูตร" className={`relative grid h-7 w-7 cursor-pointer place-items-center rounded-md hover:bg-black/10 ${formula ? 'text-[var(--brand)]' : ''}`}>
+                <Layers size={16} />
+                <select value={formula ?? ''} onChange={(e) => onFormula(e.target.value)} aria-label={`ใส่ ${i.name} เข้าสูตร`} className="absolute inset-0 cursor-pointer opacity-0">
+                  <option value="">ไม่อยู่ในสูตร</option>
+                  {forms.map((f) => <option key={f} value={f}>{f}</option>)}
+                </select>
+              </label>
+            )}
+            <button onClick={onEdit} aria-label={`แก้ไข ${i.name}`} title="แก้ไขสินค้า" className="grid h-7 w-7 place-items-center rounded-md hover:bg-black/10"><Pencil size={16} /></button>
+            {notes && <button onClick={() => notes.openOff(i)} aria-label={off ? `เปิดใช้งาน ${i.name}` : `ปิดใช้งาน ${i.name}`} title={off ? 'เปิดใช้งานอีกครั้ง' : 'ปิดใช้งานสินค้า'} className={`grid h-7 w-7 place-items-center rounded-md ring-1 ring-inset hover:brightness-95 ${off ? 'bg-emerald-600 text-white ring-emerald-700' : 'bg-white text-red-600 ring-red-300'}`}><Power size={16} strokeWidth={2.75} /></button>}
           </span>
         )}
       </div>
 
       {/* the big count, filled with the product colour */}
       <div className={`relative flex h-[84px] flex-col items-center justify-center border-t-2 text-center ${line}`} style={{ background: off ? undefined : fill }}>
+        {/* sales tier / disabled, in the corner so the SKU bar keeps the whole code */}
+        {off ? <span className="absolute right-1.5 top-1.5 rounded bg-slate-600 px-1.5 text-[10px] font-black text-white">ปิด</span>
+          : tier && <span className="absolute right-1.5 top-1.5 rounded px-1.5 text-[10px] font-black text-white" style={{ background: tierUi(tier).color }}>{tierUi(tier).short}</span>}
         {flagged.length > 0 && (
           <button onClick={() => notes?.open(i)} title={flagged.map((bid) => `${bn(bid)}: ${notes!.get(i.id, bid).note}`).join('\n')} aria-label="ดูหมายเหตุ"
             className="absolute left-1.5 top-1.5 grid h-6 min-w-6 place-items-center rounded-full bg-amber-400 px-1 text-xs font-black text-white shadow">!{flagged.length > 1 ? flagged.length : ''}</button>
