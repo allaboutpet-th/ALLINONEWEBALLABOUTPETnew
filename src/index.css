@@ -1032,3 +1032,9 @@ html.dark .text-gray-700, html.dark .text-slate-700, html.dark .text-slate-600 {
 @media (prefers-reduced-motion: reduce) { .sal-skel { animation: none; } }
 
 @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* Order workbook (ศูนย์คัดแยกออเดอร์): spreadsheet-like grid, same look in light and dark */
+.ob-grid { border-collapse: collapse; font-size: 13px; color: #0f172a; background: #fff; }
+.ob-grid th, .ob-grid td { border: 1px solid #94a3b8; padding: 4px 8px; }
+.ob-grid td { white-space: nowrap; }
+.ob-grid th { font-weight: 800; text-align: center; line-height: 1.2; }
