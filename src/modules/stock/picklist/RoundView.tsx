@@ -41,7 +41,7 @@ function Variant({ v, n }: { v: string; n?: number }) {
 
 function Step({ v, max, on, off }: { v: number; max: number; on: (n: number) => void; off?: boolean }) {
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex shrink-0 items-center gap-1.5">
       <button disabled={v <= 0 || off} onClick={() => on(v - 1)} aria-label="ลด" className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--bg)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] disabled:opacity-40"><Minus size={18} /></button>
       <button disabled={v >= max || off} onClick={() => on(v + 1)} aria-label="เพิ่ม" className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--brand)] text-white disabled:opacity-40"><Plus size={18} /></button>
       <button disabled={v >= max || off} onClick={() => on(max)} aria-label="ครบ" className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-500/15 text-emerald-700 disabled:opacity-40"><Check size={18} /></button>
@@ -195,16 +195,24 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
   return (
     <div className="space-y-4">
       {trial && <p className="rounded-xl bg-violet-500/10 px-3 py-2 text-sm font-semibold text-violet-800 dark:text-violet-200">โหมดทดลอง: ใช้สินค้าจริงจากสต๊อกมาทำตัวอย่าง ยอดหยิบ บันทึกงาน และการแก้สต๊อกไม่ถูกบันทึกจริง กดกลับเมื่อเลิกลองได้เลย</p>}
-      <div className="flex flex-wrap items-center gap-2">
-        <button onClick={onBack} className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] hover:bg-[var(--surface)]"><ArrowLeft size={16} />รอบทั้งหมด</button>
-        <div className="min-w-0 flex-1"><h2 className="truncate text-lg font-extrabold text-[var(--ink)]">{round.name}</h2>
-          <p className="text-xs text-[var(--ink-3)]">{branchName} · {products.length} SKU · {orders.length} ออเดอร์</p></div>
-        <button onClick={() => doPrint(() => printPick(snap(), products, branchName, totalQty, orders.length))} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]"><Printer size={16} />ใบหยิบ</button>
-        <button onClick={() => doPrint(() => printPack(snap(), products, orders, branchName))} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)]"><Printer size={16} />ใบตรวจแพ็ก</button>
-      </div>
+      <header className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <div className="min-w-0 space-y-2">
+          <button type="button" onClick={onBack} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)] hover:bg-[var(--surface)]"><ArrowLeft size={16} className="shrink-0" aria-hidden />รอบทั้งหมด</button>
+          <h2 className="break-words text-xl font-extrabold leading-snug text-[var(--ink)]">{round.name}</h2>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-[var(--ink-2)]">
+            <li className="max-w-full break-words">{branchName}</li>
+            <li>{products.length} SKU</li>
+            <li>{orders.length} ออเดอร์</li>
+          </ul>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          <button type="button" onClick={() => doPrint(() => printPick(snap(), products, branchName, totalQty, orders.length))} className="inline-flex min-h-[44px] min-w-0 items-center justify-center gap-2 rounded-xl bg-[var(--surface)] px-2 py-2 text-center text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:px-3"><Printer size={16} className="shrink-0" aria-hidden /><span>ใบหยิบ</span></button>
+          <button type="button" onClick={() => doPrint(() => printPack(snap(), products, orders, branchName))} className="inline-flex min-h-[44px] min-w-0 items-center justify-center gap-2 rounded-xl bg-[var(--surface)] px-2 py-2 text-center text-sm font-semibold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:px-3"><Printer size={16} className="shrink-0" aria-hidden /><span>ใบตรวจแพ็ก</span></button>
+        </div>
+      </header>
 
       <div className="rounded-2xl bg-[var(--surface)] p-3 ring-1 ring-[var(--line)]">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 text-sm"><span className="font-bold text-[var(--ink)]">หยิบแล้ว {num(gotQty)}/{num(totalQty)} ชิ้น{shortQty > 0 && <span className="ml-2 rounded-full bg-[var(--danger)] px-2 py-0.5 text-xs font-extrabold text-white">ขาด {shortQty}</span>}</span><span className="text-[var(--ink-3)]">ตรวจแพ็ก {doneOrders}/{orders.length} ออเดอร์</span></div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm"><span className="font-bold text-[var(--ink)]">หยิบแล้ว {num(gotQty)}/{num(totalQty)} ชิ้น{shortQty > 0 && <span className="ml-2 rounded-full bg-[var(--danger)] px-2 py-0.5 text-xs font-extrabold text-white">ขาด {shortQty}</span>}</span><span className="text-[var(--ink-2)]">ตรวจแพ็ก {doneOrders}/{orders.length} ออเดอร์</span></div>
         <div className="h-2.5 overflow-hidden rounded-full bg-[var(--bg)]"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${totalQty ? (gotQty / totalQty) * 100 : 0}%` }} /></div>
         <p className="mt-1.5 text-xs text-[var(--ink-3)]">{pickWho ? `หยิบ: ${pickWho.by.join(', ')} · ${hhmm(pickWho.start)}${pickWho.done ? ` → ${hhmm(pickWho.done)}` : ''}` : 'ยังไม่เริ่มหยิบ'}{packWho && ` · ตรวจ: ${packWho.by.join(', ')}`}{st.status === 'done' && ' · รอบเสร็จแล้ว'}</p>
       </div>
@@ -216,13 +224,16 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
       </div>
 
       <div className="space-y-2">
-        <label className="flex h-12 items-center gap-2 rounded-xl bg-[var(--surface)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
-          <ScanLine size={20} className="shrink-0 text-[var(--brand-600)]" />
-          <input ref={scanBox} value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onScan(); } }}
-            placeholder={mode === 'pick' ? 'สแกนบาร์โค้ด / SKU เพื่อนับหยิบ +1' : activeOrder ? `สแกนสินค้าของออเดอร์ ${activeOrder.id}` : 'เลือกออเดอร์ก่อน แล้วสแกนสินค้า'}
-            className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[16px] !shadow-none !outline-none focus:ring-0" />
-          <button type="button" onClick={() => setCam(true)} aria-label="สแกนด้วยกล้อง" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 text-sm font-bold text-white"><Camera size={16} />กล้อง</button>
-        </label>
+        <div className="flex min-w-0 items-stretch gap-2">
+          <label className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-xl bg-[var(--surface)] px-2 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)] sm:px-3">
+            <ScanLine size={18} className="shrink-0 text-[var(--brand-600)]" aria-hidden />
+            <input ref={scanBox} value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onScan(); } }}
+              aria-label={mode === 'pick' ? 'สแกนบาร์โค้ดหรือ SKU เพื่อนับหยิบ' : 'สแกนบาร์โค้ดเพื่อตรวจแพ็ก'}
+              placeholder={mode === 'pack' && !activeOrder ? 'เลือกออเดอร์ก่อน' : 'บาร์โค้ด / SKU'}
+              className="min-w-0 w-full flex-1 border-0 bg-transparent p-0 text-base !shadow-none !outline-none focus:ring-0" />
+          </label>
+          <button type="button" onClick={() => setCam(true)} aria-label="สแกนด้วยกล้อง" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[var(--brand)] px-3 text-sm font-bold text-white"><Camera size={16} aria-hidden />กล้อง</button>
+        </div>
         {cam && <CameraScan title={mode === 'pick' ? 'สแกนเพื่อนับหยิบ' : `สแกนตรวจแพ็ก${activeOrder ? ' ' + activeOrder.id : ''}`} onClose={() => setCam(false)} onCode={(c) => onScan(c)} />}
         {flash && <p className={`rounded-xl px-3 py-2 text-sm font-semibold ${flash.ok ? 'bg-emerald-500/10 text-emerald-700' : 'bg-[var(--danger)]/10 text-[var(--danger)]'}`}>{flash.msg}</p>}
         <label className="flex h-11 items-center gap-2 rounded-xl bg-[var(--surface)] px-3 ring-1 ring-inset ring-[var(--line)]"><Search size={18} className="text-[var(--ink-3)]" />
@@ -234,7 +245,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
       {mode === 'pick' && (<>
         <div className="flex flex-wrap gap-1.5">
           {([['all', 'ทั้งหมด'], ['todo', 'ยังหยิบไม่ครบ'], ['short', `ของขาด${shortN ? ` (${shortN})` : ''}`]] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setFilter(k)} className={`h-9 rounded-full px-4 text-sm font-semibold ${filter === k ? 'bg-[var(--brand)] text-white' : 'bg-[var(--surface)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]'}`}>{l}</button>
+            <button key={k} onClick={() => setFilter(k)} className={`min-h-[44px] rounded-full px-3 py-2 text-sm font-semibold ${filter === k ? 'bg-[var(--brand)] text-white' : 'bg-[var(--surface)] text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]'}`}>{l}</button>
           ))}
         </div>
         <ul className="space-y-3">
@@ -250,18 +261,18 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
                     <p className="num mt-1 break-all text-[16px] font-bold tracking-wide text-[var(--brand-600)]">SKU {p.sku || '—'}</p>
                     <div className="mt-1 flex flex-wrap gap-1">{[...p.platforms].map((pl) => <PlatChip key={pl} p={pl} />)}</div>
                   </div>
-                  <div className="shrink-0 text-right"><p className="num text-3xl font-black leading-none text-[var(--ink)]">{g}<span className="text-lg font-bold text-[var(--ink-3)]">/{p.qty}</span></p>
-                    {sh ? <p className="mt-1 rounded-full bg-[var(--danger)] px-2 py-0.5 text-[11px] font-extrabold text-white">ขาด {p.qty - Math.min(g, p.qty)}</p> : <p className="mt-1 text-[11px] font-semibold text-[var(--ink-3)]">{done ? 'ครบแล้ว' : `เหลือ ${p.qty - g}`}</p>}</div>
                 </div>
                 {sh && <p className="mt-2 rounded-xl bg-[var(--danger)]/10 px-3 py-1.5 text-xs text-[var(--danger)]"><b>หมายเหตุ:</b> {sh.note || '—'} · {sh.by} {hhmm(sh.at)}</p>}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <details className="min-w-0 text-xs text-[var(--ink-3)]"><summary className="cursor-pointer font-semibold">ออเดอร์ ({p.orders.size})</summary>
-                    <ul className="mt-1 space-y-0.5">{[...p.orders].map(([l, n]) => <li key={l}>{l} × {n}</li>)}</ul></details>
-                  <div className="flex flex-wrap items-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
+                  <div><p className="num text-2xl font-black leading-none text-[var(--ink)]">{g}<span className="text-base font-bold text-[var(--ink-2)]">/{p.qty}</span></p>
+                    {sh ? <p className="mt-1 rounded-full bg-[var(--danger)] px-2 py-0.5 text-xs font-extrabold text-white">ขาด {p.qty - Math.min(g, p.qty)}</p> : <p className="mt-1 text-xs font-semibold text-[var(--ink-2)]">{done ? 'ครบแล้ว' : `เหลือ ${p.qty - g}`}</p>}</div>
+                  <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                     {canEdit && !done && <button onClick={() => setShorting(p)} className="inline-flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-bold text-[var(--danger)] ring-1 ring-inset ring-[var(--danger)]/50"><AlertTriangle size={16} />{sh ? 'แก้ของขาด' : 'ของไม่พอ'}</button>}
                     <Step v={g} max={p.qty} on={(n) => setPick(p, n)} off={!canEdit} />
                   </div>
                 </div>
+                <details className="mt-2 min-w-0 break-words text-xs text-[var(--ink-2)]"><summary className="min-h-[44px] cursor-pointer py-3 font-semibold">ออเดอร์ ({p.orders.size})</summary>
+                  <ul className="space-y-0.5">{[...p.orders].map(([l, n]) => <li key={l}>{l} × {n}</li>)}</ul></details>
               </li>
             );
           })}
@@ -270,11 +281,11 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
       </>)}
 
       {mode === 'pack' && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,20rem)_1fr]">
-          <div className="space-y-2">
-            <div className="flex gap-1.5">
-              <select value={chan} onChange={(e) => setChan(e.target.value as '' | Platform)} aria-label="ช่องทาง" className="h-10 flex-1 rounded-xl bg-[var(--surface)] px-2 text-sm ring-1 ring-inset ring-[var(--line)]"><option value="">ทุกช่องทาง</option>{(['shopee', 'lazada', 'tiktok', 'unknown'] as Platform[]).map((p) => <option key={p} value={p}>{PLATFORM_LABEL[p]}</option>)}</select>
-              <select value={ostat} onChange={(e) => setOstat(e.target.value as '' | 'pending' | 'done')} aria-label="สถานะ" className="h-10 flex-1 rounded-xl bg-[var(--surface)] px-2 text-sm ring-1 ring-inset ring-[var(--line)]"><option value="">ทุกสถานะ</option><option value="pending">ยังไม่ครบ</option><option value="done">ตรวจครบ</option></select>
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <select value={chan} onChange={(e) => setChan(e.target.value as '' | Platform)} aria-label="ช่องทาง" className="h-11 w-full min-w-0 rounded-xl bg-[var(--surface)] px-2 text-base ring-1 ring-inset ring-[var(--line)]"><option value="">ทุกช่องทาง</option>{(['shopee', 'lazada', 'tiktok', 'unknown'] as Platform[]).map((p) => <option key={p} value={p}>{PLATFORM_LABEL[p]}</option>)}</select>
+              <select value={ostat} onChange={(e) => setOstat(e.target.value as '' | 'pending' | 'done')} aria-label="สถานะ" className="h-11 w-full min-w-0 rounded-xl bg-[var(--surface)] px-2 text-base ring-1 ring-inset ring-[var(--line)]"><option value="">ทุกสถานะ</option><option value="pending">ยังไม่ครบ</option><option value="done">ตรวจครบ</option></select>
             </div>
             <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto pr-1">
               {shownOrders.map((o) => {
@@ -298,7 +309,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
               const anyShort = [...o.items.values()].some((it) => isShort(st, it.key));
               return (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2"><PlatChip p={o.platform} /><span className="num text-lg font-extrabold text-[var(--ink)]">{o.id}</span>
+                  <div className="flex flex-wrap items-center gap-2"><PlatChip p={o.platform} /><span className="num min-w-0 break-words text-lg font-extrabold text-[var(--ink)]">{o.id}</span>
                     {log && <span className="text-xs text-[var(--ink-3)]">ตรวจโดย {log.by} · {hhmm(log.at)}{log.short ? ' (ปิดแบบของขาด)' : ''}</span>}</div>
                   {o.review && <p className="rounded-xl bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-800">ออเดอร์นี้ใน PDF มีแต่ยอดรวมหลายออเดอร์ ต้องเทียบจำนวนกับ PDF เอง</p>}
                   <ul className="space-y-2">
@@ -310,7 +321,7 @@ export function RoundView({ round, canEdit, onBack, onChange }: {
                             <Pic p={p} size={88} />
                             <div className="min-w-0 flex-1"><PName p={p} /><div><Variant v={p.variation} n={it.qty} /></div><p className="num mt-1 break-all text-[15px] font-bold text-[var(--brand-600)]">SKU {p.sku || '—'}</p></div>
                           </div>
-                          <div className="mt-3 flex items-center justify-between gap-3 border-t border-[var(--line)] pt-3">
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] pt-3">
                             <p className="num text-3xl font-black leading-none text-[var(--ink)]">{g}<span className="text-lg text-[var(--ink-3)]">/{it.qty}</span></p>
                             <Step v={g} max={it.qty} on={(n) => setPack(o, it.key, n)} off={!canEdit || o.review} />
                           </div>
@@ -351,9 +362,9 @@ function ShortDialog({ p, got, short, onClose, onSave, onClear }: {
 
         <div className="space-y-2">
           <p className="text-sm font-bold text-[var(--ink)]">หยิบได้จริงน้อยกว่าที่ต้องการ</p>
-          <label className="flex items-center gap-3 text-sm text-[var(--ink-2)]">หยิบได้จริง<input type="number" inputMode="numeric" min={0} max={p.qty - 1} value={n} onChange={(e) => setN(e.target.value)} className="num h-11 w-24 rounded-xl bg-[var(--bg)] px-3 text-lg font-bold ring-1 ring-inset ring-[var(--line)]" />จาก {p.qty} <b className="text-[var(--danger)]">ขาด {p.qty - nn}</b></label>
+          <label className="flex flex-wrap items-center gap-2 text-sm text-[var(--ink-2)]">หยิบได้จริง<input type="number" inputMode="numeric" min={0} max={p.qty - 1} value={n} onChange={(e) => setN(e.target.value)} className="num h-11 w-24 rounded-xl bg-[var(--bg)] px-3 text-lg font-bold ring-1 ring-inset ring-[var(--line)]" />จาก {p.qty} <b className="text-[var(--danger)]">ขาด {p.qty - nn}</b></label>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="หมายเหตุ เช่น ของหมดชั้น / ของเสียหาย / หาไม่เจอ" className="w-full rounded-xl bg-[var(--bg)] p-3 text-[15px] ring-1 ring-inset ring-[var(--line)]" />
-          <div className="flex gap-2"><button onClick={() => onSave(nn, note.trim())} className="h-11 flex-1 rounded-xl bg-[var(--danger)] font-bold text-white">บันทึกของขาด</button>
+          <div className="flex flex-wrap gap-2"><button onClick={() => onSave(nn, note.trim())} className="min-h-[44px] flex-1 rounded-xl bg-[var(--danger)] font-bold text-white">บันทึกของขาด</button>
             {short && <button onClick={onClear} className="h-11 rounded-xl px-4 font-semibold text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]">ยกเลิกของขาด</button>}</div>
         </div>
       </div>
