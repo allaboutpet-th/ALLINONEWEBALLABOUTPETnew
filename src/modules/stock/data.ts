@@ -179,7 +179,8 @@ export function applyWithdraw(items: SItem[], branch: string, lines: WithdrawLin
 
 // ---------- database ----------
 
-async function all<T>(table: string, cols: string, f: (q: any) => any = (q) => q): Promise<T[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
+/** One page after another (slow but gentle). */
+async function allSeq<T>(table: string, cols: string, f: (q: any) => any): Promise<T[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
   const rows: T[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await f(supabase.from(table).select(cols)).range(from, from + 999);
@@ -189,13 +190,33 @@ async function all<T>(table: string, cols: string, f: (q: any) => any = (q) => q
   }
 }
 
+/**
+ * All rows of a table, 3 pages at a time (no row count, so no extra heavy query). If anything fails the
+ * gentle one-page-at-a-time way is used instead, so a busy database can never make the page worse than before.
+ */
+async function all<T>(table: string, cols: string, f: (q: any) => any = (q) => q): Promise<T[]> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    const rows: T[] = [];
+    for (let wave = 0; ; wave += 3) {
+      const got = await Promise.all([0, 1, 2].map(async (k) => {
+        const from = (wave + k) * 1000;
+        const { data, error } = await f(supabase.from(table).select(cols)).range(from, from + 999);
+        if (error) throw new Error(error.message);
+        return (data ?? []) as T[];
+      }));
+      for (const g of got) rows.push(...g);
+      if (got.some((g) => g.length < 1000)) return rows;
+    }
+  } catch { return allSeq<T>(table, cols, f); }
+}
+
 interface LotRow { id: string; product_id: string; branch_id: string | null; lot_number: string | null; quantity: number; cost_price: number; sell_price: number; price_storefront: number | null; price_shopee: number | null; price_tiktok: number | null; price_lazada: number | null; price_line: number | null; expiry_date: string | null; created_at: string }
 
 export async function loadStock(): Promise<SItem[]> {
   const [products, lots, images] = await Promise.all([
     all<{ id: string; name: string; brand: string | null; category: string | null; sku: string | null; barcode: string | null; image_url: string | null; base_unit: string; min_stock_alert: number }>(
-      'products', 'id, name, brand, category, sku, barcode, image_url, base_unit, min_stock_alert', (q) => q.neq('status', 'inactive').order('name')),
-    all<LotRow>('lots', 'id, product_id, branch_id, lot_number, quantity, cost_price, sell_price, price_storefront, price_shopee, price_tiktok, price_lazada, price_line, expiry_date, created_at', (q) => q.eq('is_active', true)),
+      'products', 'id, name, brand, category, sku, barcode, image_url, base_unit, min_stock_alert', (q) => q.neq('status', 'inactive').order('name').order('id')),
+    all<LotRow>('lots', 'id, product_id, branch_id, lot_number, quantity, cost_price, sell_price, price_storefront, price_shopee, price_tiktok, price_lazada, price_line, expiry_date, created_at', (q) => q.eq('is_active', true).order('id')),
     all<{ product_id: string; url: string }>('product_images', 'product_id, url', (q) => q.order('sort_order')),
   ]);
   const byProduct = new Map<string, SLot[]>();
@@ -315,4 +336,14 @@ export async function receiveHistory(productId: string) {
   const { data } = await supabase.from('stock_movements').select('id, lot_id, branch_id, quantity, unit_cost, created_at, creator:profiles!stock_movements_created_by_fkey(full_name)')
     .eq('product_id', productId).eq('movement_type', 'receive').order('created_at', { ascending: false }).limit(100);
   return (data ?? []) as unknown as { id: string; lot_id: string | null; branch_id: string; quantity: number; unit_cost: number | null; created_at: string; creator: { full_name: string } | null }[];
+}
+
+// ---------- local copy of the last load, so the page opens at once and refreshes behind ----------
+const IDB = 'aap-stock-cache', KEY = 'items';
+const idb = (): Promise<IDBDatabase> => new Promise((ok, no) => { const r = indexedDB.open(IDB, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+export async function readStockCache(): Promise<SItem[] | null> {
+  try { const db = await idb(); return await new Promise((ok) => { const g = db.transaction('kv').objectStore('kv').get(KEY); g.onsuccess = () => ok((g.result as SItem[] | undefined) ?? null); g.onerror = () => ok(null); }); } catch { return null; }
+}
+export async function writeStockCache(items: SItem[]): Promise<void> {
+  try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').put(items, KEY); } catch { /* private mode / full */ }
 }

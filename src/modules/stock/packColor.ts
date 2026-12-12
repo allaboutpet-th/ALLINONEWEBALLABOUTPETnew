@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
  * (white / grey / black are ignored). Used to tint the whole stock card (pink box → pink card, green → green).
  * Computed in the browser once per picture and remembered (memory + localStorage). Pictures that do not allow it (CORS) give null.
  */
-const LS = 'aap:packcolor:v4';
+const LS = 'aap:packcolor:v5';
 const memo = new Map<string, string | null>();
 let loaded = false;
 const load = () => {
@@ -18,36 +18,53 @@ const save = () => {
   saveT = window.setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify(Object.fromEntries([...memo].filter(([, v]) => v)))); } catch { /* full */ } }, 1500);
 };
 
+/**
+ * Listing pictures usually have a coloured banner/frame around the pack (e.g. orange). That frame touches the picture's border,
+ * so it is found by flood-filling from the border over pixels of the same hue and thrown away. Whatever colour is left inside
+ * (the bag / can / label) is the pack colour, even when it is the same hue as the frame (an orange bag on an orange banner).
+ * Pictures with no frame (a plain product photo) use the whole picture, white background ignored.
+ */
 function dominant(img: HTMLImageElement): string | null {
-  const S = 60, N = 36, c = document.createElement('canvas'); c.width = c.height = S;
+  const S = 72, N = 36, c = document.createElement('canvas'); c.width = c.height = S;
   const x = c.getContext('2d', { willReadFrequently: true }); if (!x) return null;
   x.drawImage(img, 0, 0, S, S);
   let d: Uint8ClampedArray;
   try { d = x.getImageData(0, 0, S, S).data; } catch { return null; } // picture from another site without CORS
-  const mk = () => Array.from({ length: N }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
-  const ring = mk(), core = mk();
+  const hue = new Float32Array(S * S), col = new Uint8Array(S * S); // col: 1 = coloured pixel (not white / grey / black / transparent)
   for (let p = 0; p < S * S; p++) {
-    const i = p * 4;
-    if (d[i + 3] < 128) continue;
-    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), df = mx - mn;
-    const sat = mx ? df / mx : 0;
-    if (sat < 0.3 || mx < 0.25) continue; // white, grey, black
-    const h = df === 0 ? 0 : mx === r ? ((g - b) / df + 6) % 6 : mx === g ? (b - r) / df + 2 : (r - g) / df + 4;
-    const px = p % S, py = Math.floor(p / S), m = S * 0.16;
-    const edge = px < m || px >= S - m || py < m || py >= S - m;
-    // where the pack sits, away from the banner text and the frame
-    const mid = px >= S * 0.27 && px < S * 0.73 && py >= S * 0.25 && py < S * 0.8;
-    if (!edge && !mid) continue;
-    const k = (mid && !edge ? core : ring)[Math.floor((h / 6) * N) % N], w = sat * mx;
+    const i = p * 4, r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), df = mx - Math.min(r, g, b);
+    if (d[i + 3] < 128 || mx < 0.25 || !mx || df / mx < 0.3) continue;
+    col[p] = 1;
+    hue[p] = (df === 0 ? 0 : mx === r ? ((g - b) / df + 6) % 6 : mx === g ? (b - r) / df + 2 : (r - g) / df + 4) * 60;
+  }
+  const m = Math.max(2, Math.round(S * 0.05)), onEdge = (p: number) => { const px = p % S, py = (p / S) | 0; return px < m || px >= S - m || py < m || py >= S - m; };
+  const edge: number[] = []; for (let p = 0; p < S * S; p++) if (onEdge(p)) edge.push(p);
+  const edgeCol = edge.filter((p) => col[p]);
+  const framed = edgeCol.length / edge.length > 0.5;
+  const gone = new Uint8Array(S * S);
+  if (framed) {
+    const hs = edgeCol.map((p) => hue[p]).sort((a, b) => a - b), fh = hs[hs.length >> 1];
+    const like = (p: number) => col[p] === 1 && Math.min(Math.abs(hue[p] - fh), 360 - Math.abs(hue[p] - fh)) <= 25;
+    const stack: number[] = [];
+    for (const p of edge) if (like(p) && !gone[p]) { gone[p] = 1; stack.push(p); }
+    while (stack.length) {
+      const p = stack.pop()!, px = p % S, py = (p / S) | 0;
+      for (const q of [px > 0 ? p - 1 : -1, px < S - 1 ? p + 1 : -1, py > 0 ? p - S : -1, py < S - 1 ? p + S : -1]) if (q >= 0 && !gone[q] && like(q)) { gone[q] = 1; stack.push(q); }
+    }
+  }
+  const bins = Array.from({ length: N }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  for (let p = 0; p < S * S; p++) {
+    if (!col[p] || gone[p]) continue;
+    const px = p % S, py = (p / S) | 0;
+    // inside a frame, only where the pack sits (banner text and dots are outside this box)
+    if (framed && !(px >= S * 0.36 && px < S * 0.9 && py >= S * 0.18 && py < S * 0.82)) continue;
+    const i = p * 4, r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), w = ((mx - Math.min(r, g, b)) / mx) * mx;
+    const k = bins[Math.floor((hue[p] / 360) * N) % N];
     k.w += w; k.r += d[i] * w; k.g += d[i + 1] * w; k.b += d[i + 2] * w;
   }
-  // The listing picture has a coloured frame (e.g. an orange banner) around the pack. Its hue, and the near-red brand logo next to it, are not the pack's colour.
-  const fi = ring.reduce((a, b, i) => (b.w > ring[a].w ? i : a), 0), frame = ring[fi].w >= 10 ? fi : -1;
-  const far = (i: number) => frame < 0 || Math.min((i - frame + N) % N, (frame - i + N) % N) > 2.5; // more than ~25° from the frame hue
-  let best = -1;
-  core.forEach((b, i) => { if (far(i) && b.w >= 1 && (best < 0 || b.w > core[best].w)) best = i; });
-  if (best < 0) return null; // pack has no colour of its own: plain card
-  const sel = [best - 1, best, best + 1].map((i) => core[(i + N) % N]);
+  let best = 0; bins.forEach((b, i) => { if (b.w > bins[best].w) best = i; });
+  if (bins[best].w < 3) return null; // no colour of its own: plain card
+  const sel = [best - 1, best, best + 1].map((i) => bins[(i + N) % N]);
   const w = sel.reduce((t, v) => t + v.w, 0), hex = (v: number) => Math.round(v / w).toString(16).padStart(2, '0');
   return `#${hex(sel.reduce((t, v) => t + v.r, 0))}${hex(sel.reduce((t, v) => t + v.g, 0))}${hex(sel.reduce((t, v) => t + v.b, 0))}`;
 }

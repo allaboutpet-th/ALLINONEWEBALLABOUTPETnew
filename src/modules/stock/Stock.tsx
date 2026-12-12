@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { BarChart3, ClipboardList, FlaskConical, Handshake, RefreshCw, ScanBarcode, Sheet } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { setHash } from '@/lib/hash';
-import { loadStock, quickEditDb, saveProductDb, type ProductInput, type SItem } from './data';
+import { loadStock, quickEditDb, readStockCache, writeStockCache, saveProductDb, type ProductInput, type SItem } from './data';
 import { demoItems } from './demo';
 import { StockCtx, ease, type StockApi } from './parts';
 import { ProductForm } from './ProductForm';
@@ -36,6 +36,7 @@ export function Stock() {
     try { last = localStorage.getItem('aap:stock:tab'); } catch { /* private mode */ }
     return TABS.some((t) => t.key === last) ? (last as Tab) : 'scan';
   });
+  const firstDone = useRef(false);
   const [items, setItems] = useState<SItem[]>([]);
   const [demo, setDemo] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -51,10 +52,12 @@ export function Stock() {
   const reload = useCallback(async () => {
     setError('');
     try {
+      // First open on this device: show the last copy at once, the fresh load replaces it a moment later.
+      if (!firstDone.current) { firstDone.current = true; const c = await readStockCache(); if (c?.length) { setItems(c); setDemo(false); setLoading(false); } }
       const real = await loadStock();
       // No products yet (stock was cleared, waiting for the sheet): show sample data so the screens can be tried.
       if (real.length === 0) { setItems(demoItems(branchList.map((b) => b.id))); setDemo(true); }
-      else { setItems(real); setDemo(false); }
+      else { setItems(real); setDemo(false); writeStockCache(real); }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'โหลดสต็อกไม่สำเร็จ');
     } finally { setLoading(false); }
