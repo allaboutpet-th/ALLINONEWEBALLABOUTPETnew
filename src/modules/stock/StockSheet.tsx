@@ -115,8 +115,13 @@ export function StockSheet() {
     if (!dq.trim() && sort === 'name') keys.sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th'));
     // small → large inside a company (by the size in the name), unless the shop dragged them into its own order
     const sortRows = !dq.trim() && sort === 'name';
-    const ordOf = (i: SItem) => notesApi?.box(i.id).ord ?? sheetOrdOf([i.barcode, i.sku]); // saved order › the sheet's order
+    const ordOf = (i: SItem) => notesApi?.box(i.id).ord ?? null;
     const cmp = (a: SItem, b: SItem) => {
+      // products in the sheet keep the sheet's order and come first; the rest follow
+      const sa = sheetOrdOf([a.barcode, a.sku]), sb = sheetOrdOf([b.barcode, b.sku]);
+      if (sa != null && sb != null) return sa - sb;
+      if (sa != null) return -1;
+      if (sb != null) return 1;
       const oa = ordOf(a), ob = ordOf(b);
       if (oa != null && ob != null) return oa - ob;
       if (oa != null) return -1;
@@ -305,7 +310,7 @@ export function StockSheet() {
             </button>
             <button onClick={exportXlsx} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Download size={15} />Excel</button>
             {canEdit && !demo && <button onClick={syncSheet} disabled={syncing} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)] disabled:opacity-60">{syncing ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}ส่งยอดลงชีต</button>}
-            {canEdit && notesApi && layout === 'cards' && <button onClick={() => setFormulaTool(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดสูตร</button>}
+            {false && canEdit && notesApi && layout === 'cards' && <button onClick={() => setFormulaTool(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดสูตร</button>}
             {canEdit && <button onClick={() => setFixing(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><Layers size={15} />จัดตามชีต</button>}
             {canEdit && <button onClick={() => setImporting(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><History size={15} />นำเข้าประวัติ</button>}
             {canEdit && noImg > 0 && <button onClick={() => setFinding(true)} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]"><ImageDown size={15} />หารูป ({num(noImg)})</button>}
@@ -350,7 +355,7 @@ export function StockSheet() {
                 {rows.length > 0 && (() => {
                   // One flowing row of cards and formula blocks (like the sheet): a formula's sizes sit together under one coloured header,
                   // and the next card or block continues on the same line whenever there is room.
-                  const fOf = (i: SItem) => ((notesApi?.box(i.id).formula ?? '').trim() || sheetFormulaOf([i.barcode, i.sku])); // saved › the sheet's header
+                  const fOf = (i: SItem) => sheetFormulaOf([i.barcode, i.sku]); // formulas come from the sheet's headers only
                   const members = new Map<string, SItem[]>();
                   for (const i of rows) { const f = fOf(i); if (f) (members.get(f) ?? members.set(f, []).get(f)!).push(i); }
                   const flow: ({ one: SItem } | { f: string; list: SItem[] })[] = [], seen = new Set<string>();
