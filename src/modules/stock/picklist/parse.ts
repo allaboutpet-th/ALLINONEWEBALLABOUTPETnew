@@ -223,7 +223,7 @@ function parseShopee(items: Parameters<typeof pageLines>[0], prev?: ShopeeHeader
     const first = block[0];
     const name = joinCol(block, 2);
     // A tight column gap can leave the quantity glued to the end of the option text ("RENAL WITH FISH 1"): move it back to the qty column
-    if (block.some((l) => /^[\d,]+$/.test(l[5]))) for (const l of block) {
+    for (const l of block) {
       const m = !l[5] && l[3] ? l[4].match(/^(.*\S)\s+(\d{1,3})$/) : null;
       if (m) { l[4] = m[1]; l[5] = m[2]; }
     }
