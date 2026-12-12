@@ -107,9 +107,15 @@ function trimPhoto(clip: HTMLCanvasElement): string | undefined {
   const px = clip.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
   const bands: { left: number; right: number; top: number; bottom: number; content: number }[] = [];
   const gap = Math.max(7, Math.ceil(w * 0.09));
+  const lv = (x: number, y: number) => { const i = (y * w + x) * 4; return Math.min(px[i], px[i + 1], px[i + 2]); };
+  // table borders: thin columns inked almost top to bottom
+  const vline = new Uint8Array(w);
+  for (let x = 0; x < w; x++) { let n = 0; for (let y = 0; y < h; y++) if (lv(x, y) < 229) n++; vline[x] = n > h * 0.84 ? 1 : 0; }
+  for (let x = 0; x < w; x++) if (vline[x] && !(vline[x - 1] && vline[x - 2] && vline[x - 3])) vline[x] = 2; // keep wide dark areas (part of a photo)
   for (let y = 0; y < h; y++) {
     let from = w, to = -1, ink = 0, light = 255, dark = 0;
     for (let x = 0; x < w; x++) {
+      if (vline[x] === 2 && (x < w * 0.12 || x > w * 0.88)) continue;
       const i = (y * w + x) * 4, lv = Math.min(px[i], px[i + 1], px[i + 2]);
       light = Math.min(light, lv); dark = Math.max(dark, lv);
       if (lv >= 229) continue;
@@ -120,9 +126,12 @@ function trimPhoto(clip: HTMLCanvasElement): string | undefined {
     if (prev && y - prev.bottom <= gap) { prev.left = Math.min(prev.left, from); prev.right = Math.max(prev.right, to); prev.bottom = y; prev.content += ink; }
     else bands.push({ left: from, right: to, top: y, bottom: y, content: ink });
   }
-  const best = bands.sort((a, b) => b.content - a.content)[0];
-  if (!best) return undefined;
-  const { left, right, top, bottom, content } = best;
+  // a photo can have white gaps (banner, then the pack): join every sizeable block, not just the biggest
+  const max = Math.max(0, ...bands.map((b) => b.content));
+  const keep = bands.filter((b) => b.content >= max * 0.08);
+  if (!keep.length) return undefined;
+  const left = Math.min(...keep.map((b) => b.left)), right = Math.max(...keep.map((b) => b.right));
+  const top = Math.min(...keep.map((b) => b.top)), bottom = Math.max(...keep.map((b) => b.bottom)), content = keep.reduce((t, b) => t + b.content, 0);
   if (right - left < 9 || bottom - top < 9 || content < Math.max(90, w * h * 0.009)) return undefined;
   const pad = 4, cut = document.createElement('canvas');
   cut.width = right - left + 1 + pad * 2; cut.height = bottom - top + 1 + pad * 2;
