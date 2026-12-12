@@ -25,3 +25,28 @@ export const sheetFormulaOf = (codes: (string | null | undefined)[]) => { const 
 export const sheetOrdOf = (codes: (string | null | undefined)[]) => entry(codes)?.[2] ?? null;
 /** the sheet tab (= company) the product sits in */
 export const sheetTabOf = (codes: (string | null | undefined)[]) => { const e = entry(codes); return e ? S.t[e[0]] : ''; };
+
+/** The sheet tab for any product: its own tab when its barcode is in the sheet, otherwise the tab most of its old company went to
+ *  (e.g. "Royal Canin DOG pets shop" → "Royal Canin สุนัข pets shop"). '' when nothing points to a tab. */
+export function tabResolver(items: { brand: string; barcode: string; sku: string }[]) {
+  const votes = new Map<string, Map<string, number>>();
+  for (const i of items) {
+    const t = sheetTabOf([i.barcode, i.sku]), b = (i.brand || '').trim();
+    if (!t || !b) continue;
+    const m = votes.get(b) ?? votes.set(b, new Map()).get(b)!;
+    m.set(t, (m.get(t) ?? 0) + 1);
+  }
+  const best = new Map([...votes].map(([b, m]) => [b, [...m].sort((x, y) => y[1] - x[1])[0][0]]));
+  return (i: { brand: string; barcode: string; sku: string }) => sheetTabOf([i.barcode, i.sku]) || best.get((i.brand || '').trim()) || '';
+}
+/** is this barcode (any spelling) already on the web? */
+export const sheetKeyOf = (codes: (string | null | undefined)[]) => key(codes);
+export const sheetTabs = () => S.t;
+export const sheetCodes = () => Object.keys(S.m);
+
+// Two header levels like the sheet: a main header across the block (e.g. "PFT CARE DOG"), then formula headers side by side.
+type L4 = { g: string[]; gc: Record<string, string> };
+const G = L as unknown as L4;
+const mainIx = new Map(G.g.map((g, k) => [norm(g), String(k)]));
+export const sheetMainOf = (codes: (string | null | undefined)[]) => { const e = entry(codes) as number[] | null; return e && e[3] >= 0 ? G.g[e[3]] : ''; };
+export const sheetMainColor = (tab: string, g: string) => G.gc[`${tabIx.get(norm(tab)) ?? ''}|${mainIx.get(norm(g)) ?? ''}`] ?? '';

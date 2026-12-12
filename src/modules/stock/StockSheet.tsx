@@ -14,10 +14,8 @@ import { ImageFinder } from './ImageFinder';
 import { FormulaTool } from './FormulaTool';
 import { baseName, sizeOf } from './sizes';
 import { usePackColor } from './packColor';
-import { sheetCompanyColor, sheetFormulaColor, sheetFormulaOf, sheetOrdOf, sheetProductColor, sheetTabOf } from './sheetColors';
+import { sheetCompanyColor, sheetFormulaColor, sheetFormulaOf, sheetOrdOf, sheetProductColor, tabResolver, sheetMainOf, sheetMainColor } from './sheetColors';
 
-// Company = the sheet tab the product sits in (names exactly like the tabs at the bottom of the sheet); otherwise its saved company.
-const coOf = (i: SItem) => sheetTabOf([i.barcode, i.sku]) || i.brand || 'ไม่ระบุบริษัท';
 import { FixCompanies } from './FixCompanies';
 import { sheetRank } from './companyOrder';
 import { HistoryImport } from './HistoryImport';
@@ -90,6 +88,8 @@ export function StockSheet() {
   useEffect(() => { if (toast) { const t = window.setTimeout(() => setToast(null), 3500); return () => window.clearTimeout(t); } }, [toast]);
 
   const vb = view || null;
+  // Company = the sheet tab (names exactly like the tabs at the bottom of the sheet); products not in the sheet follow their old company's tab.
+  const coOf = useMemo(() => { const tab = tabResolver(items); return (i: SItem) => tab(i) || i.brand || 'ไม่ระบุบริษัท'; }, [items]);
   const companies = useMemo(() => [...new Set(items.map(coOf))].sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th')), [items]);
   const coCount = useMemo(() => { const m = new Map<string, number>(); for (const i of items) { const k = coOf(i); m.set(k, (m.get(k) ?? 0) + 1); } return m; }, [items]);
   /** A company's colour: the one staff picked, else one of the palette colours chosen from its name so neighbours differ. */
@@ -359,10 +359,16 @@ export function StockSheet() {
                   // One flowing row of cards and formula blocks (like the sheet): a formula's sizes sit together under one coloured header,
                   // and the next card or block continues on the same line whenever there is room.
                   const fOf = (i: SItem) => sheetFormulaOf([i.barcode, i.sku]); // formulas come from the sheet's headers only
-                  const members = new Map<string, SItem[]>();
-                  for (const i of rows) { const f = fOf(i); if (f) (members.get(f) ?? members.set(f, []).get(f)!).push(i); }
-                  const flow: ({ one: SItem } | { f: string; list: SItem[] })[] = [], seen = new Set<string>();
-                  for (const i of rows) { const f = fOf(i); if (!f) flow.push({ one: i }); else if (!seen.has(f)) { seen.add(f); flow.push({ f, list: members.get(f)! }); } }
+                  // Main headers (e.g. "PFT CARE DOG") split the company like the sheet; formula headers sit side by side inside each.
+                  const mains: { m: string; rows: SItem[] }[] = [];
+                  for (const i of rows) { const m = sheetMainOf([i.barcode, i.sku]); const last = mains.find((x) => x.m === m); if (last) last.rows.push(i); else mains.push({ m, rows: [i] }); }
+                  const flowOf = (part: SItem[]) => {
+                    const members = new Map<string, SItem[]>();
+                    for (const i of part) { const f = fOf(i); if (f) (members.get(f) ?? members.set(f, []).get(f)!).push(i); }
+                    const flow: ({ one: SItem } | { f: string; list: SItem[] })[] = [], seen = new Set<string>();
+                    for (const i of part) { const f = fOf(i); if (!f) flow.push({ one: i }); else if (!seen.has(f)) { seen.add(f); flow.push({ f, list: members.get(f)! }); } }
+                    return flow;
+                  };
                   const cardBox = (i: SItem) => (
                     <div key={i.id} className={`relative flex ${arrange ? 'cursor-grab' : ''} ${drag === i.id ? 'opacity-40' : ''}`}
                       draggable={arrange && !arranging} onDragStart={(e) => { setDrag(i.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => setDrag(null)}
@@ -383,14 +389,20 @@ export function StockSheet() {
                     </div>
                   );
                   // Like the sheet: every card the same size on one even grid; a formula is a coloured bar across the row, its sizes right under it.
-                  const singles = flow.filter((x): x is { one: SItem } => 'one' in x), groupsF = flow.filter((x): x is { f: string; list: SItem[] } => 'f' in x);
-                  return (
-                    <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} header={(x) => (
-                      <BlockHeader small color={notesApi?.colorOf(`fm:${g.name}|${x.f}`) || sheetFormulaColor(g.name, x.f) || '#B4A7D6'} canPick={canEdit && !!notesApi} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
-                        <p className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-sm font-black"><span className="truncate">{x.f}</span><span className="num ml-auto shrink-0 text-xs font-semibold opacity-85">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
-                      </BlockHeader>
-                    )} />
-                  );
+                  return mains.map(({ m, rows: part }) => {
+                    const flow = flowOf(part);
+                    const singles = flow.filter((x): x is { one: SItem } => 'one' in x), groupsF = flow.filter((x): x is { f: string; list: SItem[] } => 'f' in x);
+                    return (
+                      <div key={m || '-'} className="mb-3">
+                        {m && <div className="mb-2 rounded-lg border-2 border-slate-800/80 py-1.5 text-center text-lg font-black text-slate-900" style={{ background: sheetMainColor(g.name, m) || '#FFFF00' }}>{m}</div>}
+                        <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} header={(x) => (
+                          <BlockHeader small color={sheetFormulaColor(g.name, x.f) || notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi && !sheetFormulaColor(g.name, x.f)} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
+                            <p className="flex min-w-0 flex-1 items-center justify-center gap-2 py-1.5 pl-3 text-base font-black text-slate-900"><span className="truncate">{x.f}</span><span className="num shrink-0 text-xs font-semibold opacity-75">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
+                          </BlockHeader>
+                        )} />
+                      </div>
+                    );
+                  });
                 })()}
               </section>
             );
