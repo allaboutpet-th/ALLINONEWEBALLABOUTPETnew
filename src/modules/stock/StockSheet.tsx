@@ -94,6 +94,13 @@ export function StockSheet() {
   const companies = useMemo(() => [...new Set(items.map(coOf))].sort((a, b) => sheetRank(a) - sheetRank(b) || a.localeCompare(b, 'th')), [items]);
   const coCount = useMemo(() => { const m = new Map<string, number>(); for (const i of items) { const k = coOf(i); m.set(k, (m.get(k) ?? 0) + 1); } return m; }, [items]);
   /** A company's colour: the one staff picked, else one of the palette colours chosen from its name so neighbours differ. */
+  // Header names come from the sheet; the shop can show its own name instead (saved shop-wide, blank = back to the sheet's).
+  const nameOf = (co: string, h: string) => notesApi?.colorOf(`nm:${co}|${h}`) || h;
+  const rename = (co: string, h: string) => {
+    const v = window.prompt(`ชื่อหัวข้อ (ชื่อในชีต: ${h})\nเว้นว่าง = ใช้ชื่อตามชีต`, nameOf(co, h));
+    if (v === null || !notesApi) return;
+    notesApi.setColor(`nm:${co}|${h}`, v.trim() === h ? '' : v.trim()).catch((e) => window.alert(/row-level security/.test(String(e?.message ?? e)) ? 'บันทึกไม่สำเร็จ: บัญชีนี้ยังไม่มีสิทธิ์ — ให้แอดมินรัน SQL ไฟล์ 20261212150000_stock_colors_policy.sql หนึ่งครั้ง' : `บันทึกไม่สำเร็จ: ${e?.message ?? e}`));
+  };
   const coColor = (n: string) => notesApi?.colorOf(`co:${n}`) || sheetCompanyColor(n) || BLOCK_COLORS[[...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 8];
   const base = useMemo(() => (dq.trim() ? search(items, dq) : items).filter((i) => !company || coOf(i) === company), [items, dq, company]);
   const counts = useMemo(() => {
@@ -402,10 +409,10 @@ export function StockSheet() {
                     const singles = flow.filter((x): x is { one: SItem } => 'one' in x), groupsF = flow.filter((x): x is { f: string; list: SItem[] } => 'f' in x);
                     return (
                       <div key={m || '-'} className="mb-3">
-                        {m && <div className="mb-2 rounded-lg border-2 border-slate-800/80 py-1.5 text-center text-lg font-black text-slate-900" style={{ background: sheetMainColor(g.name, m) || '#FFFF00' }}>{m}</div>}
+                        {m && <div className="mb-2 flex items-center justify-center gap-1.5 rounded-lg border-2 border-slate-800/80 py-1.5 text-center text-lg font-black text-slate-900" style={{ background: sheetMainColor(g.name, m) || '#FFFF00' }}>{nameOf(g.name, m)}{canEdit && notesApi && <button onClick={() => rename(g.name, m)} title="เปลี่ยนชื่อหัวข้อ" aria-label="เปลี่ยนชื่อหัวข้อ" className="grid h-7 w-7 place-items-center rounded-md opacity-60 hover:bg-black/10 hover:opacity-100"><Pencil size={14} /></button>}</div>}
                         <FormulaFlow singles={singles.map((x) => x.one)} groups={groupsF} card={cardBox} tail={canEdit && mk === mains.length - 1 ? <NewCard brand={g.name === 'ไม่ระบุบริษัท' ? '' : g.name} /> : undefined} header={(x) => (
                           <BlockHeader small color={sheetFormulaColor(g.name, x.f) || notesApi?.colorOf(`fm:${g.name}|${x.f}`) || '#B4A7D6'} canPick={canEdit && !!notesApi && !sheetFormulaColor(g.name, x.f)} onPick={(c) => notesApi?.setColor(`fm:${g.name}|${x.f}`, c)}>
-                            <p className="flex min-w-0 flex-1 items-center justify-center gap-2 py-1.5 pl-3 text-base font-black text-slate-900"><span className="truncate">{x.f}</span><span className="num shrink-0 text-xs font-semibold opacity-75">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
+                            <p className="flex min-w-0 flex-1 items-center justify-center gap-2 py-1.5 pl-3 text-base font-black text-slate-900"><span className="truncate">{nameOf(g.name, x.f)}</span>{canEdit && notesApi && <button onClick={() => rename(g.name, x.f)} title="เปลี่ยนชื่อหัวสูตร" aria-label="เปลี่ยนชื่อหัวสูตร" className="grid h-6 w-6 shrink-0 place-items-center rounded-md opacity-60 hover:bg-black/10 hover:opacity-100"><Pencil size={13} /></button>}<span className="num shrink-0 text-xs font-semibold opacity-75">{x.list.length} ขนาด · {num(x.list.reduce((t, i) => t + qtyOf(i, vb), 0))} ชิ้น</span></p>
                           </BlockHeader>
                         )} />
                       </div>
