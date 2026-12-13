@@ -1,3 +1,4 @@
+import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileUp, Loader2, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -143,19 +144,7 @@ export function SalesV2() {
           : <Month m={Number(tab)} days={days} today={today} setVal={setVal} />}
       </div>
 
-      <div className="flex items-stretch border-t border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-        <div ref={bar} role="tablist" aria-label="ชีต" className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-          {tabs.map((t) => {
-            const on = t.key === tab, now = t.key === today.slice(5, 7) && today.startsWith(String(YEAR));
-            return (
-              <button key={t.key} role="tab" aria-selected={on} onClick={() => setTab(t.key)}
-                className={`shrink-0 border-r border-slate-300 px-3.5 py-2 text-sm font-semibold dark:border-slate-700 ${on ? 'bg-white text-emerald-700 shadow-[inset_0_-3px_0_#047857] dark:bg-slate-900 dark:text-emerald-400' : 'text-slate-600 hover:bg-white/60 dark:text-slate-300'}`}>
-                {t.label}{now && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 align-middle" />}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <SheetTabs storeKey="salesv2" tabs={tabs.map((t) => ({ ...t, now: t.key === today.slice(5, 7) && today.startsWith(String(YEAR)) }))} active={tab} onPick={setTab} />
     </div>
   );
 }

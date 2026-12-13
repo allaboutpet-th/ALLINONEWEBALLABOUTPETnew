@@ -1,5 +1,6 @@
+import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Plus, Copy, FileUp, Loader2, TriangleAlert } from 'lucide-react';
+import { Check, Plus, Copy, FileUp, Loader2, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
@@ -108,25 +109,12 @@ export function ChatBook() {
         )}
       </div>
 
-      <div className="flex items-stretch border-t border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-        <button aria-label="แท็บก่อนหน้า" onClick={() => bar.current?.scrollBy({ left: -240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronLeft size={18} /></button>
-        <div ref={bar} role="tablist" aria-label="แท็บชีต" className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-          {tabs.map((t) => {
-            const on = t.key === active, isNow = t.key === today.slice(0, 7);
-            return (
-              <button key={t.key} role="tab" aria-selected={on} onClick={() => setTab(t.key)}
-                className={`relative shrink-0 border-r border-slate-300 px-3.5 py-2 text-sm font-semibold dark:border-slate-700 ${on ? 'bg-white text-emerald-700 shadow-[inset_0_-3px_0_#047857] dark:bg-slate-900 dark:text-emerald-400' : 'text-slate-600 hover:bg-white/60 dark:text-slate-300'}`}>
-                {t.label}{isNow && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 align-middle" />}
-              </button>
-            );
-          })}
-          {canEdit && (
-            <button title="เพิ่มชีตเดือนถัดไป" aria-label="เพิ่มชีตเดือนถัดไป" onClick={() => { if (window.confirm(`เพิ่มชีต ${monthName(next)}?`)) { addNext(); setTab(next); } }}
-              className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700"><Plus size={16} /><span className="hidden sm:inline">เดือนใหม่</span></button>
-          )}
-        </div>
-        <button aria-label="แท็บถัดไป" onClick={() => bar.current?.scrollBy({ left: 240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronRight size={18} /></button>
-      </div>
+      <SheetTabs storeKey="chatbook" tabs={tabs.map((t) => ({ ...t, now: t.key === today.slice(0, 7) }))} active={active} onPick={setTab}>
+        {canEdit && (
+          <button title="เพิ่มชีตเดือนถัดไป" aria-label="เพิ่มชีตเดือนถัดไป" onClick={() => { if (window.confirm(`เพิ่มชีต ${monthName(next)}?`)) { addNext(); setTab(next); } }}
+            className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700"><Plus size={16} /><span className="hidden sm:inline">เดือนใหม่</span></button>
+        )}
+      </SheetTabs>
     </div>
   );
 }

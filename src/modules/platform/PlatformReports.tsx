@@ -1,5 +1,6 @@
+import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, FileUp, Loader2, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { Check, FileUp, Loader2, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { uid } from '@/modules/ordercenter/book/cells';
@@ -193,7 +194,6 @@ export function PlatformReports() {
   useEffect(() => { bar.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [week, weeks.length]);
   const platforms = useMemo(() => [...new Set([...PLATFORMS, ...(shops ?? []).map((s) => s.platform)])].filter((p) => (shops ?? []).some((s) => s.platform === p)), [shops]);
   const shown = (shops ?? []).filter((s) => !filter || s.platform === filter);
-  const idx = weeks.indexOf(week);
 
   return (
     <div className="flex h-[calc(100dvh-210px)] min-h-[480px] flex-col overflow-hidden rounded-xl bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700 lg:h-[calc(100dvh-150px)] lg:min-h-[520px]">
@@ -258,20 +258,10 @@ export function PlatformReports() {
         {shops && shops.length > 0 && shown.length === 0 && <p className="py-10 text-center text-slate-500">ไม่มีร้านในแพลตฟอร์มนี้</p>}
       </div>
 
-      <div className="flex items-stretch border-t border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-        <button aria-label="แท็บก่อนหน้า" onClick={() => bar.current?.scrollBy({ left: -240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronLeft size={18} /></button>
-        <div ref={bar} role="tablist" aria-label="รอบประเมินรายสัปดาห์" className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-          {weeks.map((w) => {
-            const on = w === week;
-            return (
-              <button key={w} role="tab" aria-selected={on} onClick={() => { window.clearTimeout(timer.current); if (dirty.current && shops) void flush(company, week, shops); setWeek(w); }}
-                className={`shrink-0 border-r border-slate-300 px-3.5 py-2 text-sm font-semibold dark:border-slate-700 ${on ? 'bg-white text-emerald-700 shadow-[inset_0_-3px_0_#047857] dark:bg-slate-900 dark:text-emerald-400' : 'text-slate-600 hover:bg-white/60 dark:text-slate-300'}`}>{weekLabel(w)}</button>
-            );
-          })}
-          <button title="เพิ่มรอบประเมินสัปดาห์ถัดไป" aria-label="เพิ่มรอบประเมินสัปดาห์ถัดไป" onClick={() => void newWeek()} className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700"><Plus size={16} /><span className="hidden sm:inline">รอบใหม่</span></button>
-        </div>
-        <button aria-label="แท็บถัดไป" disabled={idx < 0} onClick={() => bar.current?.scrollBy({ left: 240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronRight size={18} /></button>
-      </div>
+      <SheetTabs storeKey={`platform-${company}`} tabs={weeks.map((w) => ({ key: w, label: weekLabel(w) }))} active={week}
+        onPick={(w) => { window.clearTimeout(timer.current); if (dirty.current && shops) void flush(company, week, shops); setWeek(w); }}>
+        <button title="เพิ่มรอบประเมินสัปดาห์ถัดไป" aria-label="เพิ่มรอบประเมินสัปดาห์ถัดไป" onClick={() => void newWeek()} className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700"><Plus size={16} /><span className="hidden sm:inline">รอบใหม่</span></button>
+      </SheetTabs>
     </div>
   );
 }

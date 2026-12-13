@@ -1,5 +1,6 @@
+import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, FileUp, Loader2, Lock, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, FileUp, Loader2, Lock, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
@@ -141,7 +142,6 @@ export function CompanyInfo() {
     setSheets((all) => all.filter((x) => x.id !== s.id));
   };
 
-  const bar = useRef<HTMLDivElement>(null);
   const hits = useMemo(() => {
     if (!active) return [];
     const t = q.trim().toLowerCase();
@@ -273,25 +273,11 @@ export function CompanyInfo() {
           )}
         </div>
 
-        <div className="flex items-stretch border-t border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-          <button aria-label="แท็บก่อนหน้า" onClick={() => bar.current?.scrollBy({ left: -240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronLeft size={18} /></button>
-          <div ref={bar} role="tablist" aria-label="แท็บชีต" className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-            {sheets.map((s) => {
-              const on = s.name === active?.name;
-              return (
-                <span key={s.id ?? s.name} className={`flex shrink-0 items-center border-r border-slate-300 dark:border-slate-700 ${on ? 'bg-white shadow-[inset_0_-3px_0_#047857] dark:bg-slate-900' : ''}`}>
-                  <button role="tab" aria-selected={on} onClick={() => { setTab(s.name); setQ(''); setShow(false); }} onDoubleClick={() => canEdit && void renameSheet(s)} title={canEdit ? 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ' : undefined}
-                    className={`flex items-center gap-1 px-3.5 py-2 text-sm font-semibold ${on ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 hover:bg-white/60 dark:text-slate-300'}`}>
-                    {s.secret && <Lock size={12} />}{s.name}
-                  </button>
-                  {on && canEdit && <button aria-label={`ลบชีต ${s.name}`} onClick={() => void deleteSheet(s)} className="pr-2 text-slate-400 hover:text-red-600"><X size={13} /></button>}
-                </span>
-              );
-            })}
-            {canEdit && !missing && <button onClick={() => void addSheet()} aria-label="เพิ่มชีต" className="shrink-0 px-3 text-slate-500 hover:text-emerald-700"><Plus size={16} /></button>}
-          </div>
-          <button aria-label="แท็บถัดไป" onClick={() => bar.current?.scrollBy({ left: 240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronRight size={18} /></button>
-        </div>
+        <SheetTabs storeKey="company" active={active?.name ?? ''} onPick={(k) => { setTab(k); setQ(''); setShow(false); }}
+          tabs={sheets.map((s) => ({ key: s.name, label: s.name, icon: s.secret ? <Lock size={12} /> : undefined, title: canEdit ? 'ดับเบิลคลิกเพื่อเปลี่ยนชื่อ' : undefined, onDouble: canEdit ? () => void renameSheet(s) : undefined,
+            end: canEdit ? <button aria-label={`ลบชีต ${s.name}`} onClick={() => void deleteSheet(s)} className="pr-2 text-slate-400 hover:text-red-600"><X size={13} /></button> : undefined }))}>
+          {canEdit && !missing && <button onClick={() => void addSheet()} aria-label="เพิ่มชีต" className="shrink-0 px-3 text-slate-500 hover:text-emerald-700"><Plus size={16} /></button>}
+        </SheetTabs>
       </div>
     </div>
   );
