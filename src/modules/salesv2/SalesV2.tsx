@@ -30,8 +30,24 @@ const sum = (rows: (Vals | undefined)[]): Vals => {
   return t;
 };
 
+/** The branch of the old "บันทึกยอดขาย" form -> the V.2 branch column, by name (can be fixed by hand, remembered on this device) */
+const MAP_LS = 'aap:salesv2-map';
+const guessBranch = (name: string): string => {
+  const n = name.replace(/\s+/g, '');
+  if (/จุฬา/.test(n)) return 'b1';
+  if (/เอกมัย|เอกม้ย/.test(n)) return 'b2';
+  if (/แฟชั่น.*2|2.*แฟชั่น|แฟชั่นไอส์แลนด์2/.test(n)) return 'b6';
+  if (/แฟชั่น/.test(n)) return 'b3';
+  if (/กม\.?9|กิโล/.test(n)) return 'b4';
+  if (/พระราม|ราม3|พระราม3/.test(n)) return 'b5';
+  return '';
+};
+interface OldRec { branch_id: string; date: string; amount_storefront: number | null; amount_line_branch: number | null; amount_line_oa: number | null; bill_count: number | null; target_amount: number | null }
+interface BranchRow { id: string; name: string }
+const readMap = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(MAP_LS) ?? '{}') as Record<string, string>; } catch { return {}; } };
+
 /** a number cell: shows 12,345 and turns into plain digits while typing; Enter goes down like Excel */
-function Num({ v, on, r, c }: { v: number; on: (n: number) => void; r: number; c: string }) {
+function Num({ v, on, r, c, old }: { v: number; on: (n: number) => void; r: number; c: string; old?: boolean }) {
   return (
     <input key={v} inputMode="decimal" defaultValue={fmt(v)} data-r={r} data-c={c} aria-label={`${c} แถว ${r + 1}`}
       onFocus={(e) => { e.currentTarget.value = v ? String(v) : ''; e.currentTarget.select(); }}
@@ -43,7 +59,8 @@ function Num({ v, on, r, c }: { v: number; on: (n: number) => void; r: number; c
         const next = document.querySelector<HTMLInputElement>(`input[data-r="${e.key === 'ArrowUp' ? r - 1 : r + 1}"][data-c="${c}"]`);
         if (next) next.focus(); else e.currentTarget.blur();
       }}
-      className="w-full min-w-[68px] bg-transparent px-1 py-0.5 text-right tabular-nums outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600" />
+      title={old ? 'ตัวเลขนี้มาจากบันทึกยอดขาย (แบบเดิม) — พิมพ์ทับได้ ไม่กระทบของเดิม' : undefined}
+      className={`w-full min-w-[68px] px-1 py-0.5 text-right tabular-nums outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 ${old ? 'bg-sky-50 text-sky-800' : 'bg-transparent'}`} />
   );
 }
 
@@ -63,6 +80,9 @@ export function SalesV2() {
   const [needImport, setNeedImport] = useState(false);
   const [importing, setImporting] = useState('');
   const [tick, setTick] = useState(0);
+  const [oldRecs, setOldRecs] = useState<OldRec[]>([]);
+  const [branches, setBranches] = useState<BranchRow[]>([]);
+  const [map, setMap] = useState<Record<string, string>>(readMap);
   const [tab, setTab] = useState(() => { try { const t = localStorage.getItem(LS); if (t) return t; } catch { /* private mode */ } return today.startsWith(String(YEAR)) ? today.slice(5, 7) : 'sum'; });
   useEffect(() => { try { localStorage.setItem(LS, tab); } catch { /* private mode */ } }, [tab]);
   const latest = useRef(days);
@@ -81,6 +101,47 @@ export function SalesV2() {
     });
     return () => { off = true; };
   }, [tick]);
+
+  // what the old "บันทึกยอดขาย" form recorded (read only here — nothing is written back to it)
+  useEffect(() => {
+    let off = false;
+    void (async () => {
+      const out: OldRec[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('sales_records').select('branch_id, date, amount_storefront, amount_line_branch, amount_line_oa, bill_count, target_amount')
+          .gte('date', `${YEAR}-01-01`).lte('date', `${YEAR}-12-31`).order('date').range(from, from + 999);
+        if (error) return;
+        out.push(...((data ?? []) as OldRec[]));
+        if ((data?.length ?? 0) < 1000) break;
+      }
+      const { data: br } = await supabase.from('branches').select('id, name');
+      if (!off) { setOldRecs(out); setBranches((br ?? []) as BranchRow[]); }
+    })();
+    return () => { off = true; };
+  }, [tick]);
+  const branchOf = useCallback((id: string) => map[id] ?? guessBranch(branches.find((b) => b.id === id)?.name ?? ''), [map, branches]);
+  const legacy = useMemo(() => {
+    const m: Record<string, Vals> = {};
+    for (const r of oldRecs) {
+      const b = branchOf(r.branch_id);
+      if (!b) continue;
+      const v = (m[r.date] ??= {});
+      const put = (k: string, n: number | null) => { if (n) v[`${b}.${k}`] = Number(n); };
+      put('s', r.amount_storefront); put('l', r.amount_line_branch); put('o', r.amount_line_oa); put('n', r.bill_count); put('t', r.target_amount);
+    }
+    return m;
+  }, [oldRecs, branchOf]);
+  const unmapped = useMemo(() => {
+    const ids = [...new Set(oldRecs.map((r) => r.branch_id))].filter((id) => !branchOf(id));
+    return ids.map((id) => ({ id, name: branches.find((b) => b.id === id)?.name ?? id }));
+  }, [oldRecs, branches, branchOf]);
+  const setMapping = (id: string, b: string) => { const next = { ...map, [id]: b }; setMap(next); try { localStorage.setItem(MAP_LS, JSON.stringify(next)); } catch { /* private mode */ } };
+  /** V.2's own numbers win; where V.2 has none, the old form's number shows (blue) */
+  const merged = useMemo(() => {
+    const m: Record<string, Vals> = {};
+    for (const d of new Set([...Object.keys(days), ...Object.keys(legacy)])) m[d] = { ...(legacy[d] ?? {}), ...Object.fromEntries(Object.entries(days[d] ?? {}).filter(([, n]) => n)) };
+    return m;
+  }, [days, legacy]);
 
   const flush = useCallback(async (day: string) => {
     setSave({ kind: 'saving' });
@@ -136,12 +197,23 @@ export function SalesV2() {
           </button>
         </div>
       )}
+      {unmapped.length > 0 && (
+        <div className="space-y-1 border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p className="font-bold">สาขาในบันทึกยอดขายเดิมที่ยังจับคู่กับคอลัมน์ในชีตไม่ได้ — เลือกให้หน่อย (จำไว้ในเครื่องนี้)</p>
+          {unmapped.map((u) => (
+            <label key={u.id} className="mr-3 inline-flex items-center gap-1.5">{u.name}
+              <select value="" onChange={(e) => setMapping(u.id, e.target.value)} className="h-8 rounded-md border-0 bg-white px-2 text-sm ring-1 ring-amber-400"><option value="">เลือกสาขา…</option>{BRANCHES.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+            </label>
+          ))}
+        </div>
+      )}
+      {Object.keys(legacy).length > 0 && <p className="border-b border-sky-200 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">ช่องสีฟ้า = ตัวเลขจากหน้า "บันทึกยอดขาย" แบบเดิม (แสดงให้อัตโนมัติ) · พิมพ์ทับในชีตนี้ได้ ไม่ไปแก้ของเดิม และของเดิมก็ไม่ทับที่พิมพ์ไว้ในชีต</p>}
       {err && <p className="m-2 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"><TriangleAlert size={15} />{err}<button onClick={() => setTick((t) => t + 1)} className="ml-auto rounded bg-red-600 px-2 py-0.5 text-white">ลองใหม่</button></p>}
 
       <div className="min-h-0 flex-1 overflow-auto">
         {loading ? <div className="flex items-center justify-center gap-2 py-20 text-slate-500"><Loader2 className="animate-spin" size={18} />กำลังโหลด…</div>
-          : tab === 'sum' ? <Summary days={days} />
-          : <Month m={Number(tab)} days={days} today={today} setVal={setVal} />}
+          : tab === 'sum' ? <Summary days={merged} />
+          : <Month m={Number(tab)} days={merged} legacy={legacy} own={days} today={today} setVal={setVal} />}
       </div>
 
       <SheetTabs storeKey="salesv2" tabs={tabs.map((t) => ({ ...t, now: t.key === today.slice(5, 7) && today.startsWith(String(YEAR)) }))} active={tab} onPick={setTab} />
@@ -150,9 +222,10 @@ export function SalesV2() {
 }
 
 /** one month sheet: a row per day, like the file */
-function Month({ m, days, today, setVal }: { m: number; days: Record<string, Vals>; today: string; setVal: (d: string, k: string, n: number) => void }) {
+function Month({ m, days, legacy, own, today, setVal }: { m: number; days: Record<string, Vals>; legacy: Record<string, Vals>; own: Record<string, Vals>; today: string; setVal: (d: string, k: string, n: number) => void }) {
   const list = useMemo(() => Array.from({ length: daysIn(ym(m)) }, (_, i) => `${ym(m)}-${String(i + 1).padStart(2, '0')}`), [m]);
   const total = useMemo(() => sum(list.map((d) => days[d])), [list, days]);
+  const isOld = (d: string, k: string) => !own[d]?.[k] && !!legacy[d]?.[k];
   const dowOf = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
   const keys: string[] = [];
   return (
@@ -183,8 +256,8 @@ function Month({ m, days, today, setVal }: { m: number; days: Record<string, Val
                 const t = branchTotal(v, b.id), tg = v?.[`${b.id}.t`] ?? 0, bills = v?.[`${b.id}.n`] ?? 0;
                 return (
                   <Fragment key={b.id}>
-                    {(['t', 's', 'l', 'o'] as const).map((k) => <td key={k} className="p-0"><Num v={v?.[`${b.id}.${k}`] ?? 0} r={r} c={`${b.id}.${k}`} on={(n) => setVal(d, `${b.id}.${k}`, n)} /></td>)}
-                    {b.bills && <><td className="p-0"><Num v={bills} r={r} c={`${b.id}.n`} on={(n) => setVal(d, `${b.id}.n`, n)} /></td><td className={calc}>{bills ? fmt(Math.round((((v?.[`${b.id}.s`] ?? 0) + (v?.[`${b.id}.l`] ?? 0)) / bills) * 100) / 100) : ''}</td></>}
+                    {(['t', 's', 'l', 'o'] as const).map((k) => <td key={k} className="p-0"><Num v={v?.[`${b.id}.${k}`] ?? 0} r={r} c={`${b.id}.${k}`} old={isOld(d, `${b.id}.${k}`)} on={(n) => setVal(d, `${b.id}.${k}`, n)} /></td>)}
+                    {b.bills && <><td className="p-0"><Num v={bills} r={r} c={`${b.id}.n`} old={isOld(d, `${b.id}.n`)} on={(n) => setVal(d, `${b.id}.n`, n)} /></td><td className={calc}>{bills ? fmt(Math.round((((v?.[`${b.id}.s`] ?? 0) + (v?.[`${b.id}.l`] ?? 0)) / bills) * 100) / 100) : ''}</td></>}
                     <td className={`${calc} font-bold`}>{fmt(t)}</td>
                     <td className={calc} style={t && tg ? { color: ach(t, tg) >= 100 ? '#15803d' : ach(t, tg) < 70 ? '#b91c1c' : undefined } : undefined}>{tg ? pct(ach(t, tg)) : ''}</td>
                   </Fragment>
