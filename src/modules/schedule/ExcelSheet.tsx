@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
 import { TH_MONTHS, thisMonth } from '@/modules/salary/payData';
-import { EDIT_ROLES, parseLegend, tabOf } from './scheduleSheet';
+import { EDIT_ROLES, tabOf } from './scheduleSheet';
 
 /**
  * ตารางงาน แบบ Excel — the workbook "1.ตารางงาน 2569" as an editable grid: one sheet per month (and the product-training sheet),
@@ -16,7 +16,7 @@ interface Sheet { name: string; pos: number; rows: number; cols: number; widths:
 interface Cell { v: string; bg: string; fg: string; b: boolean }
 const PALETTE = ['', '#FFF2CC', '#FFC1D5', '#B6D7A8', '#00FF00', '#FFFF00', '#00FFFF', '#A3DBFF', '#F9CB9C', '#D9D2E9', '#FF0000', '#D8D8D8', '#A5A5A5'];
 const missing = (m: string) => /work_(sheets|cells|shifts)|does not exist|schema cache/i.test(m);
-const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missing(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213210000_work_schedule_cells.sql (และ 20261213220000_work_shifts.sql สำหรับสร้างกะ)' : m;
+const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missing(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213210000_work_schedule_cells.sql' : m;
 const RN = 0; // no row-number column
 const key = (r: number, c: number) => `${r},${c}`;
 const light = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150; };
@@ -34,8 +34,6 @@ export function ExcelSheet() {
   const [busy, setBusy] = useState('');
   const [saved, setSaved] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const [shifts, setShifts] = useState<{ code: string; bg: string; fg: string; note: string }[]>([]);
-  const [form, setForm] = useState<{ code: string; from: string; to: string; bg: string; fg: string; row: number } | null>(null);
   const [zoom, setZoom] = useState(() => Number(localStorage.getItem('aap:worksched:zoom')) || 0.8);
   const setZ = (z: number) => { const v = Math.min(1.6, Math.max(0.3, Math.round(z * 100) / 100)); setZoom(v); try { localStorage.setItem('aap:worksched:zoom', String(v)); } catch { /* private mode */ } };
 
@@ -65,42 +63,7 @@ export function ExcelSheet() {
     return () => { off = true; };
   }, [active]);
 
-  useEffect(() => { void supabase.from('work_shifts').select('code, bg, fg, note').then(({ data }) => setShifts((data ?? []) as typeof shifts)); }, []);
   const sheet = sheets?.find((s) => s.name === active);
-  // legend rows ("เวลาเข้างาน …") of this month: their codes and where to append a new one
-  const legends = useMemo(() => {
-    if (!sheet) return [];
-    const out: { row: number; label: string; text: string; codes: string[] }[] = [];
-    for (let r = 1; r <= sheet.rows; r++) {
-      const b = cells[key(r, 2)]?.v ?? '';
-      if (b.startsWith('เวลาเข้างาน')) { const text = cells[key(r, 3)]?.v ?? ''; out.push({ row: r, label: b, text, codes: parseLegend(text).map((x) => x.code) }); }
-    }
-    return out;
-  }, [sheet, cells]);
-  const styleOf = (code: string): { bg: string; fg: string } => {
-    const sh = shifts.find((x) => x.code === code);
-    if (sh) return { bg: sh.bg, fg: sh.fg };
-    const hit = Object.values(cells).find((x) => x.v === code && (x.bg || x.fg));
-    return hit ? { bg: hit.bg, fg: hit.fg } : { bg: '', fg: '' };
-  };
-  const shiftCodes = useMemo(() => [...new Set([...legends.flatMap((l) => l.codes), ...shifts.map((x) => x.code), 'off'])], [legends, shifts]);
-  const createShift = async () => {
-    if (!form || !sheet) return;
-    const code = form.code.trim();
-    if (!code) return;
-    const note = form.from && form.to ? `${form.from.replace(':', '.')} - ${form.to.replace(':', '.')}` : '';
-    const lg = legends.find((l) => l.row === form.row);
-    if (lg && note && !lg.codes.includes(code)) await put(lg.row, 3, { v: `${lg.text.replace(/\s*\/?\s*$/, '')} / ${code} = ${note}` });
-    const { error } = await supabase.from('work_shifts').upsert({ code, bg: form.bg, fg: form.fg, note, updated_by: user?.id ?? null, updated_at: new Date().toISOString() });
-    if (error) { setErr(friendly(error.message)); return; }
-    setShifts((l) => [...l.filter((x) => x.code !== code), { code, bg: form.bg, fg: form.fg, note }]);
-    setForm(null); flash();
-  };
-  const removeShift = async (code: string) => {
-    if (!window.confirm(`ลบสีกะ "${code}"? (ข้อความในช่อง "เวลาเข้างาน" ไม่ถูกแตะ)`)) return;
-    const { error } = await supabase.from('work_shifts').delete().eq('code', code);
-    if (error) setErr(friendly(error.message)); else setShifts((l) => l.filter((x) => x.code !== code));
-  };
   const geo = useMemo(() => {
     if (!sheet) return null;
     const covered = new Set<string>(), span = new Map<string, [number, number]>();
@@ -239,41 +202,6 @@ export function ExcelSheet() {
               <button aria-label="ตัวอักษรสีแดง" title="ตัวอักษรสีแดง" onClick={() => void put(sel[0], sel[1], { fg: selCell?.fg ? '' : '#FF0000' })} className={`grid h-6 w-6 place-items-center rounded border text-xs font-black text-red-600 ${selCell?.fg ? 'border-emerald-600 bg-emerald-100' : 'border-slate-300'}`}>A</button>
             </div>
           )}
-        </div>
-      )}
-
-      {sheet && (canEdit || shiftCodes.length > 1) && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white px-2 py-1.5">
-          <span className="text-xs font-bold text-slate-500">กะ</span>
-          {shiftCodes.map((code) => {
-            const st = code === 'off' ? { bg: '#FF0000', fg: '#FFFF00' } : styleOf(code);
-            const custom = shifts.some((x) => x.code === code);
-            return (
-              <span key={code} className="inline-flex items-stretch overflow-hidden rounded border border-slate-300">
-                <button disabled={!canEdit || !sel} onClick={() => sel && void put(sel[0], sel[1], { v: code, bg: st.bg, fg: st.fg })} title={sel ? `ใส่ "${code}" ในช่องที่เลือก` : 'เลือกช่องก่อน'}
-                  className="h-7 min-w-9 px-2 text-xs font-black disabled:opacity-60" style={{ background: st.bg || '#fff', color: st.fg || '#111827' }}>{code}</button>
-                {canEdit && custom && <button aria-label={`ลบกะ ${code}`} onClick={() => void removeShift(code)} className="px-1 text-[11px] text-slate-400 hover:bg-red-50 hover:text-red-600">✕</button>}
-              </span>
-            );
-          })}
-          {canEdit && <button onClick={() => setForm(form ? null : { code: '', from: '', to: '', bg: '', fg: '', row: legends[0]?.row ?? 0 })} className="inline-flex h-7 items-center gap-1 rounded bg-emerald-600 px-2 text-xs font-bold text-white"><Plus size={13} />สร้างกะ</button>}
-        </div>
-      )}
-      {form && canEdit && (
-        <div className="flex flex-wrap items-end gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">
-          <label className="grid gap-0.5 font-bold">รหัสกะ<input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="เช่น D" className="h-8 w-20 rounded border border-slate-300 bg-white px-2 text-sm font-normal" /></label>
-          <label className="grid gap-0.5 font-bold">เข้างาน<input type="time" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} className="h-8 rounded border border-slate-300 bg-white px-1 text-sm font-normal" /></label>
-          <label className="grid gap-0.5 font-bold">เลิกงาน<input type="time" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} className="h-8 rounded border border-slate-300 bg-white px-1 text-sm font-normal" /></label>
-          {legends.length > 0 && (
-            <label className="grid gap-0.5 font-bold">เพิ่มลงในแถว<select value={form.row} onChange={(e) => setForm({ ...form, row: Number(e.target.value) })} className="h-8 rounded border border-slate-300 bg-white px-1 text-sm font-normal">
-              {legends.map((l) => <option key={l.row} value={l.row}>{l.label}</option>)}<option value={0}>ไม่ใส่ในแถวเวลา</option></select></label>
-          )}
-          <div className="grid gap-0.5 font-bold">สีพื้น
-            <div className="flex gap-1">{PALETTE.slice(1).map((c) => <button key={c} aria-label={`สี ${c}`} onClick={() => setForm({ ...form, bg: form.bg === c ? '' : c })} className={`h-6 w-6 rounded border ${form.bg === c ? 'border-2 border-emerald-700' : 'border-slate-300'}`} style={{ background: c }} />)}</div></div>
-          <button onClick={() => setForm({ ...form, fg: form.fg ? '' : '#FF0000' })} title="ตัวอักษรแดง" className={`h-8 w-8 rounded border font-black text-red-600 ${form.fg ? 'border-emerald-700 bg-emerald-100' : 'border-slate-300 bg-white'}`}>A</button>
-          <span className="inline-grid h-8 min-w-10 place-items-center rounded border border-slate-300 px-2 text-sm font-black" style={{ background: form.bg || '#fff', color: form.fg || '#111827' }}>{form.code || 'ตัวอย่าง'}</span>
-          <button onClick={() => void createShift()} disabled={!form.code.trim()} className="h-8 rounded bg-emerald-700 px-3 font-bold text-white disabled:opacity-50">บันทึกกะ</button>
-          <button onClick={() => setForm(null)} className="h-8 rounded px-2 font-bold text-slate-600 hover:bg-white">ยกเลิก</button>
         </div>
       )}
 
