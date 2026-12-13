@@ -68,7 +68,7 @@ export function ChatBook() {
           {status.kind === 'saving' && <><Loader2 size={14} className="animate-spin" />กำลังบันทึก…</>}
           {status.kind === 'saved' && <><Check size={14} />{status.text ?? 'บันทึกแล้ว'}</>}
           {status.kind === 'error' && <span className="flex items-center gap-1 rounded bg-red-600 px-2 py-0.5"><TriangleAlert size={14} />{status.text}</span>}
-          {!canEdit && <span className="rounded bg-white/15 px-2 py-0.5">ดูอย่างเดียว</span>}
+          {!canEdit && <span className="hidden rounded bg-white/15 px-2 py-0.5 sm:inline">ติ๊กได้ · แก้โครงตารางไม่ได้</span>}
         </span>
       </div>
       {needImport && (

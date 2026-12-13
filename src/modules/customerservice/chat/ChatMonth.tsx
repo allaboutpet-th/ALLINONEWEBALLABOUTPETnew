@@ -144,14 +144,14 @@ export function ChatMonth({ ym, canEdit, onStatus }: { ym: string; canEdit: bool
       <DayPicker slotId="cb-day-slot" unit="รอบที่ทำแล้ว" ym={ym} list={list} totals={totals} today={today} current={current} onPick={go} />
 
       <div className="space-y-8 overflow-x-auto pb-2">
-        {list.map((d) => <DayBlock key={d} day={days[d]} today={d === today} canEdit={canEdit} patch={patchers[d]} people={people} />)}
+        {list.map((d) => <DayBlock key={d} day={days[d]} today={d === today} canEdit={canEdit} canTick patch={patchers[d]} people={people} />)}
       </div>
     </div>
   );
 }
 
 /** One day like the file: per store group, the chat rounds on the left, the stores and the promote rounds on the right. */
-const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: { day: ChatDay; today: boolean; canEdit: boolean; patch: Patch; people: string[] }) {
+const DayBlock = memo(function DayBlock({ day, today, canEdit, canTick, patch, people }: { day: ChatDay; today: boolean; canEdit: boolean; canTick: boolean; patch: Patch; people: string[] }) {
   const editGroup = (gi: number, fn: (g: Group) => Group | null) => patch((d) => ({ ...d, groups: d.groups.flatMap((g, i) => { if (i !== gi) return [g]; const r = fn(g); return r ? [r] : []; }) }), true);
   const setRound = (gi: number, kind: 'chat' | 'promo', ri: number, v: Partial<Round>) =>
     patch((d) => ({ ...d, groups: d.groups.map((g, i) => i !== gi ? g : { ...g, [kind]: g[kind].map((x, k) => k === ri ? { ...x, ...v } : x) }) }));
@@ -185,11 +185,11 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
                     onRemove={() => editGroup(gi, (q) => ({ ...q, [kind]: q[kind].filter((_, k) => k !== ri) }))} />
                 </td>
                 <td className="text-center">
-                  <input type="checkbox" disabled={!canEdit} checked={x.done} aria-label={`${g.name} ${x.label} ทำแล้ว`}
+                  <input type="checkbox" disabled={!canTick} checked={x.done} aria-label={`${g.name} ${x.label} ทำแล้ว`}
                     onChange={(e) => tick(gi, kind, ri, x, e.currentTarget.checked)} className="h-5 w-5 accent-emerald-700" />
                 </td>
                 <td className="!p-0.5">
-                  {canEdit ? (
+                  {canTick ? (
                     <input defaultValue={showTime(x.time)} key={x.time} aria-label={`${x.label} เวลา`} placeholder={x.done ? '' : '—'}
                       title={late !== null && late > 60 ? `ช้ากว่าแพลน ${Math.floor(late / 60)} ชม. ${late % 60} นาที` : undefined}
                       onBlur={(e) => {
@@ -203,7 +203,7 @@ const DayBlock = memo(function DayBlock({ day, today, canEdit, patch, people }: 
                   ) : <span className={`px-1.5 text-[12px] tabular-nums ${late !== null && late > 60 ? 'font-bold text-red-600' : ''}`}>{showTime(x.time)}</span>}
                 </td>
                 <td className="!p-0.5">
-                  <select disabled={!canEdit} value={x.by} aria-label={`${x.label} ผู้ดำเนินการ`}
+                  <select disabled={!canTick} value={x.by} aria-label={`${x.label} ผู้ดำเนินการ`}
                     onChange={(e) => {
                       let v = e.currentTarget.value;
                       if (v === '__new') { v = ask('ชื่อผู้ดำเนินการ'); if (!v) return; }
