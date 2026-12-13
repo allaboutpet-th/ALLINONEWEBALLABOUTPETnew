@@ -12,7 +12,7 @@ export interface MenuItem {
   soon?: boolean;
 }
 
-export type CategoryKey = 'daily' | 'selling' | 'goods' | 'growth' | 'admin' | 'other' | 'service' | 'stockrec';
+export type CategoryKey = 'daily' | 'selling' | 'goods' | 'growth' | 'admin' | 'other' | 'service' | 'stockrec' | 'content';
 
 export const CATEGORIES: { key: CategoryKey; label: string; note?: string }[] = [
   { key: 'daily', label: 'งานประจำวัน' },
@@ -20,6 +20,7 @@ export const CATEGORIES: { key: CategoryKey; label: string; note?: string }[] = 
   { key: 'stockrec', label: 'สต๊อก/บันทึก', note: 'ผู้ใช้งาน: กอย กรุง พิม ตาล เนย บำรุง' },
   { key: 'selling', label: 'ขาย ออเดอร์ ลูกค้า' },
   { key: 'goods', label: 'สินค้า จัดซื้อ' },
+  { key: 'content', label: 'คอนเทนต์', note: 'ผู้ใช้งาน: แทน เอ ตาล เบล เคน' },
   { key: 'growth', label: 'การตลาด ประเมินร้าน' },
   { key: 'admin', label: 'บริหาร ตั้งค่า' },
   { key: 'other', label: 'อื่นๆ' },
@@ -35,7 +36,7 @@ const CAT_OF: Record<string, CategoryKey> = {
 
 // One tint per category keeps each section visually grouped.
 const CAT_TINT: Record<CategoryKey, string> = {
-  daily: '#12A150', selling: '#FF6A13', goods: '#2F7CF6', service: '#E0457B', stockrec: '#0EA5E9', growth: '#8B5CF6', admin: '#0F766E', other: '#64748B',
+  daily: '#12A150', selling: '#FF6A13', goods: '#2F7CF6', service: '#E0457B', stockrec: '#0EA5E9', content: '#D946EF', growth: '#8B5CF6', admin: '#0F766E', other: '#64748B',
 };
 
 /** Outside websites in "อื่นๆ" (from the shop's link register sheet). Opened in a new tab by App's go(). */
@@ -71,6 +72,9 @@ export function useMenu(): MenuItem[] {
       ...(access.branch_management && access.branch_management !== 'none' ? [{ key: 'company', label: 'ข้อมูลบริษัท', icon: Building2, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
       ...(access.user_management === 'full' ? [{ key: 'activity', label: 'ประวัติการใช้งาน', icon: ScrollText, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
       { key: 'online-price', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.service, cat: 'service' as const },
+      { key: 'onl-adplan', label: 'แพลน LINE OA', icon: Icons.CalendarRange, tint: CAT_TINT.content, cat: 'content' as const },
+      { key: 'content-engagement', label: 'สรุปยอด Engagement', icon: Icons.HeartPulse, tint: CAT_TINT.content, cat: 'content' as const },
+      { key: 'content-checklist', label: 'Check list', icon: Icons.ListChecks, tint: CAT_TINT.content, cat: 'content' as const },
       { key: 'scan', label: 'ยิงออกขายหน้าร้าน', icon: Icons.ScanLine, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'online-price@stk', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'sales@stk', label: 'บันทึกยอดขาย', icon: Receipt, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },

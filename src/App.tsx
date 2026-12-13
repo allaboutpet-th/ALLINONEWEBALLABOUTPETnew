@@ -37,6 +37,8 @@ import { DataTables } from '@/modules/datatables/DataTables';
 import { CalculatorModule } from '@/modules/calculator/Calculator';
 import { SystemSettings } from '@/modules/systemsettings/SystemSettings';
 import { MyProfile } from '@/modules/profile/MyProfile';
+import { AdPlan } from '@/modules/online/adplan/AdPlan';
+import { EngagementBook, ChecklistBook } from '@/modules/content/ContentBooks';
 import type { ModuleKey } from '@/lib/types';
 import { EXTERNAL_LINKS } from '@/lib/menu';
 
@@ -54,6 +56,9 @@ const SUB_TITLES: Record<string, string> = {
   'online-price': 'ใบราคาออนไลน์',
   'online-price-c': 'ใบราคาออนไลน์',
   'coupon-calc': 'เครื่องคิดเลขคูปอง',
+  'onl-adplan': 'แพลน LINE OA',
+  'content-engagement': 'สรุปยอด Engagement',
+  'content-checklist': 'Check list',
 };
 
 function AppContent() {
@@ -104,6 +109,9 @@ function AppContent() {
     'online-price': <PriceSheet />,
     'online-price-c': <PriceSheet />,
     'coupon-calc': <CouponCalc />,
+    'onl-adplan': <AdPlan />,
+    'content-engagement': <EngagementBook />,
+    'content-checklist': <ChecklistBook />,
     purchasing: <Purchasing />,
     online: <Online />,
     marketing: <Marketing />,
