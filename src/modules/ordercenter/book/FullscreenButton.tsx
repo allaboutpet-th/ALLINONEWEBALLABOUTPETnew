@@ -29,9 +29,17 @@ export function FullscreenButton({ className = '' }: { className?: string }) {
   };
 
   return (
-    <button ref={btn} type="button" onClick={() => void toggle()} title={on ? 'ย่อจอ (Esc)' : 'เต็มจอ'} aria-label={on ? 'ย่อจอ' : 'เต็มจอ'}
-      className={className || 'flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700'}>
-      {on ? <Minimize2 size={16} /> : <Maximize2 size={16} />}<span className="hidden sm:inline">{on ? 'ย่อจอ' : 'เต็มจอ'}</span>
-    </button>
+    <>
+      <button ref={btn} type="button" onClick={() => void toggle()} title={on ? 'ย่อจอ (Esc)' : 'เต็มจอ'} aria-label={on ? 'ย่อจอ' : 'เต็มจอ'}
+        className={className || 'flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700'}>
+        {on ? <Minimize2 size={16} /> : <Maximize2 size={16} />}<span className="hidden sm:inline">{on ? 'ย่อจอ' : 'เต็มจอ'}</span>
+      </button>
+      {on && (
+        <button type="button" onClick={() => void toggle()} aria-label="ย่อจอ" title="ย่อจอ (Esc)"
+          className="fixed right-3 top-3 z-[200] inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white shadow-lg hover:bg-emerald-800">
+          <Minimize2 size={16} />ย่อจอ
+        </button>
+      )}
+    </>
   );
 }
