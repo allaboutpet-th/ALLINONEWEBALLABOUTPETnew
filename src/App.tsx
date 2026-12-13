@@ -21,6 +21,7 @@ import { PicklistPage } from '@/modules/stock/picklist/PicklistPage';
 import { RoutineSheet } from '@/modules/myday/RoutineSheet';
 import { SalesV2 } from '@/modules/salesv2/SalesV2';
 import { CouponCalc } from '@/modules/coupons/CouponCalc';
+import { PriceSheet } from '@/modules/pricesheet/PriceSheet';
 import { CouponWeb } from '@/modules/coupons/CouponWeb';
 import { ActivityLog } from '@/modules/activity/ActivityLog';
 import { CompanyInfo } from '@/modules/company/CompanyInfo';
@@ -50,6 +51,8 @@ const SUB_TITLES: Record<string, string> = {
   activity: 'ประวัติการใช้งาน',
   'sales-v2': 'รายงานยอดขาย V.2',
   'ext-coupons': 'เว็บคุมคูปอง',
+  'online-price': 'ใบราคาออนไลน์',
+  'online-price-c': 'ใบราคาออนไลน์',
   'coupon-calc': 'เครื่องคิดเลขคูปอง',
 };
 
@@ -98,6 +101,8 @@ function AppContent() {
     activity: <ActivityLog />,
     'sales-v2': <SalesV2 />,
     'ext-coupons': <CouponWeb />,
+    'online-price': <PriceSheet />,
+    'online-price-c': <PriceSheet />,
     'coupon-calc': <CouponCalc />,
     purchasing: <Purchasing />,
     online: <Online />,
