@@ -314,7 +314,7 @@ function RowsView({ items, fees, imgOf, onPatch, onOpen }: { items: Item[]; fees
         <div className={`${grid} sticky top-0 z-10 h-10 border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-800`}>
           <span>รูป</span><span>สินค้า / SKU</span><span>ทุน</span><span>แนะนำ</span>{PLAT.map((p) => <span key={p.k} className="flex items-center gap-1"><i className="h-2 w-2 rounded-full" style={{ background: p.color }} />{p.name}</span>)}<span>หมายเหตุ</span>
         </div>
-        <div ref={box} onScroll={(e) => setTop(e.currentTarget.scrollTop)} className="max-h-[calc(100dvh-380px)] min-h-[320px] overflow-y-auto">
+        <div ref={box} onScroll={(e) => setTop(e.currentTarget.scrollTop)} className="max-h-[calc(100dvh-380px)] md:max-h-[calc(100dvh-268px)] min-h-[320px] overflow-y-auto">
           <div style={{ height: items.length * ROW_H, position: 'relative' }}>
             {items.slice(first, last).map((it, k) => (
               <div key={it.id} style={{ position: 'absolute', top: (first + k) * ROW_H, height: ROW_H, left: 0, right: 0 }} className={`${grid} border-b border-slate-100 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50`}>
