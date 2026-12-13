@@ -17,9 +17,8 @@ interface Cell { v: string; bg: string; fg: string; b: boolean }
 const PALETTE = ['', '#FFF2CC', '#FFC1D5', '#B6D7A8', '#00FF00', '#FFFF00', '#00FFFF', '#A3DBFF', '#F9CB9C', '#D9D2E9', '#FF0000', '#D8D8D8', '#A5A5A5'];
 const missing = (m: string) => /work_(sheets|cells|shifts)|does not exist|schema cache/i.test(m);
 const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missing(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213210000_work_schedule_cells.sql (และ 20261213220000_work_shifts.sql สำหรับสร้างกะ)' : m;
-const RN = 34; // row-number column
+const RN = 0; // no row-number column
 const key = (r: number, c: number) => `${r},${c}`;
-const colName = (c: number) => { let s = ''; for (let n = c; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
 const light = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150; };
 
 export function ExcelSheet() {
@@ -281,25 +280,18 @@ export function ExcelSheet() {
       <div ref={box} tabIndex={0} onKeyDown={onKey} className="xl-grid h-[calc(100dvh-440px)] min-h-[260px] overflow-auto bg-white outline-none">
         {sheet && geo ? (
           <table className="border-collapse text-[12px]" style={{ tableLayout: 'fixed', width: geo.total + RN, zoom }}>
-            <colgroup><col style={{ width: RN }} />{geo.w.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
-            <thead>
-              <tr>
-                <th className="sticky left-0 top-0 z-[4] h-5 border border-slate-300 bg-slate-100" />
-                {geo.w.map((_, i) => <th key={i} className={`sticky top-0 h-5 border border-slate-300 text-[10px] font-semibold ${sel?.[1] === i + 1 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'} ${i < 2 ? 'z-[4]' : 'z-[3]'}`} style={i < 2 ? { left: RN + geo.left[i] } : undefined}>{colName(i + 1)}</th>)}
-              </tr>
-            </thead>
+            <colgroup>{geo.w.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
             <tbody>
               {Array.from({ length: sheet.rows }, (_, ri) => {
                 const r = ri + 1, h = sheet.heights[r];
                 return (
                   <tr key={r} style={{ height: h ? Math.round(h * 1.33) : 20 }}>
-                    <th className={`sticky left-0 z-[2] border border-slate-300 bg-slate-100 text-[10px] font-semibold ${sel?.[0] === r ? 'bg-emerald-100 text-emerald-800' : 'text-slate-500'}`}>{r}</th>
                     {Array.from({ length: sheet.cols }, (_, ci) => {
                       const c = ci + 1, k = key(r, c);
                       if (geo.covered.has(k)) return null;
                       const cell = cells[k], sp = geo.span.get(k), on = sel?.[0] === r && sel[1] === c;
                       const bg = cell?.bg || '#ffffff';
-                      const sticky = c <= 2;
+                      const sticky = c <= 2 && (sp?.[1] ?? 1) === 1;
                       return (
                         <td key={c} rowSpan={sp?.[0]} colSpan={sp?.[1]} onClick={() => { if (sel?.[0] === r && sel[1] === c && editing) return; if (editing) commit(); choose(r, c); if (canEdit) setEditing(true); }}
                           className={`overflow-hidden border border-slate-300 px-1 align-middle ${sticky ? 'sticky z-[1]' : ''} ${on ? 'outline outline-2 -outline-offset-2 outline-emerald-600' : ''}`}
