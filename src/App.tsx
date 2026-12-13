@@ -47,7 +47,7 @@ const SUB_TITLES: Record<string, string> = {
   services: 'บริการทั้งหมด',
   picklist: 'ใบหยิบสินค้า',
   company: 'ข้อมูลบริษัท',
-  store_evaluation: 'แพลตฟอร์ม',
+  store_evaluation: 'ประเมินแพลตฟอร์ม',
   activity: 'ประวัติการใช้งาน',
   'sales-v2': 'รายงานยอดขาย V.2',
   'ext-coupons': 'เว็บคุมคูปอง',
@@ -117,15 +117,17 @@ function AppContent() {
     system_settings: <SystemSettings onNavigate={(k) => go(k as string)} />,
   };
 
-  const current = pages[page] ? page : 'home';
-  const moduleKey = (current === 'sales_module' ? 'sales' : current) as ModuleKey;
-  const title = SUB_TITLES[current] ?? modules.find((m) => m.key === moduleKey)?.name ?? '';
+  const base = page.split('@')[0]; // 'xxx@stk' = same page listed in another category
+  const current = pages[base] ? page : 'home';
+  const cur = current.split('@')[0];
+  const moduleKey = (cur === 'sales_module' ? 'sales' : cur) as ModuleKey;
+  const title = SUB_TITLES[cur] ?? modules.find((m) => m.key === moduleKey)?.name ?? '';
 
   return (
     <ErrorBoundary>
       <NavContext.Provider value={{ go, back }}>
         <Layout current={current} title={title} onNavigate={go} onBack={back}>
-          {pages[current]}
+          {pages[cur]}
         </Layout>
       </NavContext.Provider>
     </ErrorBoundary>

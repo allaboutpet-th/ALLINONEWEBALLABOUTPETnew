@@ -9,12 +9,15 @@ export interface MenuItem {
   icon: LucideIcon;
   tint: string;
   cat: CategoryKey;
+  soon?: boolean;
 }
 
-export type CategoryKey = 'daily' | 'selling' | 'goods' | 'growth' | 'admin' | 'other';
+export type CategoryKey = 'daily' | 'selling' | 'goods' | 'growth' | 'admin' | 'other' | 'service' | 'stockrec';
 
-export const CATEGORIES: { key: CategoryKey; label: string }[] = [
+export const CATEGORIES: { key: CategoryKey; label: string; note?: string }[] = [
   { key: 'daily', label: 'งานประจำวัน' },
+  { key: 'service', label: 'บริการและบันทึก', note: 'ผู้ใช้งาน: เบล อุ้ม กอย กรุง' },
+  { key: 'stockrec', label: 'สต๊อก/บันทึก', note: 'ผู้ใช้งาน: กอย กรุง พิม ตาล เนย บำรุง' },
   { key: 'selling', label: 'ขาย ออเดอร์ ลูกค้า' },
   { key: 'goods', label: 'สินค้า จัดซื้อ' },
   { key: 'growth', label: 'การตลาด ประเมินร้าน' },
@@ -24,15 +27,15 @@ export const CATEGORIES: { key: CategoryKey; label: string }[] = [
 
 const CAT_OF: Record<string, CategoryKey> = {
   activity: 'admin', my_day: 'daily', attendance: 'daily', calculator: 'daily',
-  sales: 'selling', online: 'selling', order_center: 'selling', customer_service: 'selling',
-  stock: 'goods', purchasing: 'goods',
-  marketing: 'growth', store_evaluation: 'selling',
+  sales: 'selling', online: 'selling', order_center: 'service', customer_service: 'service',
+  stock: 'stockrec', purchasing: 'stockrec',
+  marketing: 'growth', store_evaluation: 'service',
   dashboard: 'admin', salary: 'admin', user_management: 'admin', branch_management: 'admin', data_tables: 'admin', system_settings: 'admin',
 };
 
 // One tint per category keeps each section visually grouped.
 const CAT_TINT: Record<CategoryKey, string> = {
-  daily: '#12A150', selling: '#FF6A13', goods: '#2F7CF6', growth: '#8B5CF6', admin: '#0F766E', other: '#64748B',
+  daily: '#12A150', selling: '#FF6A13', goods: '#2F7CF6', service: '#E0457B', stockrec: '#0EA5E9', growth: '#8B5CF6', admin: '#0F766E', other: '#64748B',
 };
 
 /** Outside websites in "อื่นๆ" (from the shop's link register sheet). Opened in a new tab by App's go(). */
@@ -51,7 +54,8 @@ export function useMenu(): MenuItem[] {
         const cat = CAT_OF[m.key] ?? 'other';
         return {
           key: m.key === 'sales' ? 'sales_module' : m.key,
-          label: m.key === 'store_evaluation' ? 'แพลตฟอร์ม' : m.name,
+          label: m.key === 'store_evaluation' ? 'ประเมินแพลตฟอร์ม' : m.key === 'purchasing' ? 'ประวัติจัดซื้อ' : m.name,
+          soon: m.key === 'purchasing',
           icon: (Icons as unknown as Record<string, LucideIcon>)[m.icon] ?? Icons.Circle,
           tint: CAT_TINT[cat],
           cat,
@@ -66,13 +70,18 @@ export function useMenu(): MenuItem[] {
       ...mods,
       ...(access.branch_management && access.branch_management !== 'none' ? [{ key: 'company', label: 'ข้อมูลบริษัท', icon: Building2, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
       ...(access.user_management === 'full' ? [{ key: 'activity', label: 'ประวัติการใช้งาน', icon: ScrollText, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
-      { key: 'online-price', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.goods, cat: 'goods' as const },
+      { key: 'online-price', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.service, cat: 'service' as const },
+      { key: 'online-price@stk', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
+      { key: 'sales@stk', label: 'บันทึกยอดขาย', icon: Receipt, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
+      { key: 'sales-v2@stk', label: 'รายงานยอดขาย V.2', icon: FileSpreadsheet, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
+      ...(access.sales && access.sales !== 'none' ? [{ key: 'sales_module@stk', label: 'รายงานยอดขาย', icon: BarChart3, tint: CAT_TINT.stockrec, cat: 'stockrec' as const }] : []),
+      ...(access.order_center && access.order_center !== 'none' ? [{ key: 'order_center@stk', label: 'บันทึกออเดอร์/สรุปปัญหา', icon: Icons.ClipboardList, tint: CAT_TINT.stockrec, cat: 'stockrec' as const }] : []),
       { key: 'online-price-c', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.other, cat: 'other' as const },
       ...(access.stock && access.stock !== 'none' ? [{ key: 'picklist', label: 'ใบหยิบสินค้า', icon: ClipboardCheck, tint: CAT_TINT.goods, cat: 'goods' as const }] : []),
       { key: 'ext-shop', label: 'เว็บไซต์ร้าน', icon: Globe, tint: CAT_TINT.other, cat: 'other' as const },
       { key: 'ext-shop-admin', label: 'หลังบ้านเว็บไซต์ร้าน', icon: ShieldCheck, tint: CAT_TINT.other, cat: 'other' as const },
       { key: 'coupon-calc', label: 'เครื่องคิดเลขคูปอง', icon: Calculator, tint: CAT_TINT.other, cat: 'other' as const },
-      { key: 'ext-coupons', label: 'เว็บคุมคูปอง', icon: TicketPercent, tint: CAT_TINT.other, cat: 'other' as const },
+      { key: 'ext-coupons', label: 'เว็บคุมคูปอง', icon: TicketPercent, tint: CAT_TINT.service, cat: 'service' as const },
     ];
   }, [modules, access]);
 }

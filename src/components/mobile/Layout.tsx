@@ -141,14 +141,14 @@ function SideNav({ current, onNavigate, slim, onSlim }: { current: string; onNav
               {slim ? <span className="block h-2" /> : (
                 <button onClick={() => setClosed((m) => ({ ...m, [c.key]: !m[c.key] }))} aria-expanded={isOpen}
                   className="flex w-full items-center justify-between px-3 pb-1.5 text-[11px] font-bold uppercase tracking-[.1em] text-[var(--ink-3)] hover:text-[var(--ink-2)]">
-                  {c.label}
+                  <span className="min-w-0 text-left">{c.label}{c.note && <span className="block text-[10px] font-medium normal-case tracking-normal">{c.note}</span>}</span>
                   <motion.span animate={{ rotate: isOpen ? 0 : -90 }}><ChevronDown size={14} /></motion.span>
                 </button>
               )}
               <AnimatePresence initial={false}>
                 {isOpen && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="space-y-1 overflow-hidden">
-                    {items.map((m) => item(m.key, m.label, m.icon, m.tint))}
+                    {items.map((m) => item(m.key, m.soon ? `${m.label} (เร็วๆ นี้)` : m.label, m.icon, m.tint))}
                   </motion.div>
                 )}
               </AnimatePresence>
