@@ -1050,3 +1050,4 @@ main:fullscreen { background: var(--bg, #f1f5f9); padding: 12px !important; }
 [data-fs-css] { position: fixed; inset: 0; z-index: 100; }
 :is(:fullscreen, [data-fs-css]) [class*="max-h-[calc(100dvh"] { max-height: none !important; }
 :is(:fullscreen, [data-fs-css]) .sticky[class*="bottom-"] { bottom: 0 !important; margin-bottom: 0 !important; }
+:is(:fullscreen, [data-fs-css]) .xl-grid { height: auto !important; flex: 1 1 0%; min-height: 0; }

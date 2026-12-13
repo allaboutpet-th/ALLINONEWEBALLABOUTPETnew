@@ -201,7 +201,7 @@ export function ExcelSheet() {
 
   const selCell = sel ? cells[key(sel[0], sel[1])] : undefined;
   return (
-    <div data-sheet-root className="flex h-[calc(100dvh-180px)] min-h-[420px] flex-col overflow-hidden rounded-lg lg:h-[calc(100dvh-100px)] border border-slate-300 bg-white text-slate-900 dark:border-slate-700">
+    <div data-sheet-root className="flex flex-col rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700">
       <div className="flex flex-wrap items-center gap-2 bg-emerald-800 px-3 py-2 text-white">
         <FullscreenButton variant="bar" />
         <span className="text-[15px] font-black sm:text-base">1.ตารางงาน 2569</span>
@@ -278,7 +278,7 @@ export function ExcelSheet() {
         </div>
       )}
 
-      <div ref={box} tabIndex={0} onKeyDown={onKey} className="min-h-0 flex-1 overflow-auto bg-white outline-none">
+      <div ref={box} tabIndex={0} onKeyDown={onKey} className="xl-grid h-[calc(100dvh-440px)] min-h-[260px] overflow-auto bg-white outline-none">
         {sheet && geo ? (
           <table className="border-collapse text-[12px]" style={{ tableLayout: 'fixed', width: geo.total + RN, zoom }}>
             <colgroup><col style={{ width: RN }} />{geo.w.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
@@ -325,7 +325,7 @@ export function ExcelSheet() {
       </div>
 
       {sheets && sheets.length > 0 && (
-        <div className="shrink-0 border-t-2 border-slate-300 bg-white">
+        <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 mt-auto rounded-b-lg border-t-2 border-slate-300 bg-white lg:bottom-0 md:-mb-8">
           <SheetTabs storeKey="worksched" tabs={sheets.map((s) => ({ key: s.name, label: s.name, now: s.name === tabOf(thisMonth()) }))} active={active} onPick={setActive}>
             {canEdit && (
               <button title="เพิ่มชีตเดือนถัดไป" aria-label="เพิ่มชีตเดือนถัดไป" disabled={!!busy} onClick={() => void addMonth()}
