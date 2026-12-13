@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, FileUp, Loader2, TriangleAlert } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Plus, Copy, FileUp, Loader2, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
-import { addMonth, monthName } from '@/modules/ordercenter/book/model';
+import { monthName } from '@/modules/ordercenter/book/model';
+import { useMonthTabs } from '@/modules/ordercenter/book/months';
 import { ChatMonth, missingTable, type Status } from './ChatMonth';
 import REPLIES from './replies.json';
 
@@ -18,7 +19,7 @@ export function ChatBook() {
   const { access, user } = useAuth();
   const canEdit = access.customer_service === 'full';
   const today = bangkokToday();
-  const months = useMemo(() => { const out: string[] = []; for (let m = FIRST, end = addMonth(today.slice(0, 7), 1); m <= end; m = addMonth(m, 1)) out.push(m); return out; }, [today]);
+  const { months, next, addNext } = useMonthTabs(FIRST, today, 'cs_chat_logs', 'log_date', 'aap:chatbook-months');
   const tabs = useMemo(() => [...months.map((m) => ({ key: m, label: monthName(m) })), { key: 'replies', label: 'ฟอร์มตอบแชทร้านบัดดี้' }], [months]);
   const [tab, setTab] = useState(() => { try { const t = localStorage.getItem(LS); if (t) return t; } catch { /* private mode */ } return today.slice(0, 7); });
   const active = tabs.some((t) => t.key === tab) ? tab : today.slice(0, 7);
@@ -119,6 +120,10 @@ export function ChatBook() {
               </button>
             );
           })}
+          {canEdit && (
+            <button title="เพิ่มชีตเดือนถัดไป" aria-label="เพิ่มชีตเดือนถัดไป" onClick={() => { if (window.confirm(`เพิ่มชีต ${monthName(next)}?`)) { addNext(); setTab(next); } }}
+              className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700"><Plus size={16} /><span className="hidden sm:inline">เดือนใหม่</span></button>
+          )}
         </div>
         <button aria-label="แท็บถัดไป" onClick={() => bar.current?.scrollBy({ left: 240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronRight size={18} /></button>
       </div>

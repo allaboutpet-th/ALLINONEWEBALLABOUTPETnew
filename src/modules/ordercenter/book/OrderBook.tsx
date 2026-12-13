@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, FileUp, Loader2, TriangleAlert } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Plus, FileUp, Loader2, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
 import { useOptionList } from '@/hooks/useOptionList';
 import { MonthSheet } from './MonthSheet';
 import { RecordSheet, type SheetCfg } from './RecordSheet';
-import { addMonth, monthName } from './model';
+import { monthName } from './model';
+import { useMonthTabs } from './months';
 import CONTACTS from './contacts.json';
 
 type Status = { kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string };
@@ -21,7 +22,7 @@ export function OrderBook() {
   const { access, user, activeBranch } = useAuth();
   const canEdit = access.order_center === 'full';
   const today = bangkokToday();
-  const months = useMemo(() => { const out: string[] = []; for (let m = FIRST, end = addMonth(today.slice(0, 7), 1); m <= end; m = addMonth(m, 1)) out.push(m); return out; }, [today]);
+  const { months, next, addNext } = useMonthTabs(FIRST, today, 'oc_daily_order_logs', 'log_date', 'aap:orderbook-months');
   const { options: platforms } = useOptionList('platforms');
   const { options: carriers } = useOptionList('carriers');
   const { options: actions } = useOptionList('action_options');
@@ -203,6 +204,10 @@ export function OrderBook() {
               </button>
             );
           })}
+          {canEdit && (
+            <button title="เพิ่มชีตเดือนถัดไป" aria-label="เพิ่มชีตเดือนถัดไป" onClick={() => { if (window.confirm(`เพิ่มชีต ${monthName(next)}?`)) { addNext(); setTab(next); } }}
+              className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700"><Plus size={16} /><span className="hidden sm:inline">เดือนใหม่</span></button>
+          )}
         </div>
         <button aria-label="แท็บถัดไป" onClick={() => bar.current?.scrollBy({ left: 240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronRight size={18} /></button>
       </div>
