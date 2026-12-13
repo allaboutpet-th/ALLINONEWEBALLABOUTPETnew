@@ -29,6 +29,14 @@ const ROWS = ['#D9EAD3', '#CFE2F3', '#FFF2CC', '#F4CCCC', '#EAD1DC', '#D9D2E9', 
 const SQL_HINT = 'ให้แอดมินรัน SQL ไฟล์ 20261213100000_routine_sheet.sql หนึ่งครั้ง';
 const wday = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
 const time = (iso: string) => new Date(iso).toLocaleTimeString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit' });
+/** Note text with web addresses made clickable. */
+const Note = ({ text, className = '' }: { text: string; className?: string }) => (
+  <p className={`whitespace-pre-wrap break-words ${className}`}>
+    {text.split(/(https?:\/\/\S+)/g).map((part, i) => (/^https?:\/\//.test(part)
+      ? <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-600 underline">{part}</a>
+      : part))}
+  </p>
+);
 const firstName = (n: string) => n.trim().split(/\s+/)[0] || n;
 
 /** Does the task fall on this day? */
@@ -230,7 +238,8 @@ export function RoutineSheet() {
                             className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border-2 ${c ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-slate-400 bg-white'} disabled:opacity-40`}>{c && <Check size={20} strokeWidth={3} />}</button>
                           <div className="min-w-0 flex-1">
                             <p className={`text-[15px] font-semibold ${c ? 'text-slate-500 line-through' : ''}`}>{t.priority !== 'normal' && <i className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: PRI[t.priority].dot }} />}{t.title}</p>
-                            <p className="text-xs text-slate-500">{FREQ[t.freq]}{t.assignee_id ? ` · ${firstName(nameOf(t.assignee_id))}` : ''}{c ? ` · ${firstName(c.done_by_name) || 'ทำแล้ว'} ${time(c.done_at)}` : ''}{t.note ? ` · ${t.note}` : ''}</p>
+                            <p className="text-xs text-slate-500">{FREQ[t.freq]}{t.assignee_id ? ` · ${firstName(nameOf(t.assignee_id))}` : ''}{c ? ` · ${firstName(c.done_by_name) || 'ทำแล้ว'} ${time(c.done_at)}` : ''}</p>
+                            {t.note && <Note text={t.note} className="mt-0.5 text-[13px] leading-snug text-slate-700" />}
                           </div>
                           {canManage && <button aria-label={`แก้ ${t.title}`} onClick={() => setDraft({ ...t })} className="text-slate-400 hover:text-emerald-700"><Pencil size={15} /></button>}
                         </div>
@@ -245,7 +254,7 @@ export function RoutineSheet() {
             <table className="border-separate border-spacing-0 text-[13px]">
               <thead className="sticky top-0 z-20">
                 <tr>
-                  <th className="sticky left-0 z-30 min-w-[170px] border-b border-r border-slate-300 bg-[#93C47D] px-2 py-1.5 text-left text-[14px] font-black sm:min-w-[250px]">งาน · {TH_MONTH_LONG[Number(ym.slice(5, 7)) - 1]} {Number(ym.slice(0, 4)) + 543}</th>
+                  <th className="sticky left-0 z-30 min-w-[170px] max-w-[280px] border-b border-r border-slate-300 bg-[#93C47D] px-2 py-1.5 text-left text-[14px] font-black sm:min-w-[260px]">งาน · {TH_MONTH_LONG[Number(ym.slice(5, 7)) - 1]} {Number(ym.slice(0, 4)) + 543}</th>
                   {days.map((d) => {
                     const wk = wday(d), now = d === today;
                     return (
@@ -293,12 +302,13 @@ function GroupRows({ g, head, row, days, today, done, nameOf, canManage, canTick
         for (const d of days) if (applies(t, d) && d <= today) { due++; if (done.has(`${t.id}|${d}`)) ok++; }
         return (
           <tr key={t.id} className="group/row">
-            <td className="sticky left-0 z-10 border-b border-r border-slate-300 px-2 py-1" style={{ background: row }}>
+            <td className="sticky left-0 z-10 max-w-[280px] border-b border-r border-slate-300 px-2 py-1" style={{ background: row }}>
               <div className="flex items-start gap-1.5">
                 {t.priority !== 'normal' && <i className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: PRI[t.priority].dot }} title={PRI[t.priority].label} />}
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-semibold leading-snug">{t.title}</p>
                   <p className="text-[11px] text-slate-500">{t.freq === 'weekly' ? `ทุกวัน${t.weekdays.map((w) => WD[w]).join(' ')}` : t.freq === 'monthly' ? `ทุกวันที่ ${t.month_day}` : FREQ[t.freq]}{t.assignee_id ? ` · ${firstName(nameOf(t.assignee_id))}` : ''}</p>
+                  {t.note && <Note text={t.note} className="mt-0.5 text-[12px] leading-snug text-slate-700" />}
                 </div>
                 {canManage && <button aria-label={`แก้ ${t.title}`} onClick={() => edit(t)} className="text-slate-400 hover:text-emerald-700 sm:opacity-0 sm:group-hover/row:opacity-100"><Pencil size={13} /></button>}
               </div>
