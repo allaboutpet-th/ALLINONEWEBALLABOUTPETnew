@@ -64,7 +64,7 @@ export function RoutineSheet() {
   const fail = useCallback((m: string) => {
     const gone = /routine_|does not exist|schema cache/i.test(m);
     if (gone) setMissing(true);
-    setMsg({ kind: 'err', text: gone ? SQL_HINT : /row-level/i.test(m) ? 'บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้' : m });
+    setMsg({ kind: 'err', text: gone ? SQL_HINT : /failed to fetch|networkerror|load failed/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่' : /row-level/i.test(m) ? 'บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้' : m });
   }, []);
 
   const loadTasks = useCallback(async () => {
@@ -168,7 +168,7 @@ export function RoutineSheet() {
           </span>
           {ym !== today.slice(0, 7) && <button onClick={() => { setYm(today.slice(0, 7)); setDay(today); }} className="rounded bg-white px-2 py-0.5 text-sm font-bold text-emerald-800">เดือนนี้</button>}
           <span className="ml-auto flex items-center gap-2 text-sm">
-            {msg && <span className={`flex items-center gap-1 rounded px-2 py-0.5 ${msg.kind === 'err' ? 'bg-red-600' : 'bg-white/15'}`}>{msg.kind === 'err' ? <TriangleAlert size={14} /> : <Check size={14} />}{msg.text}<button aria-label="ปิด" onClick={() => setMsg(null)}><X size={13} /></button></span>}
+            {msg && <span className={`flex items-center gap-1 rounded px-2 py-0.5 ${msg.kind === 'err' ? 'bg-red-600' : 'bg-white/15'}`}>{msg.kind === 'err' ? <TriangleAlert size={14} /> : <Check size={14} />}{msg.text}{msg.kind === 'err' && <button onClick={() => { setMsg(null); void loadTasks(); void loadChecks(); }} className="rounded bg-white/25 px-1.5 font-bold hover:bg-white/40">ลองใหม่</button>}<button aria-label="ปิด" onClick={() => setMsg(null)}><X size={13} /></button></span>}
             <span className="rounded bg-white/15 px-2 py-0.5 font-bold">วันนี้ {visibleToday(visible, done, today)}</span>
             <span className="hidden rounded bg-white/15 px-2 py-0.5 font-bold sm:inline">เดือนนี้ {pctMonth}%{stats.missed > 0 && ` · ค้าง ${stats.missed}`}</span>
           </span>
@@ -187,7 +187,7 @@ export function RoutineSheet() {
             {people.filter((p) => p.id !== user?.id).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
           </select>
           {canManage && !missing && (
-            <button onClick={() => setDraft(BLANK(today))} className="ml-auto inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white"><Plus size={15} />เพิ่มงาน</button>
+            <button onClick={() => { setMsg(null); setDraft(BLANK(today)); }} className="ml-auto inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white"><Plus size={15} />เพิ่มงาน</button>
           )}
         </div>
 
@@ -271,7 +271,7 @@ export function RoutineSheet() {
         </div>
       </div>
 
-      {draft && <TaskModal d={draft} set={setDraft} people={people} groups={[...new Set(tasks.map((t) => t.group_name).filter(Boolean))]} busy={busy} onSave={() => void saveDraft()} onDelete={() => void removeDraft()} />}
+      {draft && <TaskModal err={msg?.kind === 'err' ? msg.text : ''} d={draft} set={setDraft} people={people} groups={[...new Set(tasks.map((t) => t.group_name).filter(Boolean))]} busy={busy} onSave={() => void saveDraft()} onDelete={() => void removeDraft()} />}
     </div>
   );
 }
@@ -325,7 +325,7 @@ function GroupRows({ g, head, row, days, today, done, nameOf, canManage, canTick
   );
 }
 
-function TaskModal({ d, set, people, groups, busy, onSave, onDelete }: { d: Draft; set: (d: Draft | null) => void; people: Person[]; groups: string[]; busy: boolean; onSave: () => void; onDelete: () => void }) {
+function TaskModal({ err, d, set, people, groups, busy, onSave, onDelete }: { err: string; d: Draft; set: (d: Draft | null) => void; people: Person[]; groups: string[]; busy: boolean; onSave: () => void; onDelete: () => void }) {
   const up = (p: Partial<Draft>) => set({ ...d, ...p });
   const field = 'h-10 w-full rounded-lg border-0 bg-white px-3 text-sm ring-1 ring-slate-300 outline-none focus:ring-2 focus:ring-emerald-600 dark:bg-slate-800 dark:ring-slate-600';
   return (
@@ -362,6 +362,7 @@ function TaskModal({ d, set, people, groups, busy, onSave, onDelete }: { d: Draf
           <button key={p} onClick={() => up({ priority: p })} aria-pressed={d.priority === p} className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-sm font-bold ${d.priority === p ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}><i className="h-2 w-2 rounded-full" style={{ background: PRI[p].dot }} />{PRI[p].label}</button>
         ))}</div>
         <label className="block text-sm font-semibold">หมายเหตุ<input value={d.note} onChange={(e) => up({ note: e.target.value })} className={`${field} mt-1`} placeholder="ลิงก์ หรือรายละเอียดเพิ่มเติม" /></label>
+        {err && <p className="flex items-start gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"><TriangleAlert size={16} className="mt-0.5 shrink-0" />{err}</p>}
         <div className="flex items-center gap-2 pt-1">
           {d.id && <button disabled={busy} onClick={onDelete} className="grid h-10 w-10 place-items-center rounded-lg text-red-600 ring-1 ring-red-200" aria-label="ลบงาน"><Trash2 size={17} /></button>}
           <button onClick={() => set(null)} className="ml-auto h-10 rounded-lg px-4 text-sm font-bold text-slate-600 ring-1 ring-slate-300">ยกเลิก</button>
