@@ -2,21 +2,22 @@ import { supabase } from '@/lib/supabase';
 import { TH_MONTHS } from '@/modules/salary/payData';
 
 /**
- * The shop's work schedule lives in Google Sheets ("1.ตารางงาน 2569"), one tab per month ("พฤศจิกายน 2569").
- * Reading uses the public CSV export, so edits made in the sheet show up on the next load.
- * Writing goes through a small Apps Script web app bound to the sheet (see apps-script.gs),
- * which checks the caller's Supabase login and role before touching a cell.
+ * The shop's work schedule ("1.ตารางงาน 2569"), one sheet per month ("พฤศจิกายน 2569"), kept in Supabase as cells (work_cells).
+ * parseSchedule turns a month's cells back into branches → people → one code per day, plus the leave / OT log on the right.
  */
 export const EDIT_ROLES = ['owner', 'super_admin', 'admin'] as const;
 
 export interface ShiftCode { code: string; start?: string; end?: string; note?: string }
 export interface Person { name: string; row: number; days: string[] }   // row = 1-based sheet row
-export interface Branch { name: string; codes: ShiftCode[]; people: Person[] }
-export interface Leave { date: string; days: number; name: string; type: string; note: string }
+export interface Branch { name: string; codes: ShiftCode[]; people: Person[]; legend?: { row: number; cells: { col: number; text: string }[] } } // legend = the "เวลาเข้างาน…" row (1-based)
+export interface Leave { date: string; days: number; name: string; type: string; note: string; row: number }
+/** Where the leave log sits on the sheet: 1-based column of "วันที่" (then จำนวนวัน, พนักงาน, ประเภท, หมายเหตุ), header row and the first free row. */
+export interface LeaveBlock { col: number; headerRow: number; nextRow: number }
 export interface Schedule {
   tab: string; days: number; dayCols: number[]; branches: Branch[]; // dayCols = 1-based sheet columns
   leaves: Leave[];                              // "บันทึกการลางานประจำเดือน" block on the right
   leaveTotals: { name: string; total: number }[]; // "รวมวันลา" block
+  leaveBlock: LeaveBlock | null;
 }
 
 export const tabOf = (ym: string) => `${TH_MONTHS[Number(ym.slice(5, 7)) - 1]} ${Number(ym.slice(0, 4)) + 543}`;
@@ -55,10 +56,14 @@ export function parseSchedule(rows: string[][], tab: string): Schedule {
     if (B.startsWith('ตารางเวร')) break; // cleaning roster below: not work days
     if (B.startsWith('สาขา')) { close(); cur = { name: B.replace('สาขา', '').trim(), codes: [], people: [] }; continue; }
     if (B.startsWith('เวลาเข้างาน')) {
-      cur.codes = parseLegend(r.slice(2).join(' / '));
+      const lim = (dayCols[dayCols.length - 1] ?? 40) + 3;
+      const lc = r.slice(2, lim).map((text, k) => ({ col: k + 3, text: text.trim() })).filter((x) => x.text);
+      cur.codes = parseLegend(lc.map((x) => x.text).join(' / '));
+      cur.legend = { row: i + 1, cells: lc };
       if (!cur.name) cur.name = B.replace('เวลาเข้างาน', '').trim();
       continue;
     }
+    if (B === 'พนักงาน') continue; // the header row repeated under each branch
     const days = dayCols.map((k) => c(r, k));
     if (B && days.some(Boolean)) cur.people.push({ name: B, row: i + 1, days });
   }
@@ -67,20 +72,25 @@ export function parseSchedule(rows: string[][], tab: string): Schedule {
 }
 
 /** Leave log and per-person totals, found by their header cells so moved columns still work. */
-export function parseLeaves(rows: string[][]): Pick<Schedule, 'leaves' | 'leaveTotals'> {
+export function parseLeaves(rows: string[][]): Pick<Schedule, 'leaves' | 'leaveTotals' | 'leaveBlock'> {
   const c = (r: string[], k: number) => (r[k] ?? '').trim();
   const h = rows.findIndex((r) => r.some((x) => x.trim() === 'จำนวนวันลา'));
-  if (h < 0) return { leaves: [], leaveTotals: [] };
+  if (h < 0) return { leaves: [], leaveTotals: [], leaveBlock: null };
   const d = rows[h].findIndex((x) => x.trim() === 'จำนวนวันลา') - 1; // วันที่ | จำนวนวันลา | พนักงาน | ประเภทการลา | หมายเหตุ
   const t = rows[h].findIndex((x) => x.trim() === 'รวม/วัน') - 1;      // พนักงาน | รวม/วัน
   const leaves: Leave[] = [];
   const leaveTotals: { name: string; total: number }[] = [];
-  for (const r of rows.slice(h + 1)) {
-    if (c(r, d) && c(r, d + 2)) leaves.push({ date: c(r, d), days: Number(c(r, d + 1)) || 0, name: c(r, d + 2), type: c(r, d + 3), note: c(r, d + 4) });
+  let nextRow = 0;
+  for (const [k, r] of rows.slice(h + 1).entries()) {
+    const row = h + 2 + k;
+    if (!nextRow && [0, 1, 2, 3, 4].every((o) => !c(r, d + o))) nextRow = row;
+    if (c(r, d) && c(r, d + 2)) leaves.push({ date: c(r, d), days: Number(c(r, d + 1)) || 0, name: c(r, d + 2), type: c(r, d + 3), note: c(r, d + 4), row });
     if (t >= 0 && c(r, t) && !/^\d+$/.test(c(r, t))) leaveTotals.push({ name: c(r, t), total: Number(c(r, t + 1)) || 0 });
   }
-  return { leaves, leaveTotals };
+  return { leaves, leaveTotals, leaveBlock: { col: d + 1, headerRow: h + 1, nextRow: nextRow || rows.length + 1 } };
 }
+
+export class NoSheetError extends Error {}
 
 export async function loadSchedule(ym: string): Promise<Schedule> {
   const tab = tabOf(ym);
@@ -91,9 +101,17 @@ export async function loadSchedule(ym: string): Promise<Schedule> {
     for (const x of data as { r: number; c: number; v: string }[]) { (rows[x.r - 1] ??= [])[x.c - 1] = x.v; }
     if ((data?.length ?? 0) < 1000) break;
   }
-  if (!rows.length) throw new Error(`ยังไม่มีชีต "${tab}" — กดนำเข้าจากไฟล์ Excel ในมุมมอง "แบบ Excel"`);
+  if (!rows.length) throw new NoSheetError(`ยังไม่มีตารางงานของ ${tab}`);
   for (let i = 0; i < rows.length; i++) rows[i] = Array.from(rows[i] ?? [], (x) => x ?? '');
   return parseSchedule(rows, tab);
+}
+
+/** Writes several cells of a month sheet at once (an empty value clears the cell's text). */
+export async function writeCells(tab: string, cells: { row: number; col: number; value: string }[]) {
+  const { data: u } = await supabase.auth.getUser();
+  const now = new Date().toISOString();
+  const { error } = await supabase.from('work_cells').upsert(cells.map((x) => ({ sheet: tab, r: x.row, c: x.col, v: x.value, updated_by: u.user?.id ?? null, updated_at: now })));
+  if (error) throw new Error(error.message);
 }
 
 /** Writes one cell of the month sheet (empty value clears it). */
