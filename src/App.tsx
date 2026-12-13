@@ -13,7 +13,6 @@ import { SalesRecordPage, SalesHistoryPage, SalesStatsPage } from '@/modules/mob
 import { MePage } from '@/modules/mobile/MePage';
 import { ServicesPage } from '@/modules/mobile/ServicesPage';
 import { Dashboard } from '@/modules/dashboard/Dashboard';
-import { MyDay } from '@/modules/myday/MyDay';
 import { Attendance } from '@/modules/attendance/Attendance';
 import { Salary } from '@/modules/salary/Salary';
 import { Sales } from '@/modules/sales/Sales';
@@ -43,7 +42,6 @@ const SUB_TITLES: Record<string, string> = {
   services: 'บริการทั้งหมด',
   picklist: 'ใบหยิบสินค้า',
   company: 'ข้อมูลบริษัท',
-  routine: 'ตารางงานประจำ',
 };
 
 function AppContent() {
@@ -81,14 +79,13 @@ function AppContent() {
     my_profile: <MyProfile />,
     services: <ServicesPage />,
     dashboard: <Dashboard onNavigateModule={(k) => go(k)} />,
-    my_day: <MyDay />,
+    my_day: <RoutineSheet />,
     attendance: <Attendance />,
     salary: <Salary />,
     sales_module: <Sales />,
     stock: <Stock />,
     picklist: <PicklistPage />,
     company: <CompanyInfo />,
-    routine: <RoutineSheet />,
     purchasing: <Purchasing />,
     online: <Online />,
     marketing: <Marketing />,

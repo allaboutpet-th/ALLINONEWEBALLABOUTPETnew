@@ -146,7 +146,7 @@ export function RoutineSheet() {
     return { dayTotal: dayTasks.length, dayDone, all, ok, missed };
   }, [visible, done, days, day, today]);
 
-  if (access.my_day === 'none') return <NoAccess moduleName="ตารางงานประจำ" />;
+  if (access.my_day === 'none') return <NoAccess moduleName="งานของฉัน" />;
   const pctMonth = stats.all ? Math.round((stats.ok / stats.all) * 100) : 0;
   const shiftDay = (n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); const v = d.toISOString().slice(0, 10); setDay(v); setYm(v.slice(0, 7)); };
 
@@ -154,13 +154,13 @@ export function RoutineSheet() {
     <div className="space-y-3">
       <div>
         <p className="text-sm text-[var(--ink-3)]">งานประจำวัน</p>
-        <h2 className="text-[26px] font-extrabold leading-tight text-[var(--ink)] sm:text-[32px]">ตารางงานประจำ</h2>
+        <h2 className="text-[26px] font-extrabold leading-tight text-[var(--ink)] sm:text-[32px]">งานของฉัน</h2>
       </div>
 
       <div className="flex min-h-[480px] flex-col overflow-hidden rounded-xl bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700">
         {/* title bar */}
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-emerald-700 px-3 py-2 text-white">
-          <span className="text-[15px] font-black sm:text-base">ตารางงานประจำ</span>
+          <span className="text-[15px] font-black sm:text-base">งานของฉัน</span>
           <span className="flex items-center rounded bg-white/15 text-sm font-bold">
             <button aria-label="เดือนก่อนหน้า" onClick={() => setYm(addMonth(ym, -1))} className="px-1.5 py-0.5"><ChevronLeft size={16} /></button>
             <span className="px-1">{monthName(ym)}</span>
