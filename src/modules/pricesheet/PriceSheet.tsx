@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, FileUp, Image as ImageIcon, LayoutGrid, Loader2, Plus, Rows3, Search, Settings2, Trash2, TriangleAlert, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
+import { SheetListMenu } from '@/modules/ordercenter/book/SheetListMenu';
 import { brandColor } from '@/modules/stock/parts';
 import SHEET_IMAGES from '@/modules/stock/sheetImages.json';
 
@@ -152,7 +153,7 @@ export function PriceSheet() {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="flex min-h-[calc(100dvh-170px)] flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex h-10 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 focus-within:border-emerald-600 dark:border-slate-600 dark:bg-slate-900">
           <Search size={16} className="text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อ / SKU / หมายเหตุ" className="min-w-0 flex-1 bg-transparent outline-none" />
@@ -209,8 +210,9 @@ function CompanyTabs({ companies, counts, total, value, onPick }: { companies: s
   useEffect(() => { box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [value]);
   const arrow = 'grid h-10 w-9 shrink-0 place-items-center bg-white text-slate-500 hover:bg-slate-100 dark:bg-slate-900';
   return (
-    <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 -mx-1.5 mt-2 border-t-2 border-slate-300 bg-white lg:bottom-0 dark:border-slate-600 dark:bg-slate-900">
+    <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 -mx-1.5 mt-auto border-t-2 border-slate-300 bg-white lg:bottom-0 dark:border-slate-600 dark:bg-slate-900">
       <div className="flex items-stretch">
+        <SheetListMenu active={value} onPick={onPick} items={[{ key: '', label: 'ทั้งหมด', count: total }, ...companies.map((c) => ({ key: c, label: c, count: counts.get(c) ?? 0, color: brandColor(c) }))]} />
         <button onClick={() => by(-400)} aria-label="เลื่อนซ้าย" className={arrow}><ChevronLeft size={18} /></button>
         <div ref={box} role="tablist" aria-label="เลือกบริษัท" className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {[{ name: '', label: 'ทั้งหมด', n: total, color: '#334155' }, ...companies.map((c) => ({ name: c, label: c, n: counts.get(c) ?? 0, color: brandColor(c) }))].map((t) => {

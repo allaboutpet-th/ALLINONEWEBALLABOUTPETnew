@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { SheetListMenu } from './SheetListMenu';
 import { ChevronLeft, ChevronRight, Eye, EyeOff } from 'lucide-react';
 
 export interface SheetTab { key: string; label: string; now?: boolean; icon?: ReactNode; title?: string; onDouble?: () => void; /** shown on the tab while it is the open one (e.g. a delete button) */ end?: ReactNode }
@@ -35,6 +36,7 @@ export function SheetTabs({ tabs, active, onPick, storeKey, children }: { tabs: 
 
   return (
     <div className="flex items-stretch border-t border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
+      {tabs.length > 1 && <SheetListMenu active={active} onPick={onPick} items={tabs.map((t) => ({ key: t.key, label: t.title ?? t.label, hidden: hidden.includes(t.key) && t.key !== active }))} />}
       <button aria-label="แท็บก่อนหน้า" onClick={() => bar.current?.scrollBy({ left: -240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronLeft size={18} /></button>
       <div ref={bar} role="tablist" aria-label="แท็บชีต" className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
         {shown.map((t) => {

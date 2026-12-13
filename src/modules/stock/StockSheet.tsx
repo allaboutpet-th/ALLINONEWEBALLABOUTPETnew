@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { SheetListMenu } from '@/modules/ordercenter/book/SheetListMenu';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ImagePlus, ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
@@ -969,6 +970,7 @@ function CompanyTabs({ companies, counts, total, value, onPick, colorOf }: { com
   return (
     <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 -mx-1.5 mt-auto border-t-2 border-[var(--line)] bg-[var(--surface)] lg:-mx-2 lg:bottom-0">
       <div className="flex items-stretch">
+        <SheetListMenu active={value} onPick={onPick} items={[{ key: '', label: 'ทั้งหมด', count: total }, ...companies.map((c) => ({ key: c, label: c, count: counts.get(c) ?? 0, color: colorOf(c) }))]} />
         <button onClick={() => by(-400)} aria-label="เลื่อนซ้าย" className={arrow}><ChevronLeft size={18} /></button>
         <div ref={box} role="tablist" aria-label="เลือกบริษัท" className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {[{ name: '', label: 'ทั้งหมด', n: total, color: '#334155' }, ...companies.map((c) => ({ name: c, label: c, n: counts.get(c) ?? 0, color: colorOf(c) }))].map((t) => {
