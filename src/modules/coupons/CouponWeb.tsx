@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Check, Loader2, Maximize2, Minimize2, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Pusher, pullShared } from './sync';
 
@@ -15,6 +15,7 @@ export function CouponWeb() {
   const [note, setNote] = useState('');
   const [status, setStatus] = useState<{ kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string }>({ kind: 'idle' });
   const [round, setRound] = useState(0);
+  const [full, setFull] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const pusher = useRef<Pusher | null>(null);
   const src = `${import.meta.env.BASE_URL}voucher-ledger.html`;
@@ -37,13 +38,21 @@ export function CouponWeb() {
     return () => { off = true; window.removeEventListener('beforeunload', bye); void p?.flush(); };
   }, [user?.id, round]);
 
+  useEffect(() => {
+    if (!full) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', esc);
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', esc); document.body.style.overflow = prev; };
+  }, [full]);
+
   const onLoad = useCallback(() => {
     const w = frame.current?.contentWindow;
     if (w && phase === 'ready') pusher.current?.attach(w);
   }, [phase]);
 
   return (
-    <div className="relative flex h-[calc(100dvh-210px)] min-h-[480px] flex-col overflow-hidden rounded-xl bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700 lg:h-[calc(100dvh-150px)] lg:min-h-[520px]">
+    <div className={`relative flex flex-col overflow-hidden bg-white dark:bg-slate-900 ${full ? 'fixed inset-0 z-[100]' : 'h-[calc(100dvh-210px)] min-h-[480px] rounded-xl ring-1 ring-slate-300 dark:ring-slate-700 lg:h-[calc(100dvh-150px)] lg:min-h-[520px]'}`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-slate-50 px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800">
         <span className="font-black">ระบบคุมคูปอง</span>
         <span className="hidden text-slate-500 md:inline">ข้อมูลของระบบนี้แยกจากข้อมูลร้าน · ทุกคนในทีมเห็นชุดเดียวกัน</span>
@@ -51,6 +60,7 @@ export function CouponWeb() {
           {status.kind === 'saving' && <span className="flex items-center gap-1 text-slate-600"><Loader2 size={14} className="animate-spin" />กำลังบันทึก…</span>}
           {status.kind === 'saved' && <span className="flex items-center gap-1 text-emerald-700"><Check size={14} />บันทึกแล้ว</span>}
           {status.kind === 'error' && <span className="flex items-center gap-1 rounded bg-red-600 px-2 py-0.5 text-white" title={status.text}><TriangleAlert size={14} />บันทึกไม่สำเร็จ</span>}
+          <button onClick={() => setFull((f) => !f)} title={full ? 'ย่อจอ (Esc)' : 'เปิดเต็มจอ'} className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2 py-1 font-bold text-white hover:bg-emerald-800">{full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}<span className="hidden sm:inline">{full ? 'ย่อจอ' : 'เต็มจอ'}</span></button>
           <button onClick={() => setRound((r) => r + 1)} title="โหลดข้อมูลล่าสุดของทีม" className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-bold text-slate-600 ring-1 ring-slate-300 hover:bg-white"><RefreshCw size={14} /><span className="hidden sm:inline">โหลดล่าสุด</span></button>
         </span>
       </div>
