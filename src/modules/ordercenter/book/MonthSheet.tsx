@@ -111,18 +111,7 @@ export function MonthSheet({ ym, canEdit, onStatus }: { ym: string; canEdit: boo
   const totals = useMemo(() => Object.fromEntries(Object.entries(days).map(([d, x]) => [d, dayTotal(x)])), [days]);
   // which day block is on screen, for the picker
   const [current, setCurrent] = useState(() => (today.slice(0, 7) === ym ? today : `${ym}-01`));
-  useEffect(() => {
-    if (loading) return;
-    const io = new IntersectionObserver((es) => {
-      const hit = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (hit) setCurrent(hit.target.id.slice(3));
-    }, { rootMargin: '-25% 0px -65% 0px' });
-    document.querySelectorAll('section.ob-day').forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [loading, ym]);
-  // open on today when this is the current month
-  useEffect(() => { if (!loading && today.slice(0, 7) === ym) document.getElementById(`ob-${today}`)?.scrollIntoView({ block: 'start' }); }, [loading]); // eslint-disable-line react-hooks/exhaustive-deps
-  const go = useCallback((d: string) => { setCurrent(d); document.getElementById(`ob-${d}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
+  const go = useCallback((d: string) => { setCurrent(d); }, []);
 
   const people = useMemo(() => [...new Set(Object.values(days).flatMap((d) => d.printChecks.map((p) => p.responsible.trim())).filter(Boolean))].sort(), [days]);
   if (loading) return <div className="flex items-center justify-center gap-2 py-20 text-[var(--ink-3)]"><Loader2 className="animate-spin" size={18} />กำลังโหลด {monthName(ym)}…</div>;
@@ -157,7 +146,7 @@ export function MonthSheet({ ym, canEdit, onStatus }: { ym: string; canEdit: boo
       <DayPicker slotId="ob-day-slot" unit="ออเดอร์" ym={ym} list={list} totals={totals} today={today} current={current} onPick={go} />
 
       <div className="space-y-8 overflow-x-auto pb-2">
-        {list.map((d) => <DayBlock key={d} day={days[d]} today={d === today} canEdit={canEdit} patch={patchers[d]} people={people} />)}
+        {[current].map((d) => <DayBlock key={d} day={days[d]} today={d === today} canEdit={canEdit} patch={patchers[d]} people={people} />)}
       </div>
     </div>
   );

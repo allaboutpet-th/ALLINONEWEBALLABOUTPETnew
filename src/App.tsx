@@ -26,7 +26,7 @@ import { Online } from '@/modules/online/Online';
 import { Marketing } from '@/modules/marketing/Marketing';
 import { CustomerService } from '@/modules/customerservice/CustomerService';
 import { OrderCenter } from '@/modules/ordercenter/OrderCenter';
-import { StoreEvaluation } from '@/modules/storeevaluation/StoreEvaluation';
+import { PlatformReports } from '@/modules/platform/PlatformReports';
 import { UserManagement } from '@/modules/usermanagement/UserManagement';
 import { BranchManagement } from '@/modules/branchmanagement/BranchManagement';
 import { DataTables } from '@/modules/datatables/DataTables';
@@ -43,6 +43,7 @@ const SUB_TITLES: Record<string, string> = {
   services: 'บริการทั้งหมด',
   picklist: 'ใบหยิบสินค้า',
   company: 'ข้อมูลบริษัท',
+  store_evaluation: 'แพลตฟอร์ม',
   activity: 'ประวัติการใช้งาน',
 };
 
@@ -94,7 +95,7 @@ function AppContent() {
     marketing: <Marketing />,
     customer_service: <CustomerService />,
     order_center: <OrderCenter />,
-    store_evaluation: <StoreEvaluation />,
+    store_evaluation: <PlatformReports />,
     user_management: <UserManagement />,
     branch_management: <BranchManagement />,
     data_tables: <DataTables />,

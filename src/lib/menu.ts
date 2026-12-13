@@ -26,7 +26,7 @@ const CAT_OF: Record<string, CategoryKey> = {
   activity: 'admin', my_day: 'daily', attendance: 'daily', calculator: 'daily',
   sales: 'selling', online: 'selling', order_center: 'selling', customer_service: 'selling',
   stock: 'goods', purchasing: 'goods',
-  marketing: 'growth', store_evaluation: 'growth',
+  marketing: 'growth', store_evaluation: 'selling',
   dashboard: 'admin', salary: 'admin', user_management: 'admin', branch_management: 'admin', data_tables: 'admin', system_settings: 'admin',
 };
 
@@ -52,7 +52,7 @@ export function useMenu(): MenuItem[] {
         const cat = CAT_OF[m.key] ?? 'other';
         return {
           key: m.key === 'sales' ? 'sales_module' : m.key,
-          label: m.name,
+          label: m.key === 'store_evaluation' ? 'แพลตฟอร์ม' : m.name,
           icon: (Icons as unknown as Record<string, LucideIcon>)[m.icon] ?? Icons.Circle,
           tint: CAT_TINT[cat],
           cat,
