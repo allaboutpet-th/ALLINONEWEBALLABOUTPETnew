@@ -17,7 +17,6 @@ interface Cell { v: string; bg: string; fg: string; b: boolean }
 const PALETTE = ['', '#FFF2CC', '#FFC1D5', '#B6D7A8', '#00FF00', '#FFFF00', '#00FFFF', '#A3DBFF', '#F9CB9C', '#D9D2E9', '#FF0000', '#D8D8D8', '#A5A5A5'];
 const missing = (m: string) => /work_(sheets|cells|shifts)|does not exist|schema cache/i.test(m);
 const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missing(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213210000_work_schedule_cells.sql' : m;
-const RN = 0; // no row-number column
 const key = (r: number, c: number) => `${r},${c}`;
 const light = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150; };
 
@@ -163,7 +162,7 @@ export function ExcelSheet() {
 
   const selCell = sel ? cells[key(sel[0], sel[1])] : undefined;
   return (
-    <div data-sheet-root className="flex flex-col rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700">
+    <div data-sheet-root className="flex h-[calc(100dvh-180px)] min-h-[420px] flex-col rounded-lg lg:h-[calc(100dvh-110px)] border border-slate-300 bg-white text-slate-900 dark:border-slate-700">
       <div className="flex flex-wrap items-center gap-2 bg-emerald-800 px-3 py-2 text-white">
         <FullscreenButton variant="bar" />
         <span className="text-[15px] font-black sm:text-base">1.ตารางงาน 2569</span>
@@ -190,7 +189,7 @@ export function ExcelSheet() {
             <button aria-label="ย่อ" title="ย่อ" onClick={() => setZ(zoom - 0.1)} className="grid h-8 w-8 place-items-center hover:bg-slate-100"><Minus size={14} /></button>
             <button title="กลับ 100%" onClick={() => setZ(1)} className="h-8 w-11 text-xs font-bold tabular-nums hover:bg-slate-100">{Math.round(zoom * 100)}%</button>
             <button aria-label="ขยาย" title="ขยาย" onClick={() => setZ(zoom + 0.1)} className="grid h-8 w-8 place-items-center hover:bg-slate-100"><Plus size={14} /></button>
-            <button aria-label="พอดีความกว้างจอ" title="พอดีความกว้างจอ" onClick={() => { if (box.current && geo) setZ((box.current.clientWidth - 4) / (geo.total + RN)); }} className="grid h-8 w-8 place-items-center border-l border-slate-300 hover:bg-slate-100"><ScanLine size={14} /></button>
+            <button aria-label="พอดีความกว้างจอ" title="พอดีความกว้างจอ" onClick={() => { if (box.current && geo) setZ((box.current.clientWidth - 4) / geo.total); }} className="grid h-8 w-8 place-items-center border-l border-slate-300 hover:bg-slate-100"><ScanLine size={14} /></button>
           </div>
           {canEdit && sel && (
             <div className="flex flex-wrap items-center gap-1">
@@ -205,15 +204,15 @@ export function ExcelSheet() {
         </div>
       )}
 
-      <div ref={box} tabIndex={0} onKeyDown={onKey} className="xl-grid h-[calc(100dvh-440px)] min-h-[260px] overflow-auto bg-white outline-none">
+      <div ref={box} tabIndex={0} onKeyDown={onKey} className="min-h-0 flex-1 overflow-auto bg-white outline-none">
         {sheet && geo ? (
-          <table className="border-collapse text-[12px]" style={{ tableLayout: 'fixed', width: geo.total + RN, zoom }}>
-            <colgroup>{geo.w.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+          <table className="border-collapse" style={{ tableLayout: 'fixed', width: Math.round(geo.total * zoom), fontSize: Math.max(7, 12 * zoom) }}>
+            <colgroup>{geo.w.map((w, i) => <col key={i} style={{ width: Math.round(w * zoom) }} />)}</colgroup>
             <tbody>
               {Array.from({ length: sheet.rows }, (_, ri) => {
                 const r = ri + 1, h = sheet.heights[r];
                 return (
-                  <tr key={r} style={{ height: h ? Math.round(h * 1.33) : 20 }}>
+                  <tr key={r} style={{ height: Math.round((h ? h * 1.33 : 20) * zoom) }}>
                     {Array.from({ length: sheet.cols }, (_, ci) => {
                       const c = ci + 1, k = key(r, c);
                       if (geo.covered.has(k)) return null;
@@ -222,8 +221,8 @@ export function ExcelSheet() {
                       const sticky = c <= 2 && (sp?.[1] ?? 1) === 1;
                       return (
                         <td key={c} rowSpan={sp?.[0]} colSpan={sp?.[1]} onClick={() => { if (sel?.[0] === r && sel[1] === c && editing) return; if (editing) commit(); choose(r, c); if (canEdit) setEditing(true); }}
-                          className={`overflow-hidden border border-slate-300 px-1 align-middle ${sticky ? 'sticky z-[1]' : ''} ${on ? 'outline outline-2 -outline-offset-2 outline-emerald-600' : ''}`}
-                          style={{ background: bg, color: cell?.fg || (light(bg) ? '#111827' : '#fff'), fontWeight: cell?.b ? 700 : 400, textAlign: c > 2 && (sp?.[1] ?? 1) < 4 && r > 2 ? 'center' : undefined, left: sticky ? RN + geo.left[ci] : undefined }}>
+                          className={`overflow-hidden border border-slate-300 px-1 align-middle ${sticky ? 'sticky z-[2]' : ''} ${on ? 'outline outline-2 -outline-offset-2 outline-emerald-600' : ''}`}
+                          style={{ background: bg, color: cell?.fg || (light(bg) ? '#111827' : '#fff'), fontWeight: cell?.b ? 700 : 400, textAlign: c > 2 && (sp?.[1] ?? 1) < 4 && r > 2 ? 'center' : undefined, left: sticky ? Math.round(geo.left[ci] * zoom) : undefined, boxShadow: sticky && c === 2 ? 'inset -2px 0 0 #94a3b8' : undefined }}>
                           {on && editing ? (
                             <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.currentTarget.select()} onBlur={commit}
                               onKeyDown={(e) => {
