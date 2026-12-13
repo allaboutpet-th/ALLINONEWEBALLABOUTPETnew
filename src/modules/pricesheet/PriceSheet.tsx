@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy, FileUp, Image as ImageIcon, LayoutGrid, Loader2, Plus, Rows3, Search, Settings2, Trash2, TriangleAlert, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, FileUp, Image as ImageIcon, LayoutGrid, Loader2, Plus, Rows3, Search, Settings2, Trash2, TriangleAlert, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
+import { brandColor } from '@/modules/stock/parts';
 import SHEET_IMAGES from '@/modules/stock/sheetImages.json';
 
 /**
@@ -176,11 +177,6 @@ export function PriceSheet() {
         </div>
       )}
 
-      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="บริษัท">
-        <Chip on={!brand} onClick={() => setBrand('')} label="ทั้งหมด" n={items.length} />
-        {brandList.map((b) => <Chip key={b} on={brand === b} onClick={() => setBrand(b)} label={b} n={counts.get(b) ?? 0} />)}
-      </div>
-
       {brand && <BrandMargin key={brand} name={brand} items={items} onApply={(m) => void setBrandMargin(brand, m)} />}
 
       {err && <p className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"><TriangleAlert size={15} />{err}<button onClick={() => { setErr(''); setTick((t) => t + 1); }} className="ml-auto rounded bg-red-600 px-2 py-0.5 text-white">ลองใหม่</button></p>}
@@ -196,14 +192,42 @@ export function PriceSheet() {
         : <CardsView key={`${brand}|${q}|${only}`} items={shown} fees={fees} imgOf={imgOf} onOpen={setEdit} />}
       {!loading && items.length > 0 && <p className="text-sm text-slate-500">{shown.length.toLocaleString()} รายการ{brand ? ` · ${brand}` : ''}</p>}
 
+      <CompanyTabs companies={brandList} counts={counts} total={items.length} value={brand} onPick={setBrand} />
+
       {edit && <ItemDialog item={edit === 'new' ? null : edit} brands={brandList} defaultBrand={brand} items={items} fees={fees} imgOf={imgOf}
         onClose={() => setEdit(null)} onSaved={() => { setEdit(null); setTick((t) => t + 1); }} userId={user?.id ?? null} onPatch={patch} />}
     </div>
   );
 }
 
-function Chip({ on, onClick, label, n }: { on: boolean; onClick: () => void; label: string; n: number }) {
-  return <button role="tab" aria-selected={on} onClick={onClick} className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-bold ring-1 ${on ? 'bg-slate-900 text-white ring-slate-900 dark:bg-emerald-700' : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-600'}`}>{label}<em className={`rounded-full px-1.5 text-xs not-italic ${on ? 'bg-white/20' : 'bg-slate-100 text-slate-500 dark:bg-slate-700'}`}>{n}</em></button>;
+const inkOn = (hex: string) => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? '#111827' : '#FFFFFF'; };
+
+/** Excel-style company sheet tabs pinned to the bottom, like the stock page: "ทั้งหมด", then one coloured tab per company. */
+function CompanyTabs({ companies, counts, total, value, onPick }: { companies: string[]; counts: Map<string, number>; total: number; value: string; onPick: (c: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const by = (d: number) => box.current?.scrollBy({ left: d, behavior: 'smooth' });
+  useEffect(() => { box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [value]);
+  const arrow = 'grid h-10 w-9 shrink-0 place-items-center bg-white text-slate-500 hover:bg-slate-100 dark:bg-slate-900';
+  return (
+    <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 -mx-1.5 mt-2 border-t-2 border-slate-300 bg-white lg:bottom-0 dark:border-slate-600 dark:bg-slate-900">
+      <div className="flex items-stretch">
+        <button onClick={() => by(-400)} aria-label="เลื่อนซ้าย" className={arrow}><ChevronLeft size={18} /></button>
+        <div ref={box} role="tablist" aria-label="เลือกบริษัท" className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {[{ name: '', label: 'ทั้งหมด', n: total, color: '#334155' }, ...companies.map((c) => ({ name: c, label: c, n: counts.get(c) ?? 0, color: brandColor(c) }))].map((t) => {
+            const on = value === t.name;
+            return (
+              <button key={t.name || 'all'} role="tab" aria-selected={on} onClick={() => onPick(t.name)}
+                className="flex h-10 shrink-0 items-center gap-1.5 border-r border-slate-200 px-3.5 text-sm"
+                style={on ? { background: t.color, color: inkOn(t.color), fontWeight: 800 } : { background: `color-mix(in srgb, ${t.color} 16%, white)`, color: '#111827', borderTop: `3px solid ${t.color}`, fontWeight: 600 }}>
+                <span className="max-w-[200px] truncate">{t.label}</span><span className="text-[11px] opacity-70">{t.n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button onClick={() => by(400)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
+      </div>
+    </div>
+  );
 }
 
 function PctField({ label, value, onCommit, placeholder }: { label: string; value: number | null; onCommit: (v: number) => void; placeholder?: string }) {
@@ -286,7 +310,7 @@ function RowsView({ items, fees, imgOf, onPatch, onOpen }: { items: Item[]; fees
         <div className={`${grid} sticky top-0 z-10 h-10 border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-800`}>
           <span>รูป</span><span>สินค้า / SKU</span><span>ทุน</span><span>แนะนำ</span>{PLAT.map((p) => <span key={p.k} className="flex items-center gap-1"><i className="h-2 w-2 rounded-full" style={{ background: p.color }} />{p.name}</span>)}<span>หมายเหตุ</span>
         </div>
-        <div ref={box} onScroll={(e) => setTop(e.currentTarget.scrollTop)} className="max-h-[calc(100dvh-330px)] min-h-[320px] overflow-y-auto">
+        <div ref={box} onScroll={(e) => setTop(e.currentTarget.scrollTop)} className="max-h-[calc(100dvh-380px)] min-h-[320px] overflow-y-auto">
           <div style={{ height: items.length * ROW_H, position: 'relative' }}>
             {items.slice(first, last).map((it, k) => (
               <div key={it.id} style={{ position: 'absolute', top: (first + k) * ROW_H, height: ROW_H, left: 0, right: 0 }} className={`${grid} border-b border-slate-100 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50`}>
