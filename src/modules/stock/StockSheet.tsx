@@ -297,6 +297,7 @@ export function StockSheet() {
       {/* Toolbar: the search row stays under the pinned tabs (57px header + 60px tabs + gap) while scrolling */}
       <div className="sticky top-[calc(env(safe-area-inset-top)+117px)] z-30 rounded-2xl bg-[var(--surface)] p-2 shadow-sm ring-1 ring-inset ring-[var(--line)]">
         <div className="flex flex-wrap items-center gap-2">
+          <FullscreenButton className="!h-11 !rounded-xl" />
           <label className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl bg-[var(--bg)] px-3 ring-1 ring-inset ring-[var(--line)] focus-within:ring-2 focus-within:ring-[var(--brand)]">
             <Search size={18} className="shrink-0 text-[var(--ink-3)]" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหา ชื่อ / SKU / บาร์โค้ด / บริษัท" aria-label="ค้นหาสินค้า"
@@ -986,7 +987,6 @@ function CompanyTabs({ companies, counts, total, value, onPick, colorOf }: { com
           })}
         </div>
         <button onClick={() => by(400)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
-        <FullscreenButton className="flex shrink-0 items-center gap-1 border-l border-[var(--line)] px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]" />
       </div>
     </div>
   );

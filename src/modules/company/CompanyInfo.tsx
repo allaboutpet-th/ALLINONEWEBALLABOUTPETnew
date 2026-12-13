@@ -1,4 +1,5 @@
 import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
+import { FullscreenButton } from '@/modules/ordercenter/book/FullscreenButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Eye, EyeOff, FileUp, Loader2, Lock, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -163,6 +164,7 @@ export function CompanyInfo() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+        <FullscreenButton className="ml-auto" />
         <div>
           <p className="text-sm text-[var(--ink-3)]">บริหาร ตั้งค่า</p>
           <h2 className="text-[26px] font-extrabold leading-tight text-[var(--ink)] sm:text-[32px]">ข้อมูลบริษัท</h2>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FullscreenButton } from '@/modules/ordercenter/book/FullscreenButton';
 import { Bold, Check, FileUp, Loader2, Minus, Plus, ScanLine, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
@@ -202,6 +203,7 @@ export function ExcelSheet() {
   return (
     <div data-sheet-root className="flex h-[calc(100dvh-180px)] min-h-[420px] flex-col overflow-hidden rounded-lg lg:h-[calc(100dvh-100px)] border border-slate-300 bg-white text-slate-900 dark:border-slate-700">
       <div className="flex flex-wrap items-center gap-2 bg-emerald-800 px-3 py-2 text-white">
+        <FullscreenButton variant="bar" />
         <span className="text-[15px] font-black sm:text-base">1.ตารางงาน 2569</span>
         {active && <span className="rounded bg-white/15 px-2 py-0.5 text-sm font-bold">{active}</span>}
         <span className="ml-auto flex items-center gap-1.5 text-sm">

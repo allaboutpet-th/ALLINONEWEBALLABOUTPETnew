@@ -5,7 +5,7 @@ import { Maximize2, Minimize2 } from 'lucide-react';
  * "เต็มจอ" for a sheet page. Takes the nearest `[data-sheet-root]` (or the page's <main>) full screen with the browser's Fullscreen API;
  * where that is missing (iPhone Safari) it falls back to a fixed overlay. Esc leaves either mode.
  */
-export function FullscreenButton({ className = '' }: { className?: string }) {
+export function FullscreenButton({ variant = 'plain', className = '' }: { variant?: 'bar' | 'plain'; className?: string }) {
   const btn = useRef<HTMLButtonElement>(null);
   const [on, setOn] = useState(false);
   const root = () => (btn.current?.closest('[data-sheet-root]') ?? document.querySelector('main')) as HTMLElement | null;
@@ -31,7 +31,7 @@ export function FullscreenButton({ className = '' }: { className?: string }) {
   return (
     <>
       <button ref={btn} type="button" onClick={() => void toggle()} title={on ? 'ย่อจอ (Esc)' : 'เต็มจอ'} aria-label={on ? 'ย่อจอ' : 'เต็มจอ'}
-        className={className || 'flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700'}>
+        className={`order-last inline-flex shrink-0 items-center gap-1.5 ${variant === 'bar' ? 'rounded bg-white/15 px-2.5 py-0.5 text-sm font-bold text-white hover:bg-white/25' : 'h-10 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white hover:bg-emerald-800'} ${className}`}>
         {on ? <Minimize2 size={16} /> : <Maximize2 size={16} />}<span className="hidden sm:inline">{on ? 'ย่อจอ' : 'เต็มจอ'}</span>
       </button>
       {on && (

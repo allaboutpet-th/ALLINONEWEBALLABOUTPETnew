@@ -156,6 +156,7 @@ export function PriceSheet() {
   return (
     <div className="flex min-h-[calc(100dvh-117px)] flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
+        <FullscreenButton />
         <label className="flex h-10 min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 focus-within:border-emerald-600 dark:border-slate-600 dark:bg-slate-900">
           <Search size={16} className="text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อ / SKU / หมายเหตุ" className="min-w-0 flex-1 bg-transparent outline-none" />
           {q && <button aria-label="ล้าง" onClick={() => setQ('')}><X size={15} /></button>}
@@ -230,7 +231,6 @@ function CompanyTabs({ companies, counts, total, value, onPick }: { companies: s
           })}
         </div>
         <button onClick={() => by(400)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
-        <FullscreenButton className="flex shrink-0 items-center gap-1 border-l border-[var(--line)] px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]" />
       </div>
     </div>
   );

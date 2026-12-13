@@ -1,4 +1,5 @@
 import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
+import { FullscreenButton } from '@/modules/ordercenter/book/FullscreenButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileUp, Loader2, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -198,6 +199,7 @@ export function PlatformReports() {
   return (
     <div data-sheet-root className="flex h-[calc(100dvh-210px)] min-h-[480px] flex-col overflow-hidden rounded-xl bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700 lg:h-[calc(100dvh-150px)] lg:min-h-[520px]">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-emerald-700 px-3 py-2 text-white">
+        <FullscreenButton variant="bar" />
         <div role="tablist" aria-label="บริษัท" className="flex overflow-hidden rounded-lg ring-1 ring-white/40">
           {COMPANIES.map((c) => (
             <button key={c.key} role="tab" aria-selected={c.key === company} onClick={() => setCompany(c.key)}

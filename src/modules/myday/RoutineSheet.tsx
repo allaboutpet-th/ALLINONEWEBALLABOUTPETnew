@@ -170,7 +170,7 @@ export function RoutineSheet() {
         {/* title bar */}
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-emerald-700 px-3 py-2 text-white">
           <span className="text-[15px] font-black sm:text-base">งานของฉัน</span>
-          <FullscreenButton className="order-last ml-auto flex items-center gap-1 rounded px-2 py-0.5 text-sm font-semibold text-white hover:bg-white/15" />
+          <FullscreenButton variant="bar" />
           <span className="flex items-center rounded bg-white/15 text-sm font-bold">
             <button aria-label="เดือนก่อนหน้า" onClick={() => setYm(addMonth(ym, -1))} className="px-1.5 py-0.5"><ChevronLeft size={16} /></button>
             <span className="px-1">{monthName(ym)}</span>
