@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FileUp, Loader2, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { Check, FileUp, Loader2, Palette, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
@@ -11,19 +11,23 @@ import { monthName, TH_MONTH_LONG } from '@/modules/ordercenter/book/model';
  * แพลนยิงแอด LINE OA — the monthly ad calendar from the Excel file: one sheet per month, Monday–Sunday weeks, a note per day
  * and whether the ad was already sent ("ยิงแอดแล้ว") or is waiting ("รอยิงแอด"), plus the My Shop coupon list and a note for the month.
  */
-interface Day { day: string; note: string; status: '' | 'wait' | 'done' }
+interface Day { day: string; note: string; status: '' | 'fb' | 'wait' | 'done'; color: string }
 interface Coupon { id: string; month: string; shop: string; pos: number; coupon: string; period: string }
 const SHOPS = ['ร้าน All abou pet', 'ร้าน All abou pet จุฬา', 'Super Dog', 'บัดดี้'];
 const WEEK = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์', 'เสาร์', 'อาทิตย์'];
-const ST = {
-  '': { label: 'ยังไม่ยิง', cls: 'border-slate-200 text-slate-400 hover:border-slate-300' },
-  wait: { label: 'รอยิงแอด', cls: 'border-amber-300 bg-amber-50 text-amber-800' },
-  done: { label: 'ยิงแอดแล้ว', cls: 'border-emerald-300 bg-emerald-50 text-emerald-800' },
-} as const;
-const NEXT: Record<Day['status'], Day['status']> = { '': 'wait', wait: 'done', done: '' };
+// same colours as the Excel file: each weekday has its own colour; the status bar under a day is coloured by status
+const DAY_BG = ['#FFF2CC', '#FFC9DE', '#B8E2D0', '#F9CB9C', '#C9DAF8', '#D9D2E9', '#F4CCCC'];
+const PALETTE = ['#FFFFFF', '#FFF2CC', '#FFC9DE', '#B8E2D0', '#F9CB9C', '#C9DAF8', '#D9D2E9', '#F4CCCC', '#FFE599', '#A4E0F5', '#D9EAD3', '#E6B8AF'];
+const ST: Record<Day['status'], { label: string; bg: string; fg: string }> = {
+  '': { label: 'ยังไม่ยิง', bg: 'rgba(255,255,255,.55)', fg: '#94a3b8' },
+  fb: { label: 'ลงเฟสบุ๊ค', bg: '#1155CC', fg: '#fff' },
+  wait: { label: 'รอยิงแอด', bg: '#22D3EE', fg: '#083344' },
+  done: { label: 'ยิงแอดแล้ว', bg: '#B6D7A8', fg: '#14532d' },
+};
+const NEXT: Record<Day['status'], Day['status']> = { '': 'fb', fb: 'wait', wait: 'done', done: '' };
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const missing = (m: string) => /ad_plan|does not exist|schema cache/i.test(m);
-const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missing(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213190000_ad_plan.sql ก่อน' : m;
+const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missing(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213190000_ad_plan.sql และ 20261213200000_ad_plan_colors.sql ก่อน' : m;
 
 /** Monday-first weeks that cover the month. */
 function weeksOf(ym: string): string[][] {
@@ -48,6 +52,7 @@ export function AdPlan() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
   const [saved, setSaved] = useState(false);
+  const [pick, setPick] = useState('');
   const weeks = useMemo(() => weeksOf(active), [active]);
   const noteTimer = useRef<number>();
 
@@ -58,7 +63,7 @@ export function AdPlan() {
     setErr('');
     const from = weeks[0][0], to = weeks[weeks.length - 1][6];
     const [d, c, n, cnt] = await Promise.all([
-      supabase.from('ad_plan_days').select('day, note, status').gte('day', from).lte('day', to),
+      supabase.from('ad_plan_days').select('day, note, status, color').gte('day', from).lte('day', to),
       supabase.from('ad_plan_coupons').select('id, month, shop, pos, coupon, period').eq('month', active).order('pos'),
       supabase.from('ad_plan_notes').select('note').eq('month', active).maybeSingle(),
       supabase.from('ad_plan_days').select('day', { count: 'exact', head: true }),
@@ -73,12 +78,12 @@ export function AdPlan() {
   useEffect(() => { void load(); }, [load]);
 
   const saveDay = async (day: string, patch: Partial<Day>) => {
-    const cur = days[day] ?? { day, note: '', status: '' as const };
+    const cur = days[day] ?? { day, note: '', status: '' as const, color: '' };
     const row = { ...cur, ...patch };
     setDays((p) => ({ ...p, [day]: row }));
-    const r = !row.note.trim() && !row.status
+    const r = !row.note.trim() && !row.status && !row.color
       ? await supabase.from('ad_plan_days').delete().eq('day', day)
-      : await supabase.from('ad_plan_days').upsert({ day, note: row.note, status: row.status, updated_by: user?.id ?? null, updated_at: new Date().toISOString() });
+      : await supabase.from('ad_plan_days').upsert({ day, note: row.note, status: row.status, color: row.color, updated_by: user?.id ?? null, updated_at: new Date().toISOString() });
     if (r.error) fail(r.error.message); else { setErr(''); flash(); }
   };
   const saveCoupon = async (c: Coupon) => {
@@ -129,7 +134,7 @@ export function AdPlan() {
   const doneCount = Object.values(days).filter((d) => d.day.startsWith(active) && d.status === 'done').length;
 
   return (
-    <div className="flex min-h-[calc(100dvh-190px)] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
+    <div className="flex min-h-[calc(100dvh-190px)] flex-col rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
       <div className="flex flex-wrap items-center gap-2 bg-emerald-800 px-3 py-2 text-white">
         <span className="text-[15px] font-black sm:text-base">แพลนยิงแอด LINE OA</span>
         <span className="rounded bg-white/15 px-2 py-0.5 text-sm font-bold">เดือน{TH_MONTH_LONG[ymNum - 1]} {Number(active.slice(0, 4)) + 543}</span>
@@ -149,27 +154,34 @@ export function AdPlan() {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto p-2 sm:p-3">
+      <div className="flex-1 space-y-4 p-2 sm:p-3">
         <div className="hidden grid-cols-7 gap-1 text-center text-xs font-bold text-slate-600 lg:grid">
-          {WEEK.map((w) => <div key={w} className="rounded bg-slate-100 py-1 dark:bg-slate-800 dark:text-slate-300">{w}</div>)}
+          {WEEK.map((w, i) => <div key={w} className="rounded py-1 text-slate-800" style={{ background: DAY_BG[i] }}>{w}</div>)}
         </div>
         {weeks.map((wk) => (
           <div key={wk[0]} className="grid gap-1 sm:grid-cols-2 lg:grid-cols-7">
             {wk.map((d, i) => {
-              const inMonth = d.startsWith(active), row = days[d] ?? { day: d, note: '', status: '' as const };
-              if (!inMonth && !row.note && !row.status) return <div key={d} className="hidden rounded bg-slate-50 lg:block dark:bg-slate-800/40" />;
+              const inMonth = d.startsWith(active), row = days[d] ?? { day: d, note: '', status: '' as const, color: '' }, bg = row.color || DAY_BG[i];
+              if (!inMonth && !row.note && !row.status && !row.color) return <div key={d} className="hidden rounded bg-slate-50 lg:block dark:bg-slate-800/40" />;
               return (
-                <div key={d} className={`flex min-h-[7.5rem] flex-col rounded border p-1.5 ${d === today ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-slate-200 dark:border-slate-700'} ${inMonth ? '' : 'opacity-50'} ${row.status === 'done' ? 'bg-emerald-50/40' : ''}`}>
+                <div key={d} className={`flex min-h-[7.5rem] flex-col rounded border p-1.5 text-slate-900 ${d === today ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-slate-200 dark:border-slate-700'} ${inMonth ? '' : 'opacity-60'}`} style={{ background: bg }}>
                   <div className="mb-1 flex items-center gap-1.5 text-xs">
                     <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 font-black ${d === today ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}>{Number(d.slice(8))}</span>
                     <span className="text-slate-500 lg:hidden">{WEEK[i]}</span>
-                    {!inMonth && <span className="text-slate-400">{TH_MONTH_LONG[Number(d.slice(5, 7)) - 1]}</span>}
+                    {!inMonth && <span className="text-slate-500">{TH_MONTH_LONG[Number(d.slice(5, 7)) - 1]}</span>}
+                    {canEdit && <button onClick={() => setPick(pick === d ? '' : d)} title="เลือกสีของวันนี้" aria-label={`เลือกสีวันที่ ${Number(d.slice(8))}`} className="ml-auto rounded p-1 text-slate-500 hover:bg-white/70"><Palette size={14} /></button>}
                   </div>
+                  {pick === d && (
+                    <div className="mb-1 flex flex-wrap items-center gap-1 rounded bg-white/80 p-1">
+                      {PALETTE.map((c) => <button key={c} aria-label={`สี ${c}`} onClick={() => { setPick(''); void saveDay(d, { color: c === DAY_BG[i] ? '' : c }); }} className="h-5 w-5 rounded border border-slate-300" style={{ background: c }} />)}
+                      <button onClick={() => { setPick(''); void saveDay(d, { color: '' }); }} className="rounded px-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100">สีตามวัน</button>
+                    </div>
+                  )}
                   <textarea key={`${d}:${row.note}`} defaultValue={row.note} disabled={!canEdit} rows={3} placeholder={canEdit ? 'โปร / คอนเทนต์ที่จะยิง' : ''}
                     onBlur={(e) => { if (e.target.value !== row.note) void saveDay(d, { note: e.target.value }); }}
-                    className="min-h-14 w-full flex-1 resize-y rounded border border-transparent bg-transparent p-1 text-[13px] leading-snug outline-none hover:border-slate-200 focus:border-emerald-400 focus:bg-white disabled:resize-none dark:focus:bg-slate-800" />
+                    className="min-h-14 w-full flex-1 resize-y rounded border border-transparent bg-transparent p-1 text-center text-[13px] leading-snug outline-none hover:border-slate-200 focus:border-emerald-400 focus:bg-white disabled:resize-none dark:focus:bg-slate-800" />
                   <button disabled={!canEdit} onClick={() => void saveDay(d, { status: NEXT[row.status] })} title="กดเพื่อเปลี่ยนสถานะ"
-                    className={`mt-1 h-7 rounded border text-xs font-bold ${ST[row.status].cls}`}>{ST[row.status].label}</button>
+                    className="mt-1 h-7 rounded border border-black/10 text-xs font-bold" style={{ background: ST[row.status].bg, color: ST[row.status].fg }}>{ST[row.status].label}</button>
                 </div>
               );
             })}
@@ -209,12 +221,14 @@ export function AdPlan() {
         </section>
       </div>
 
+      <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 mt-auto rounded-b-lg border-t-2 border-slate-300 bg-white lg:bottom-0 md:-mb-8 dark:border-slate-600 dark:bg-slate-900">
       <SheetTabs storeKey="adplan" tabs={tabs} active={active} onPick={setActive}>
         {canEdit && (
           <button title="เพิ่มชีตเดือนถัดไป" aria-label="เพิ่มชีตเดือนถัดไป" onClick={() => { if (window.confirm(`เพิ่มชีต ${monthName(next)}?`)) { addNext(); setActive(next); } }}
             className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700"><Plus size={16} /><span className="hidden sm:inline">เดือนใหม่</span></button>
         )}
       </SheetTabs>
+      </div>
     </div>
   );
 }
