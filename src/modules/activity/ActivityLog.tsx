@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Loader2, Search, ShieldAlert, X } from 'lucide-react';
+import { Download, Trash2, ChevronDown, ChevronLeft, ChevronRight, Loader2, Search, ShieldAlert, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
@@ -43,6 +43,31 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString('th-TH', { timeZ
 const short = (v: unknown) => { const s = typeof v === 'string' ? v : JSON.stringify(v); return s.length > 70 ? `${s.slice(0, 70)}…` : s || '(ว่าง)'; };
 const addDays = (ymd: string, n: number) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
+const csvCell = (v: unknown) => { const t = v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+
+/** Download every log row older than `before` as a CSV (opens in Excel), in pages so big logs still work. */
+async function exportBefore(before: string) {
+  const out: Entry[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('audit_logs')
+      .select('id, created_at, actor_id, actor_name, table_name, record_id, action, label, changes, old_value, new_value')
+      .lt('created_at', before).order('created_at', { ascending: true }).range(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...((data ?? []) as Entry[]));
+    if ((data?.length ?? 0) < 1000) break;
+  }
+  const head = ['เวลา', 'ใคร', 'ทำอะไร', 'ที่ไหน', 'รายการ', 'รายละเอียด'];
+  const lines = out.map((e) => [
+    new Date(e.created_at).toLocaleString('sv-SE', { timeZone: 'Asia/Bangkok' }), e.actor_name, ACTION[e.action]?.label ?? e.action, tableName(e.table_name), e.label,
+    e.action === 'update' ? e.changes : e.action === 'delete' ? e.old_value : e.new_value,
+  ].map(csvCell).join(','));
+  const blob = new Blob(['\uFEFF' + [head.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `ประวัติการใช้งาน_ก่อน_${before.slice(0, 10)}.csv`; a.click();
+  URL.revokeObjectURL(a.href);
+  return out.length;
+}
+
 function Detail({ e }: { e: Entry }) {
   if (e.action === 'update' && e.changes) {
     return (
@@ -78,6 +103,26 @@ export function ActivityLog() {
   const [error, setError] = useState('');
   const [open, setOpen] = useState('');
   const [people, setPeople] = useState<Person[]>([]);
+  const [tick, setTick] = useState(0);
+  const [tools, setTools] = useState(false);
+  const [keep, setKeep] = useState(90);
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState('');
+  const cutoff = () => new Date(Date.now() - keep * 86400000).toISOString();
+  const backup = async (andDelete: boolean) => {
+    setBusy(andDelete ? 'del' : 'bak'); setNote('');
+    try {
+      const before = cutoff();
+      const n = await exportBefore(before);
+      if (!andDelete) { setNote(`ดาวน์โหลดแล้ว ${n.toLocaleString()} รายการ`); return; }
+      if (n === 0) { setNote('ไม่มีรายการเก่ากว่านี้'); return; }
+      if (!window.confirm(`ดาวน์โหลดไฟล์สำรอง ${n.toLocaleString()} รายการแล้ว\nลบรายการเก่ากว่า ${keep} วันออกจากระบบเลยไหม? (ลบแล้วกู้คืนไม่ได้ นอกจากจากไฟล์ที่เพิ่งโหลด)`)) { setNote('โหลดไฟล์แล้ว แต่ยังไม่ได้ลบ'); return; }
+      const { data, error: err } = await supabase.rpc('purge_activity_log', { p_before: before });
+      if (err) throw new Error(/purge_activity_log/.test(err.message) ? 'ยังไม่ได้รัน SQL ไฟล์ 20261213130000_activity_log_purge.sql' : err.message);
+      setNote(`ลบแล้ว ${Number(data ?? 0).toLocaleString()} รายการ`); setTick((t) => t + 1);
+    } catch (e) { setNote(`ไม่สำเร็จ: ${e instanceof Error ? (/failed to fetch/i.test(e.message) ? 'เชื่อมต่อฐานข้อมูลไม่ได้' : e.message) : e}`); }
+    finally { setBusy(''); }
+  };
 
   useEffect(() => { void supabase.from('profiles').select('id, full_name').order('full_name').then(({ data }) => setPeople((data ?? []) as Person[])); }, []);
 
@@ -102,7 +147,7 @@ export function ActivityLog() {
       setRows((data ?? []) as Entry[]); setMore((data?.length ?? 0) === PAGE); setLoading(false);
     });
     return () => { off = true; };
-  }, [query, isAdmin]);
+  }, [query, isAdmin, tick]);
 
   const loadMore = async () => {
     const { data } = await query(rows.length);
@@ -138,12 +183,22 @@ export function ActivityLog() {
           <select aria-label="ใคร" value={who} onChange={(e) => setWho(e.target.value)} className={sel}><option value="">ทุกคน</option>{people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select>
           <select aria-label="ที่ไหน" value={what} onChange={(e) => setWhat(e.target.value)} className={`${sel} max-w-[190px]`}><option value="">ทุกส่วนของระบบ</option>{tables.map((t) => <option key={t} value={t}>{tableName(t)}</option>)}</select>
           <select aria-label="ทำอะไร" value={act} onChange={(e) => setAct(e.target.value)} className={sel}><option value="">ทุกการกระทำ</option><option value="insert">เพิ่ม</option><option value="update">แก้ไข</option><option value="delete">ลบ</option></select>
+          <button onClick={() => setTools((v) => !v)} className="flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-sm font-bold ring-1 ring-slate-300 dark:bg-slate-900"><Download size={15} />สำรอง / ล้างของเก่า</button>
           <label className="flex h-9 min-w-[140px] flex-1 items-center gap-2 rounded-lg bg-white px-3 ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-600">
             <Search size={15} className="text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อรายการ" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
             {q && <button aria-label="ล้าง" onClick={() => setQ('')}><X size={14} className="text-slate-400" /></button>}
           </label>
         </div>
 
+        {tools && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm dark:bg-slate-800">
+            <span className="font-semibold">รายการที่เก่ากว่า</span>
+            <select value={keep} onChange={(e) => setKeep(Number(e.target.value))} className={sel}>{[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d} วัน</option>)}</select>
+            <button disabled={!!busy} onClick={() => void backup(false)} className="flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 font-bold ring-1 ring-slate-300 disabled:opacity-50">{busy === 'bak' ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}โหลดไฟล์สำรอง (Excel)</button>
+            <button disabled={!!busy} onClick={() => void backup(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-red-600 px-3 font-bold text-white disabled:opacity-50">{busy === 'del' ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}โหลดไฟล์สำรองแล้วลบ</button>
+            {note && <span className="font-semibold text-slate-700">{note}</span>}
+          </div>
+        )}
         <div className="min-h-0 flex-1 overflow-auto">
           {error && <p className="m-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
           {loading ? (
