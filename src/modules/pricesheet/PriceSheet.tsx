@@ -167,18 +167,20 @@ export function PriceSheet() {
           <button onClick={() => setView('cards')} aria-pressed={view === 'cards'} className={`inline-flex h-9 items-center gap-1 rounded-md px-3 text-sm font-bold ${view === 'cards' ? 'bg-white shadow dark:bg-slate-600' : 'text-slate-500'}`}><LayoutGrid size={15} />ภาพ</button>
         </div>
         <button onClick={() => setEdit('new')} className="inline-flex h-10 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white hover:bg-emerald-800"><Plus size={16} />เพิ่มสินค้า</button>
-        <button onClick={() => setShowSet((s) => !s)} className="inline-flex h-10 items-center gap-1 rounded-lg px-3 text-sm font-bold ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-600"><Settings2 size={15} />ค่าแพลตฟอร์ม{showSet ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
+        <button onClick={() => setShowSet((s) => !s)} className="inline-flex h-10 items-center gap-1 rounded-lg px-3 text-sm font-bold ring-1 ring-slate-300 hover:bg-slate-50 dark:ring-slate-600"><Settings2 size={15} />ค่าแพลตฟอร์ม / มาร์จิ้น{showSet ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
         {msg && <span className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-700"><Check size={14} />{msg}</span>}
       </div>
 
       {showSet && (
-        <div className="flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
-          {PLAT.map((p) => <PctField key={p.k} label={`ค่าธรรมเนียม ${p.name} (%)`} value={fees[p.k] * 100} onCommit={(v) => void saveFees({ ...fees, [p.k]: v / 100 })} />)}
-          <p className="text-sm text-slate-500">ใช้หักจากราคาขายเพื่อดูกำไรจริง (ราคาขาย = ทุน ÷ (1 − มาร์จิ้น))</p>
+        <div className="space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+          <div className="flex flex-wrap items-end gap-3">
+            {PLAT.map((p) => <PctField key={p.k} label={`ค่าธรรมเนียม ${p.name} (%)`} value={fees[p.k] * 100} onCommit={(v) => void saveFees({ ...fees, [p.k]: v / 100 })} />)}
+            <p className="text-sm text-slate-500">ใช้หักจากราคาขายเพื่อดูกำไรจริง (ราคาขาย = ทุน ÷ (1 − มาร์จิ้น))</p>
+          </div>
+          {brand ? <BrandMargin key={brand} name={brand} items={items} onApply={(m) => void setBrandMargin(brand, m)} /> : <p className="rounded-lg bg-white px-3 py-2 text-sm text-slate-500 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">อยากปรับมาร์จิ้นทั้งบริษัท เลือกแท็บบริษัทด้านล่างก่อน แล้วกลับมาเปิดตรงนี้</p>}
         </div>
       )}
 
-      {brand && <BrandMargin key={brand} name={brand} items={items} onApply={(m) => void setBrandMargin(brand, m)} />}
 
       {err && <p className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700"><TriangleAlert size={15} />{err}<button onClick={() => { setErr(''); setTick((t) => t + 1); }} className="ml-auto rounded bg-red-600 px-2 py-0.5 text-white">ลองใหม่</button></p>}
       {!loading && !err && items.length === 0 && (
