@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, Sparkles, Trash2, TriangleAlert, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
@@ -42,18 +42,6 @@ function applies(t: Task, d: string): boolean {
 }
 
 const BLANK = (today: string): Draft => ({ title: '', group_name: '', freq: 'daily', weekdays: [], month_day: null, due_date: today, start_date: today, assignee_id: null, priority: 'normal', note: '' });
-
-/** Starter set from the shop's own routines (print rounds, promote rounds, electricity check on the 10th …). */
-const STARTER: Partial<Draft>[] = [
-  ...['ปริ้นออเดอร์ รอบเช้า', 'ตรวจนับออเดอร์', 'ปริ้นออเดอร์ รอบ 12.00 น.', 'ปริ้นออเดอร์ รอบบ่าย', 'เช็คขนส่งเข้ารับครบทุกเจ้า'].map((title) => ({ title, group_name: 'ออเดอร์ประจำวัน', freq: 'daily' as Freq })),
-  ...['09.00น. โปรโมทสินค้า', '14.00น. โปรโมทสินค้า', '18.00น. โปรโมทสินค้า'].map((title) => ({ title, group_name: 'การตลาด', freq: 'daily' as Freq })),
-  { title: 'ปิดยอดขายประจำวัน', group_name: 'ปิดร้าน', freq: 'daily' },
-  { title: 'เช็คสต๊อกสินค้าใกล้หมด', group_name: 'สต๊อก', freq: 'weekly', weekdays: [1] },
-  { title: 'สรุปยอดออเดอร์ประจำเดือน', group_name: 'รายเดือน', freq: 'monthly', month_day: 1 },
-  { title: 'เก็บใบเสร็จค่าไฟทุกสาขา', group_name: 'รายเดือน', freq: 'monthly', month_day: 5 },
-  { title: 'เช็คค่าไฟสาขา กม.9', group_name: 'รายเดือน', freq: 'monthly', month_day: 10 },
-  { title: 'ตรวจวันหมดอายุใบอนุญาตและเอกสาร', group_name: 'รายเดือน', freq: 'monthly', month_day: 1 },
-];
 
 export function RoutineSheet() {
   const { user, profile, access, hasRole } = useAuth();
@@ -149,15 +137,6 @@ export function RoutineSheet() {
     setDraft(null);
     await loadTasks();
   };
-  const loadStarter = async () => {
-    if (!window.confirm(`ใส่งานประจำตัวอย่าง ${STARTER.length} รายการ? แก้ ลบ หรือเพิ่มเองได้ภายหลัง`)) return;
-    setBusy(true);
-    const { error } = await supabase.from('routine_tasks').insert(STARTER.map((s, i) => ({ ...BLANK(today), ...s, start_date: today, position: i + 1, created_by: user?.id ?? null })));
-    setBusy(false);
-    if (error) { fail(error.message); return; }
-    await loadTasks();
-  };
-
   // today / month numbers for the header
   const stats = useMemo(() => {
     const on = (d: string) => visible.filter((t) => applies(t, d));
@@ -223,7 +202,7 @@ export function RoutineSheet() {
               {canManage ? (
                 <>
                   <p className="text-sm">กด <b>เพิ่มงาน</b> เพื่อสร้างงานทุกวัน ทุกสัปดาห์ ทุกเดือน หรือครั้งเดียว</p>
-                  <button disabled={busy} onClick={() => void loadStarter()} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-amber-500 px-4 text-sm font-bold text-white"><Sparkles size={15} />ใส่งานประจำตัวอย่าง</button>
+                  <button onClick={() => setDraft(BLANK(today))} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white"><Plus size={15} />เพิ่มงานแรก</button>
                 </>
               ) : <p className="text-sm">ให้หัวหน้าเพิ่มงานก่อน</p>}
             </div>
