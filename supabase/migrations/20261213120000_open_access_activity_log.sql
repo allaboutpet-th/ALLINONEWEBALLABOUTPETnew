@@ -84,7 +84,7 @@ BEGIN
   FOR t IN
     SELECT table_name FROM information_schema.tables
     WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-      AND table_name NOT IN ('audit_logs', 'notifications') AND table_name NOT LIKE '%backup%'
+      AND table_name NOT IN ('audit_logs', 'notifications', 'coupon_records') AND table_name NOT LIKE '%backup%'
   LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_log_activity ON %I', t);
     EXECUTE format('CREATE TRIGGER trg_log_activity AFTER INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION log_activity()', t);
