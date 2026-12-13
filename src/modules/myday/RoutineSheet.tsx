@@ -49,7 +49,7 @@ function applies(t: Task, d: string): boolean {
   return Number(d.slice(8)) === Math.min(t.month_day ?? 1, daysIn(d.slice(0, 7)));
 }
 
-const BLANK = (today: string): Draft => ({ title: '', group_name: '', freq: 'daily', weekdays: [], month_day: null, due_date: today, start_date: today, assignee_id: null, priority: 'normal', note: '' });
+const BLANK = (today: string, me: string | null = null): Draft => ({ title: '', group_name: '', freq: 'daily', weekdays: [], month_day: null, due_date: today, start_date: today, assignee_id: me, priority: 'normal', note: '' });
 
 export function RoutineSheet() {
   const { user, profile, access, hasRole } = useAuth();
@@ -61,7 +61,7 @@ export function RoutineSheet() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [checks, setChecks] = useState<Check[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
-  const [who, setWho] = useState<'all' | 'mine' | string>('all');
+  const [who, setWho] = useState<'all' | 'mine' | string>('mine');
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -195,7 +195,7 @@ export function RoutineSheet() {
             {people.filter((p) => p.id !== user?.id).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
           </select>
           {canManage && !missing && (
-            <button onClick={() => { setMsg(null); setDraft(BLANK(today)); }} className="ml-auto inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white"><Plus size={15} />เพิ่มงาน</button>
+            <button onClick={() => { setMsg(null); setDraft(BLANK(today, user?.id ?? null)); }} className="ml-auto inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white"><Plus size={15} />เพิ่มงาน</button>
           )}
         </div>
 
@@ -210,7 +210,7 @@ export function RoutineSheet() {
               {canManage ? (
                 <>
                   <p className="text-sm">กด <b>เพิ่มงาน</b> เพื่อสร้างงานทุกวัน ทุกสัปดาห์ ทุกเดือน หรือครั้งเดียว</p>
-                  <button onClick={() => setDraft(BLANK(today))} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white"><Plus size={15} />เพิ่มงานแรก</button>
+                  <button onClick={() => setDraft(BLANK(today, user?.id ?? null))} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white"><Plus size={15} />เพิ่มงานแรก</button>
                 </>
               ) : <p className="text-sm">ให้หัวหน้าเพิ่มงานก่อน</p>}
             </div>
