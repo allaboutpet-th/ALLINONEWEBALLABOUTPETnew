@@ -76,7 +76,7 @@ export function RoutineSheet() {
     const { data, error } = await supabase.from('routine_checks').select('task_id, check_date, done_by, done_by_name, done_at').gte('check_date', days[0]).lte('check_date', days[days.length - 1]);
     if (error) fail(error.message); else setChecks((data ?? []) as Check[]);
   }, [days, fail]);
-  useEffect(() => { void (async () => { setLoading(true); await Promise.all([loadTasks(), loadChecks()]); setLoading(false); })(); }, [loadTasks, loadChecks]);
+  useEffect(() => { void (async () => { setLoading(true); setMsg((m) => (m?.kind === 'err' ? null : m)); await Promise.all([loadTasks(), loadChecks()]); setLoading(false); })(); }, [loadTasks, loadChecks]);
   useEffect(() => { // pick up other people's ticks when coming back to the tab
     const on = () => { if (document.visibilityState === 'visible') void loadChecks(); };
     document.addEventListener('visibilitychange', on);
@@ -207,7 +207,7 @@ export function RoutineSheet() {
               ) : <p className="text-sm">ให้หัวหน้าเพิ่มงานก่อน</p>}
             </div>
           ) : view === 'day' ? (
-            <div className="mx-auto max-w-2xl p-3">
+            <div className="p-3">
               <div className="mb-3 flex items-center gap-2">
                 <button aria-label="วันก่อนหน้า" onClick={() => shiftDay(-1)} className="grid h-10 w-10 place-items-center rounded-lg ring-1 ring-slate-300"><ChevronLeft size={18} /></button>
                 <div className="flex-1 rounded-lg bg-[#93C47D] py-1.5 text-center font-black">{thDay(day)}{day === today && <span className="ml-2 rounded bg-[var(--brand)] px-1.5 text-[11px] text-white">วันนี้</span>}</div>
