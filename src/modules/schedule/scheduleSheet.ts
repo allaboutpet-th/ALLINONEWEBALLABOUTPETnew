@@ -1,5 +1,4 @@
 import { supabase } from '@/lib/supabase';
-import { findGid, parseCsv } from '@/modules/ordercenter/sheetImport';
 import { TH_MONTHS } from '@/modules/salary/payData';
 
 /**
@@ -8,9 +7,6 @@ import { TH_MONTHS } from '@/modules/salary/payData';
  * Writing goes through a small Apps Script web app bound to the sheet (see apps-script.gs),
  * which checks the caller's Supabase login and role before touching a cell.
  */
-export const SCHEDULE_SHEET_ID = '1y00a3LTwQJRs1aOBL7T0TE_cV5cKiaafTAaoypgZz-o';
-export const SCHEDULE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${SCHEDULE_SHEET_ID}/edit`;
-export const SCRIPT_URL_KEY = 'schedule_script_url';
 export const EDIT_ROLES = ['owner', 'super_admin', 'admin'] as const;
 
 export interface ShiftCode { code: string; start?: string; end?: string; note?: string }
@@ -88,27 +84,23 @@ export function parseLeaves(rows: string[][]): Pick<Schedule, 'leaves' | 'leaveT
 
 export async function loadSchedule(ym: string): Promise<Schedule> {
   const tab = tabOf(ym);
-  const gid = await findGid(tab, SCHEDULE_SHEET_ID);
-  const res = await fetch(`https://docs.google.com/spreadsheets/d/${SCHEDULE_SHEET_ID}/export?format=csv&gid=${gid}`);
-  if (!res.ok) throw new Error('โหลดตารางงานไม่สำเร็จ (ไฟล์ต้องแชร์แบบ "ทุกคนที่มีลิงก์ดูได้")');
-  return parseSchedule(parseCsv(await res.text()), tab);
+  const rows: string[][] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('work_cells').select('r, c, v').eq('sheet', tab).order('r').order('c').range(from, from + 999);
+    if (error) throw new Error(/work_cells|does not exist|schema cache/i.test(error.message) ? 'ยังไม่มีตารางตารางงาน — ให้แอดมินรัน SQL ไฟล์ 20261213210000_work_schedule_cells.sql' : error.message);
+    for (const x of data as { r: number; c: number; v: string }[]) { (rows[x.r - 1] ??= [])[x.c - 1] = x.v; }
+    if ((data?.length ?? 0) < 1000) break;
+  }
+  if (!rows.length) throw new Error(`ยังไม่มีชีต "${tab}" — กดนำเข้าจากไฟล์ Excel ในมุมมอง "แบบ Excel"`);
+  for (let i = 0; i < rows.length; i++) rows[i] = Array.from(rows[i] ?? [], (x) => x ?? '');
+  return parseSchedule(rows, tab);
 }
 
-/** Script URL: saved in app_settings, or VITE_SCHEDULE_SCRIPT_URL set on Vercel when that table is not there. */
-export async function getScriptUrl(): Promise<string | null> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', SCRIPT_URL_KEY).maybeSingle();
-  return (data?.value as string | null) || import.meta.env.VITE_SCHEDULE_SCRIPT_URL || null;
-}
-
-/** Writes cells into the sheet through the Apps Script. Throws with a readable message. */
-export async function writeCells(scriptUrl: string, tab: string, cells: { row: number; col: number; value: string }[]) {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new Error('กรุณาเข้าสู่ระบบใหม่');
-  // text/plain keeps this a "simple" request: Apps Script cannot answer a CORS preflight.
-  const res = await fetch(scriptUrl, { method: 'POST', body: JSON.stringify({ token, tab, cells }) });
-  const out = await res.json().catch(() => ({ ok: false, error: 'สคริปต์ตอบกลับผิดรูปแบบ' }));
-  if (!out.ok) throw new Error(out.error || 'บันทึกลงชีตไม่สำเร็จ');
+/** Writes one cell of the month sheet (empty value clears it). */
+export async function writeCell(tab: string, row: number, col: number, value: string) {
+  const { data: u } = await supabase.auth.getUser();
+  const { error } = await supabase.from('work_cells').upsert({ sheet: tab, r: row, c: col, v: value, updated_by: u.user?.id ?? null, updated_at: new Date().toISOString() });
+  if (error) throw new Error(error.message);
 }
 
 /** Loose name match: "พี่กอย" ~ "กอย", ignores spaces and doubled vowel marks typed by mistake. */

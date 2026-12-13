@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { RefreshCw, ExternalLink, Settings2, Copy, Check, AlertCircle, UserRound, Pencil } from 'lucide-react';
+import { RefreshCw, Check, AlertCircle, UserRound, Pencil, Table2, LayoutGrid } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { Avatar, Button, Modal } from '@/components/ui';
 import { MonthStepper } from '@/modules/salary/ui';
 import { thisMonth } from '@/modules/salary/payData';
 import { bangkokToday } from '@/lib/timezone';
-import { EDIT_ROLES, SCHEDULE_SHEET_URL, SCRIPT_URL_KEY, codeColor, dayKind, getScriptUrl, sameName, writeCells, type Branch, type Person, type Schedule, type ShiftCode } from './scheduleSheet';
-import appSettingsSql from '../../../supabase/migrations/20261103090000_create_app_settings.sql?raw';
+import { EDIT_ROLES, codeColor, dayKind, sameName, writeCell, type Branch, type Person, type Schedule, type ShiftCode } from './scheduleSheet';
 import { useMe, useSchedule } from './useSchedule';
 import { ClaimName } from './ClaimName';
-import gsCode from './apps-script.gs?raw';
+import { ExcelSheet } from './ExcelSheet';
 
 const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -29,14 +28,27 @@ export function CodeChip({ value, codes, big = false }: { value: string; codes: 
 }
 
 export function WorkSchedule() {
+  const [view, setView] = useState<'excel' | 'card'>('excel');
+  return (
+    <div className="space-y-3">
+      <div role="tablist" aria-label="มุมมองตารางงาน" className="flex w-fit gap-1 rounded-full bg-[var(--surface)] p-1 shadow-[inset_0_0_0_1px_var(--line)]">
+        {([['excel', 'แบบ Excel', Table2], ['card', 'แบบการ์ด', LayoutGrid]] as const).map(([k, label, Icon]) => (
+          <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-4 text-sm font-semibold ${view === k ? 'bg-[var(--brand-50)] text-[var(--brand)]' : 'text-[var(--ink-3)]'}`}><Icon size={16} />{label}</button>
+        ))}
+      </div>
+      {view === 'excel' ? <ExcelSheet /> : <CardSchedule />}
+    </div>
+  );
+}
+
+function CardSchedule() {
   const { hasRole } = useAuth();
   const canEdit = hasRole([...EDIT_ROLES]);
   const [ym, setYm] = useState(thisMonth);
   const { data, setData, error, loading, at, reload } = useSchedule(ym);
   const { me, claim, all, locked } = useMe(data);
   const [branch, setBranch] = useState('all');
-  const [scriptUrl, setScriptUrl] = useState<string | null>(null);
-  const [setup, setSetup] = useState(false);
   const [edit, setEdit] = useState<{ b: Branch; p: Person; day: number } | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const today = bangkokToday();
@@ -46,20 +58,19 @@ export function WorkSchedule() {
   const photoOf = (name: string) => (people.find((x) => x.nickname === name) ?? people.find((x) => !x.nickname && sameName(name, x.full_name)))?.avatar_url ?? null;
   const todayDay = today.startsWith(ym) ? Number(today.slice(8)) : 0;
 
-  useEffect(() => { if (canEdit) getScriptUrl().then(setScriptUrl); }, [canEdit]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t); }, [toast]);
 
   const shown = useMemo(() => (data?.branches ?? []).filter((b) => branch === 'all' || b.name === branch), [data, branch]);
 
   const save = async (value: string) => {
-    if (!edit || !data || !scriptUrl) return;
+    if (!edit || !data) return;
     const { p, day } = edit;
     const before = p.days[day - 1];
     const patch = (v: string) => setData((d) => d && { ...d, branches: d.branches.map((b) => ({ ...b, people: b.people.map((x) => x.row === p.row ? { ...x, days: x.days.map((y, i) => (i === day - 1 ? v : y)) } : x) })) });
     patch(value); setEdit(null);
     try {
-      await writeCells(scriptUrl, data.tab, [{ row: p.row, col: data.dayCols[day - 1], value }]);
-      setToast({ ok: true, text: `บันทึกลงชีตแล้ว · ${p.name} วันที่ ${day}` });
+      await writeCell(data.tab, p.row, data.dayCols[day - 1], value);
+      setToast({ ok: true, text: `บันทึกแล้ว · ${p.name} วันที่ ${day}` });
     } catch (e) {
       patch(before);
       setToast({ ok: false, text: e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ' });
@@ -73,19 +84,7 @@ export function WorkSchedule() {
         <button onClick={() => reload()} className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--ink-2)] shadow-[inset_0_0_0_1px_var(--line)] hover:text-[var(--brand)]">
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />{at ? `อัปเดต ${at.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}` : 'โหลด'}
         </button>
-        {canEdit && <>
-          <a href={SCHEDULE_SHEET_URL} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center gap-2 rounded-full px-3 text-sm font-semibold text-[var(--link)] hover:underline"><ExternalLink size={16} />เปิดชีต</a>
-          <button onClick={() => setSetup(true)} className="ml-auto inline-flex min-h-[44px] items-center gap-2 rounded-full px-3 text-sm font-semibold text-[var(--ink-2)] hover:text-[var(--brand)]">
-            <Settings2 size={16} />{scriptUrl ? 'เชื่อมชีตแล้ว' : 'ตั้งค่าการเชื่อมชีต'}
-          </button>
-        </>}
       </div>
-
-      {canEdit && !scriptUrl && (
-        <p className="flex items-start gap-2 rounded-2xl bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
-          <AlertCircle size={16} className="mt-0.5 shrink-0" />ตอนนี้ดูได้อย่างเดียว ต้องเชื่อมสคริปต์ก่อนถึงจะแก้จากเว็บแล้วเขียนลงชีตได้ กด "ตั้งค่าการเชื่อมชีต"
-        </p>
-      )}
 
       {data && (
         <div className="no-scrollbar flex gap-2 overflow-x-auto">
@@ -107,7 +106,7 @@ export function WorkSchedule() {
       )}
 
       {loading && !data ? <div className="space-y-3"><div className="sal-skel h-12" /><div className="sal-skel h-72" /></div>
-        : error ? <div className="m-card p-8 text-center"><p className="font-bold text-[var(--ink)]">{error}</p><p className="mt-1 text-sm text-[var(--ink-3)]">ชีตต้องมีแท็บชื่อเดือนนี้ และแชร์แบบทุกคนที่มีลิงก์ดูได้</p></div>
+        : error ? <div className="m-card p-8 text-center"><p className="font-bold text-[var(--ink)]">{error}</p></div>
         : shown.map((b, bi) => (
           <motion.section key={b.name} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: bi * 0.08, ease }} className="m-card overflow-hidden">
             <header className="flex flex-wrap items-center justify-between gap-2 p-4 pb-2">
@@ -169,13 +168,9 @@ export function WorkSchedule() {
       {edit && data && (
         <Modal open onClose={() => setEdit(null)} size="sm" icon={<Pencil size={18} />} title={`${edit.p.name} · วันที่ ${edit.day}`}
           subtitle={`${new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 1, edit.day).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' })} · ตอนนี้ ${edit.p.days[edit.day - 1] || 'ว่าง'}`}>
-          {!scriptUrl ? <p className="text-sm text-[var(--ink-2)]">ยังไม่ได้เชื่อมสคริปต์ แก้ในชีตได้เลย หรือกด "ตั้งค่าการเชื่อมชีต"</p> : (
-            <CodePicker codes={edit.b.codes} current={edit.p.days[edit.day - 1]} onPick={save} />
-          )}
+          <CodePicker codes={edit.b.codes} current={edit.p.days[edit.day - 1]} onPick={save} />
         </Modal>
       )}
-
-      {setup && <SetupModal url={scriptUrl} onClose={() => setSetup(false)} onSaved={(u) => { setScriptUrl(u); setSetup(false); }} />}
 
       {toast && (
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} role="status"
@@ -208,55 +203,6 @@ function CodePicker({ codes, current, onPick }: { codes: ShiftCode[]; current: s
       </form>
       <button onClick={() => onPick('')} className="w-full rounded-full py-2 text-sm font-semibold text-[var(--ink-3)] hover:text-[var(--danger)]">ล้างช่องนี้</button>
     </div>
-  );
-}
-
-function SetupModal({ url, onClose, onSaved }: { url: string | null; onClose: () => void; onSaved: (u: string) => void }) {
-  const [v, setV] = useState(url ?? '');
-  const [copied, setCopied] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<'table' | 'perm' | null>(null);
-  const saveUrl = async () => {
-    if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(v.trim())) return setMsg('ลิงก์ต้องเป็น https://script.google.com/macros/s/…/exec');
-    setBusy(true); setMsg('');
-    const test = await fetch(v.trim()).then((r) => r.json()).catch(() => null);
-    if (!test?.ok) { setBusy(false); return setMsg('เรียกสคริปต์ไม่ได้ ตรวจว่า Deploy แบบ Anyone แล้ว'); }
-    const { data: row, error } = await supabase.from('app_settings').upsert({ key: SCRIPT_URL_KEY, value: v.trim(), updated_at: new Date().toISOString() }).select('key');
-    setBusy(false);
-    if (error?.code === '42P01' || error?.code === 'PGRST205') return setProblem('table');
-    if (error || !row?.length) return setProblem('perm');
-    onSaved(v.trim());
-  };
-  return (
-    <Modal open onClose={onClose} size="lg" icon={<Settings2 size={18} />} title="เชื่อมเว็บกับชีตตารางงาน" subtitle={`ทำครั้งเดียว ใช้เวลาราว 3 นาที${url ? ' · เชื่อมแล้ว' : ''}`}
-      footer={<><Button variant="tertiary" onClick={onClose}>ปิด</Button><Button onClick={saveUrl} loading={busy}>ทดสอบและบันทึก</Button></>}>
-      <ol className="list-decimal space-y-2 pl-5 text-sm text-[var(--ink-2)]">
-        <li>เปิดชีต แล้วไปที่ <b>ส่วนขยาย › Apps Script</b> ลบโค้ดเดิม วางโค้ดด้านล่าง แล้วกดบันทึก</li>
-        <li><b>Project Settings › Script properties</b> เพิ่ม <code>SUPABASE_URL</code> และ <code>SUPABASE_KEY</code> (คีย์ publishable/anon เท่านั้น)</li>
-        <li><b>Deploy › New deployment › Web app</b> เลือก Execute as: <b>Me</b> และ Who has access: <b>Anyone</b></li>
-        <li>คัดลอกลิงก์ Web app มาวางด้านล่าง</li>
-      </ol>
-      <div className="relative mt-3">
-        <pre className="max-h-40 overflow-auto rounded-2xl bg-[var(--bg)] p-3 text-[11px] leading-relaxed text-[var(--ink-2)] ring-1 ring-inset ring-[var(--line)]">{gsCode}</pre>
-        <button onClick={() => { navigator.clipboard.writeText(gsCode); setCopied(true); }} className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[var(--brand)] px-3 py-1 text-xs font-semibold text-white">
-          {copied ? <Check size={12} /> : <Copy size={12} />}{copied ? 'คัดลอกแล้ว' : 'คัดลอกโค้ด'}
-        </button>
-      </div>
-      <input value={v} onChange={(e) => setV(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" className="input-field mt-3" />
-      {msg && <p className="mt-2 text-sm text-[var(--danger)]">{msg}</p>}
-      {problem === 'table' && (
-        <div className="mt-3 rounded-2xl bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
-          <b>ฐานข้อมูลยังไม่มีตาราง app_settings</b> เปิด Supabase › SQL Editor วางโค้ดนี้แล้วกด Run จากนั้นกด "ทดสอบและบันทึก" อีกครั้ง
-          <button onClick={() => navigator.clipboard.writeText(appSettingsSql)} className="mt-2 flex items-center gap-1 rounded-full bg-[var(--brand)] px-3 py-1 text-xs font-semibold text-white"><Copy size={12} />คัดลอก SQL</button>
-        </div>
-      )}
-      {problem === 'perm' && (
-        <p className="mt-3 rounded-2xl bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
-          <b>บัญชีนี้ยังไม่มีสิทธิ์ "ตั้งค่าระบบ" แบบเต็ม</b> ให้ Owner เข้า จัดการผู้ใช้ › สิทธิ์ ตั้งโมดูล "ตั้งค่าระบบ" เป็นเต็มให้ตำแหน่งนี้ หรือให้ Owner เป็นคนกดบันทึกลิงก์นี้เอง หรือใส่ลิงก์ใน Vercel › Environment Variables ชื่อ <code>VITE_SCHEDULE_SCRIPT_URL</code> แล้ว Redeploy
-        </p>
-      )}
-    </Modal>
   );
 }
 
