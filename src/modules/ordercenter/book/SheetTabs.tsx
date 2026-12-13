@@ -9,9 +9,9 @@ const read = (k: string): string[] => { try { const v = JSON.parse(localStorage.
  * The sheet tabs along the bottom of a workbook page, like Excel: pick a sheet, hide the one you are on (the eye button on
  * the tab), and bring hidden sheets back from "ซ่อนอยู่". Hidden sheets are remembered on this device, nothing is deleted.
  */
-export function SheetTabs({ tabs, active, onPick, storeKey, children, defaultHidden }: { tabs: SheetTab[]; active: string; onPick: (k: string) => void; storeKey: string; children?: ReactNode; /** hidden until the person changes it (first visit on this device) */ defaultHidden?: string[] }) {
+export function SheetTabs({ tabs, active, onPick, storeKey, children }: { tabs: SheetTab[]; active: string; onPick: (k: string) => void; storeKey: string; children?: ReactNode }) {
   const lsKey = `aap:hidden:${storeKey}`;
-  const [hidden, setHidden] = useState<string[]>(() => { try { if (localStorage.getItem(lsKey) === null && defaultHidden) return defaultHidden; } catch { /* private mode */ } return read(lsKey); });
+  const [hidden, setHidden] = useState<string[]>(() => read(lsKey));
   const [menu, setMenu] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);

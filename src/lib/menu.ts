@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import * as Icons from 'lucide-react';
-import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, ClipboardCheck, Building2, ScrollText, FileSpreadsheet, Ticket, type LucideIcon } from 'lucide-react';
+import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, ClipboardCheck, Building2, ScrollText, FileSpreadsheet, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 
 export interface MenuItem {
@@ -69,7 +69,6 @@ export function useMenu(): MenuItem[] {
       ...(access.stock && access.stock !== 'none' ? [{ key: 'picklist', label: 'ใบหยิบสินค้า', icon: ClipboardCheck, tint: CAT_TINT.goods, cat: 'goods' as const }] : []),
       { key: 'ext-shop', label: 'เว็บไซต์ร้าน', icon: Globe, tint: CAT_TINT.other, cat: 'other' as const },
       { key: 'ext-shop-admin', label: 'หลังบ้านเว็บไซต์ร้าน', icon: ShieldCheck, tint: CAT_TINT.other, cat: 'other' as const },
-      { key: 'online-coupons', label: 'คูปองออนไลน์', icon: Ticket, tint: CAT_TINT.other, cat: 'other' as const },
       { key: 'ext-coupons', label: 'เว็บคุมคูปอง', icon: TicketPercent, tint: CAT_TINT.other, cat: 'other' as const },
     ];
   }, [modules, access]);
