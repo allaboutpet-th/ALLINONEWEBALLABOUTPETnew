@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import * as Icons from 'lucide-react';
-import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, ClipboardCheck, Building2, ScrollText, type LucideIcon } from 'lucide-react';
+import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, ClipboardCheck, Building2, ScrollText, FileSpreadsheet, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 
 export interface MenuItem {
@@ -39,7 +39,6 @@ const CAT_TINT: Record<CategoryKey, string> = {
 export const EXTERNAL_LINKS: Record<string, string> = {
   'ext-shop': 'https://allaboutpet.co.th/',
   'ext-shop-admin': 'https://allaboutpet.co.th/admin/',
-  'ext-coupons': 'https://claude.ai/artifact/EozMNTYzEhj4yp5uaHBhbT',
 };
 
 /** Every page this role can open: mobile pages first, then modules. */
@@ -63,6 +62,7 @@ export function useMenu(): MenuItem[] {
       { key: 'checkin', label: 'เช็คอิน', icon: Fingerprint, tint: CAT_TINT.daily, cat: 'daily' as const },
       { key: 'sales-history', label: 'ประวัติการบันทึก', icon: History, tint: CAT_TINT.daily, cat: 'daily' as const },
       { key: 'sales-stats', label: 'สรุปยอดขาย', icon: BarChart3, tint: CAT_TINT.selling, cat: 'selling' as const },
+      { key: 'sales-v2', label: 'รายงานยอดขาย V.2', icon: FileSpreadsheet, tint: CAT_TINT.selling, cat: 'selling' as const },
       ...mods,
       ...(access.branch_management && access.branch_management !== 'none' ? [{ key: 'company', label: 'ข้อมูลบริษัท', icon: Building2, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
       ...(access.user_management === 'full' ? [{ key: 'activity', label: 'ประวัติการใช้งาน', icon: ScrollText, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
