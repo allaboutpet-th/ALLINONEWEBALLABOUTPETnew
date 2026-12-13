@@ -39,7 +39,7 @@ export function ExcelSheet() {
     if (error) { setErr(friendly(error.message)); setSheets([]); return; }
     const list = (data ?? []) as Sheet[];
     setSheets(list);
-    setActive((a) => a || (list.find((s) => s.name === tabOf(thisMonth))?.name ?? list[0]?.name ?? ''));
+    setActive((a) => a || (list.find((s) => s.name === tabOf(thisMonth()))?.name ?? list[0]?.name ?? ''));
   }, []);
   useEffect(() => { void loadSheets(); }, [loadSheets]);
 
@@ -174,7 +174,7 @@ export function ExcelSheet() {
                       const c = ci + 1, k = key(r, c);
                       if (geo.covered.has(k)) return null;
                       const cell = cells[k], sp = geo.span.get(k), on = sel?.[0] === r && sel[1] === c;
-                      const bg = cell?.bg || '#fff';
+                      const bg = cell?.bg || '#ffffff';
                       const sticky = c <= 2;
                       return (
                         <td key={c} rowSpan={sp?.[0]} colSpan={sp?.[1]} onClick={() => choose(r, c)} onDoubleClick={() => { if (canEdit) { choose(r, c); setEditing(true); } }}
@@ -198,7 +198,7 @@ export function ExcelSheet() {
 
       {sheets && sheets.length > 0 && (
         <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 mt-auto rounded-b-lg border-t-2 border-slate-300 bg-white lg:bottom-0 md:-mb-8">
-          <SheetTabs storeKey="worksched" tabs={sheets.map((s) => ({ key: s.name, label: s.name, now: s.name === tabOf(thisMonth) }))} active={active} onPick={setActive} />
+          <SheetTabs storeKey="worksched" tabs={sheets.map((s) => ({ key: s.name, label: s.name, now: s.name === tabOf(thisMonth()) }))} active={active} onPick={setActive} />
         </div>
       )}
     </div>
