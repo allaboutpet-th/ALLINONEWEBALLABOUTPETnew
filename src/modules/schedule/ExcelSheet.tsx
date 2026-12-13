@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bold, Check, FileUp, Loader2, TriangleAlert } from 'lucide-react';
+import { Bold, Check, FileUp, Loader2, Plus, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
-import { thisMonth } from '@/modules/salary/payData';
+import { TH_MONTHS, thisMonth } from '@/modules/salary/payData';
 import { EDIT_ROLES, tabOf } from './scheduleSheet';
 
 /**
@@ -95,6 +95,45 @@ export function ExcelSheet() {
     else if (e.key === 'Enter' && canEdit) { e.preventDefault(); setEditing(true); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit) { e.preventDefault(); void put(r, c, { v: '' }); setDraft(''); }
     else if (canEdit && e.key.length === 1 && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setDraft(e.key); setEditing(true); }
+  };
+
+  /** Next month's sheet: a copy of the latest month with the title, weekday names and day numbers redone for that month. */
+  const addMonth = async () => {
+    if (!sheets) return;
+    const months = sheets.flatMap((x) => { const m = x.name.match(/^(\S+) (\d{4})$/); const i = m ? TH_MONTHS.indexOf(m[1]) : -1; return i >= 0 ? [{ s: x, ym: `${Number(m![2]) - 543}-${String(i + 1).padStart(2, '0')}` }] : []; }).sort((a, b) => a.ym.localeCompare(b.ym));
+    const last = months[months.length - 1];
+    if (!last) return;
+    const y = Number(last.ym.slice(0, 4)) + (last.ym.endsWith('-12') ? 1 : 0), mo = last.ym.endsWith('-12') ? 1 : Number(last.ym.slice(5)) + 1;
+    const name = tabOf(`${y}-${String(mo).padStart(2, '0')}`);
+    if (!window.confirm(`เพิ่มชีต "${name}" โดยคัดลอกจาก "${last.s.name}" (ชื่อพนักงานและรหัสกะเดิมจะติดมาด้วย แก้ต่อได้)?`)) return;
+    setBusy('กำลังสร้างชีต…'); setErr('');
+    try {
+      const src: Record<string, Cell & { r: number; c: number }> = {};
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('work_cells').select('r, c, v, bg, fg, b').eq('sheet', last.s.name).order('r').order('c').range(from, from + 999);
+        if (error) throw new Error(error.message);
+        for (const x of (data ?? []) as (Cell & { r: number; c: number })[]) src[key(x.r, x.c)] = x;
+        if ((data?.length ?? 0) < 1000) break;
+      }
+      const dim = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      // day-number rows are the ones that read 1, 2 in columns C, D; the weekday names sit in the row above
+      const dayRows = Object.values(src).filter((x) => x.c === 3 && x.v === '1' && src[key(x.r, 4)]?.v === '2').map((x) => x.r);
+      for (const r of dayRows) for (let d = 1; d <= 31; d++) {
+        const c = 2 + d, base = src[key(r, c)] ?? src[key(r, 3)], wb = src[key(r - 1, c)] ?? src[key(r - 1, 3)];
+        src[key(r, c)] = { ...base, r, c, v: d <= dim ? String(d) : '' };
+        if (wb) src[key(r - 1, c)] = { ...wb, r: r - 1, c, v: d <= dim ? WD[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()] : '' };
+      }
+      const t = src[key(1, 2)]; if (t && /ตารางงานประจำเดือน/.test(t.v)) src[key(1, 2)] = { ...t, v: `ตารางงานประจำเดือน ${name}` };
+      const pos = Math.max(...sheets.map((x) => x.pos)) + 1;
+      const { cells: _c, ...meta } = { ...last.s, name, pos, cells: 0 }; void _c;
+      const up = await supabase.from('work_sheets').insert(meta);
+      if (up.error) throw new Error(up.error.message);
+      const rows = Object.values(src).filter((x) => x.v || x.bg || x.fg || x.b).map((x) => ({ sheet: name, r: x.r, c: x.c, v: x.v, bg: x.bg, fg: x.fg, b: x.b, updated_by: user?.id ?? null }));
+      for (let k = 0; k < rows.length; k += 500) { const { error } = await supabase.from('work_cells').insert(rows.slice(k, k + 500)); if (error) throw new Error(error.message); }
+      await loadSheets(); setActive(name);
+    } catch (e) { setErr(friendly(e instanceof Error ? e.message : String(e))); }
+    setBusy('');
   };
 
   const runImport = async () => {
@@ -198,7 +237,12 @@ export function ExcelSheet() {
 
       {sheets && sheets.length > 0 && (
         <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+76px)] z-30 mt-auto rounded-b-lg border-t-2 border-slate-300 bg-white lg:bottom-0 md:-mb-8">
-          <SheetTabs storeKey="worksched" tabs={sheets.map((s) => ({ key: s.name, label: s.name, now: s.name === tabOf(thisMonth()) }))} active={active} onPick={setActive} />
+          <SheetTabs storeKey="worksched" tabs={sheets.map((s) => ({ key: s.name, label: s.name, now: s.name === tabOf(thisMonth()) }))} active={active} onPick={setActive}>
+            {canEdit && (
+              <button title="เพิ่มชีตเดือนถัดไป" aria-label="เพิ่มชีตเดือนถัดไป" disabled={!!busy} onClick={() => void addMonth()}
+                className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700 disabled:opacity-50"><Plus size={16} /><span className="hidden sm:inline">เดือนใหม่</span></button>
+            )}
+          </SheetTabs>
         </div>
       )}
     </div>
