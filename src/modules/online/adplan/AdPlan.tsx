@@ -134,7 +134,7 @@ export function AdPlan() {
   const doneCount = Object.values(days).filter((d) => d.day.startsWith(active) && d.status === 'done').length;
 
   return (
-    <div className="flex min-h-[calc(100dvh-190px)] flex-col rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
+    <div data-sheet-root className="flex min-h-[calc(100dvh-190px)] flex-col rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900">
       <div className="flex flex-wrap items-center gap-2 bg-emerald-800 px-3 py-2 text-white">
         <span className="text-[15px] font-black sm:text-base">แพลนยิงแอด LINE OA</span>
         <span className="rounded bg-white/15 px-2 py-0.5 text-sm font-bold">เดือน{TH_MONTH_LONG[ymNum - 1]} {Number(active.slice(0, 4)) + 543}</span>

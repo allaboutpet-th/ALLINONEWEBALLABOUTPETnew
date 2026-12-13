@@ -61,7 +61,7 @@ export function ChatBook() {
   const label = tabs.find((t) => t.key === active)?.label ?? '';
 
   return (
-    <div className="flex h-[calc(100dvh-210px)] min-h-[480px] lg:h-[calc(100dvh-150px)] lg:min-h-[520px] flex-col overflow-hidden rounded-xl bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700">
+    <div data-sheet-root className="flex h-[calc(100dvh-210px)] min-h-[480px] lg:h-[calc(100dvh-150px)] lg:min-h-[520px] flex-col overflow-hidden rounded-xl bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-emerald-700 px-3 py-2 text-white">
         <span className="text-[15px] font-black sm:text-base">2_บันทึกเวลาตอบแชท_2569</span>
         <span className="rounded bg-white/15 px-2 py-0.5 text-sm font-bold">{label}</span>

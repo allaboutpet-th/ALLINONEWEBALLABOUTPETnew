@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, FileUp,
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { SheetListMenu } from '@/modules/ordercenter/book/SheetListMenu';
+import { FullscreenButton } from '@/modules/ordercenter/book/FullscreenButton';
 import { brandColor } from '@/modules/stock/parts';
 import SHEET_IMAGES from '@/modules/stock/sheetImages.json';
 
@@ -229,6 +230,7 @@ function CompanyTabs({ companies, counts, total, value, onPick }: { companies: s
           })}
         </div>
         <button onClick={() => by(400)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
+        <FullscreenButton className="flex shrink-0 items-center gap-1 border-l border-[var(--line)] px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]" />
       </div>
     </div>
   );

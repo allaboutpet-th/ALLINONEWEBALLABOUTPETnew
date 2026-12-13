@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { SheetListMenu } from '@/modules/ordercenter/book/SheetListMenu';
+import { FullscreenButton } from '@/modules/ordercenter/book/FullscreenButton';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ImagePlus, ArrowDownToLine, ArrowUpToLine, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Copy, Download, Eye, EyeOff, FileSpreadsheet, History, ImageDown, LayoutGrid, Loader2, PackagePlus, Pencil, ArrowLeftRight, GripVertical, Layers, MoveHorizontal, Palette, Power, Rows3, Search, SlidersHorizontal, X } from 'lucide-react';
@@ -985,6 +986,7 @@ function CompanyTabs({ companies, counts, total, value, onPick, colorOf }: { com
           })}
         </div>
         <button onClick={() => by(400)} aria-label="เลื่อนขวา" className={arrow}><ChevronRight size={18} /></button>
+        <FullscreenButton className="flex shrink-0 items-center gap-1 border-l border-[var(--line)] px-2.5 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--bg)]" />
       </div>
     </div>
   );

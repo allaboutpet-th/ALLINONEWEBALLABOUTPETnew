@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SheetListMenu } from './SheetListMenu';
+import { FullscreenButton } from './FullscreenButton';
 import { ChevronLeft, ChevronRight, Eye, EyeOff } from 'lucide-react';
 
 export interface SheetTab { key: string; label: string; now?: boolean; icon?: ReactNode; title?: string; onDouble?: () => void; /** shown on the tab while it is the open one (e.g. a delete button) */ end?: ReactNode }
@@ -71,6 +72,7 @@ export function SheetTabs({ tabs, active, onPick, storeKey, children }: { tabs: 
         </div>
       )}
       <button aria-label="แท็บถัดไป" onClick={() => bar.current?.scrollBy({ left: 240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronRight size={18} /></button>
+      <FullscreenButton className="flex shrink-0 items-center gap-1 border-l border-slate-300 px-2.5 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700 dark:border-slate-700" />
     </div>
   );
 }

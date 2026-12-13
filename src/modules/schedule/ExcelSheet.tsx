@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bold, Check, FileUp, Loader2, Plus, TriangleAlert } from 'lucide-react';
+import { Bold, Check, FileUp, Loader2, Minus, Plus, ScanLine, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
 import { TH_MONTHS, thisMonth } from '@/modules/salary/payData';
-import { EDIT_ROLES, tabOf } from './scheduleSheet';
+import { EDIT_ROLES, parseLegend, tabOf } from './scheduleSheet';
 
 /**
  * ตารางงาน แบบ Excel — the workbook "1.ตารางงาน 2569" as an editable grid: one sheet per month (and the product-training sheet),
@@ -14,8 +14,8 @@ import { EDIT_ROLES, tabOf } from './scheduleSheet';
 interface Sheet { name: string; pos: number; rows: number; cols: number; widths: Record<string, number>; heights: Record<string, number>; merges: [number, number, number, number][] }
 interface Cell { v: string; bg: string; fg: string; b: boolean }
 const PALETTE = ['', '#FFF2CC', '#FFC1D5', '#B6D7A8', '#00FF00', '#FFFF00', '#00FFFF', '#A3DBFF', '#F9CB9C', '#D9D2E9', '#FF0000', '#D8D8D8', '#A5A5A5'];
-const missing = (m: string) => /work_(sheets|cells)|does not exist|schema cache/i.test(m);
-const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missing(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213210000_work_schedule_cells.sql' : m;
+const missing = (m: string) => /work_(sheets|cells|shifts)|does not exist|schema cache/i.test(m);
+const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missing(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213210000_work_schedule_cells.sql (และ 20261213220000_work_shifts.sql สำหรับสร้างกะ)' : m;
 const key = (r: number, c: number) => `${r},${c}`;
 const colName = (c: number) => { let s = ''; for (let n = c; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
 const light = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150; };
@@ -33,6 +33,10 @@ export function ExcelSheet() {
   const [busy, setBusy] = useState('');
   const [saved, setSaved] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const [shifts, setShifts] = useState<{ code: string; bg: string; fg: string; note: string }[]>([]);
+  const [form, setForm] = useState<{ code: string; from: string; to: string; bg: string; fg: string; row: number } | null>(null);
+  const [zoom, setZoom] = useState(() => Number(localStorage.getItem('aap:worksched:zoom')) || 0.8);
+  const setZ = (z: number) => { const v = Math.min(1.6, Math.max(0.3, Math.round(z * 100) / 100)); setZoom(v); try { localStorage.setItem('aap:worksched:zoom', String(v)); } catch { /* private mode */ } };
 
   const loadSheets = useCallback(async () => {
     const { data, error } = await supabase.from('work_sheets').select('*').order('pos');
@@ -60,7 +64,42 @@ export function ExcelSheet() {
     return () => { off = true; };
   }, [active]);
 
+  useEffect(() => { void supabase.from('work_shifts').select('code, bg, fg, note').then(({ data }) => setShifts((data ?? []) as typeof shifts)); }, []);
   const sheet = sheets?.find((s) => s.name === active);
+  // legend rows ("เวลาเข้างาน …") of this month: their codes and where to append a new one
+  const legends = useMemo(() => {
+    if (!sheet) return [];
+    const out: { row: number; label: string; text: string; codes: string[] }[] = [];
+    for (let r = 1; r <= sheet.rows; r++) {
+      const b = cells[key(r, 2)]?.v ?? '';
+      if (b.startsWith('เวลาเข้างาน')) { const text = cells[key(r, 3)]?.v ?? ''; out.push({ row: r, label: b, text, codes: parseLegend(text).map((x) => x.code) }); }
+    }
+    return out;
+  }, [sheet, cells]);
+  const styleOf = (code: string): { bg: string; fg: string } => {
+    const sh = shifts.find((x) => x.code === code);
+    if (sh) return { bg: sh.bg, fg: sh.fg };
+    const hit = Object.values(cells).find((x) => x.v === code && (x.bg || x.fg));
+    return hit ? { bg: hit.bg, fg: hit.fg } : { bg: '', fg: '' };
+  };
+  const shiftCodes = useMemo(() => [...new Set([...legends.flatMap((l) => l.codes), ...shifts.map((x) => x.code), 'off'])], [legends, shifts]);
+  const createShift = async () => {
+    if (!form || !sheet) return;
+    const code = form.code.trim();
+    if (!code) return;
+    const note = form.from && form.to ? `${form.from.replace(':', '.')} - ${form.to.replace(':', '.')}` : '';
+    const lg = legends.find((l) => l.row === form.row);
+    if (lg && note && !lg.codes.includes(code)) await put(lg.row, 3, { v: `${lg.text.replace(/\s*\/?\s*$/, '')} / ${code} = ${note}` });
+    const { error } = await supabase.from('work_shifts').upsert({ code, bg: form.bg, fg: form.fg, note, updated_by: user?.id ?? null, updated_at: new Date().toISOString() });
+    if (error) { setErr(friendly(error.message)); return; }
+    setShifts((l) => [...l.filter((x) => x.code !== code), { code, bg: form.bg, fg: form.fg, note }]);
+    setForm(null); flash();
+  };
+  const removeShift = async (code: string) => {
+    if (!window.confirm(`ลบสีกะ "${code}"? (ข้อความในช่อง "เวลาเข้างาน" ไม่ถูกแตะ)`)) return;
+    const { error } = await supabase.from('work_shifts').delete().eq('code', code);
+    if (error) setErr(friendly(error.message)); else setShifts((l) => l.filter((x) => x.code !== code));
+  };
   const geo = useMemo(() => {
     if (!sheet) return null;
     const covered = new Set<string>(), span = new Map<string, [number, number]>();
@@ -160,7 +199,7 @@ export function ExcelSheet() {
 
   const selCell = sel ? cells[key(sel[0], sel[1])] : undefined;
   return (
-    <div className="flex min-h-[calc(100dvh-260px)] flex-col rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700">
+    <div data-sheet-root className="flex min-h-[calc(100dvh-260px)] flex-col rounded-lg border border-slate-300 bg-white text-slate-900 dark:border-slate-700">
       <div className="flex flex-wrap items-center gap-2 bg-emerald-800 px-3 py-2 text-white">
         <span className="text-[15px] font-black sm:text-base">1.ตารางงาน 2569</span>
         {active && <span className="rounded bg-white/15 px-2 py-0.5 text-sm font-bold">{active}</span>}
@@ -187,6 +226,12 @@ export function ExcelSheet() {
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); box.current?.focus(); } if (e.key === 'Escape') { setDraft(selCell?.v ?? ''); box.current?.focus(); } }}
             placeholder={sel ? 'พิมพ์ค่าในช่อง แล้วกด Enter' : 'คลิกช่องเพื่อเลือก'} aria-label="แถบสูตร"
             className="h-8 min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 text-sm" />
+          <div className="ml-auto flex items-center gap-0.5 rounded border border-slate-300 bg-white">
+            <button aria-label="ย่อ" title="ย่อ" onClick={() => setZ(zoom - 0.1)} className="grid h-8 w-8 place-items-center hover:bg-slate-100"><Minus size={14} /></button>
+            <button title="กลับ 100%" onClick={() => setZ(1)} className="h-8 w-11 text-xs font-bold tabular-nums hover:bg-slate-100">{Math.round(zoom * 100)}%</button>
+            <button aria-label="ขยาย" title="ขยาย" onClick={() => setZ(zoom + 0.1)} className="grid h-8 w-8 place-items-center hover:bg-slate-100"><Plus size={14} /></button>
+            <button aria-label="พอดีความกว้างจอ" title="พอดีความกว้างจอ" onClick={() => { if (box.current && geo) setZ((box.current.clientWidth - 4) / geo.total); }} className="grid h-8 w-8 place-items-center border-l border-slate-300 hover:bg-slate-100"><ScanLine size={14} /></button>
+          </div>
           {canEdit && sel && (
             <div className="flex flex-wrap items-center gap-1">
               {PALETTE.map((c) => (
@@ -200,15 +245,50 @@ export function ExcelSheet() {
         </div>
       )}
 
+      {sheet && (canEdit || shiftCodes.length > 1) && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white px-2 py-1.5">
+          <span className="text-xs font-bold text-slate-500">กะ</span>
+          {shiftCodes.map((code) => {
+            const st = code === 'off' ? { bg: '#FF0000', fg: '#FFFF00' } : styleOf(code);
+            const custom = shifts.some((x) => x.code === code);
+            return (
+              <span key={code} className="inline-flex items-stretch overflow-hidden rounded border border-slate-300">
+                <button disabled={!canEdit || !sel} onClick={() => sel && void put(sel[0], sel[1], { v: code, bg: st.bg, fg: st.fg })} title={sel ? `ใส่ "${code}" ในช่องที่เลือก` : 'เลือกช่องก่อน'}
+                  className="h-7 min-w-9 px-2 text-xs font-black disabled:opacity-60" style={{ background: st.bg || '#fff', color: st.fg || '#111827' }}>{code}</button>
+                {canEdit && custom && <button aria-label={`ลบกะ ${code}`} onClick={() => void removeShift(code)} className="px-1 text-[11px] text-slate-400 hover:bg-red-50 hover:text-red-600">✕</button>}
+              </span>
+            );
+          })}
+          {canEdit && <button onClick={() => setForm(form ? null : { code: '', from: '', to: '', bg: '', fg: '', row: legends[0]?.row ?? 0 })} className="inline-flex h-7 items-center gap-1 rounded bg-emerald-600 px-2 text-xs font-bold text-white"><Plus size={13} />สร้างกะ</button>}
+        </div>
+      )}
+      {form && canEdit && (
+        <div className="flex flex-wrap items-end gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">
+          <label className="grid gap-0.5 font-bold">รหัสกะ<input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="เช่น D" className="h-8 w-20 rounded border border-slate-300 bg-white px-2 text-sm font-normal" /></label>
+          <label className="grid gap-0.5 font-bold">เข้างาน<input type="time" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} className="h-8 rounded border border-slate-300 bg-white px-1 text-sm font-normal" /></label>
+          <label className="grid gap-0.5 font-bold">เลิกงาน<input type="time" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} className="h-8 rounded border border-slate-300 bg-white px-1 text-sm font-normal" /></label>
+          {legends.length > 0 && (
+            <label className="grid gap-0.5 font-bold">เพิ่มลงในแถว<select value={form.row} onChange={(e) => setForm({ ...form, row: Number(e.target.value) })} className="h-8 rounded border border-slate-300 bg-white px-1 text-sm font-normal">
+              {legends.map((l) => <option key={l.row} value={l.row}>{l.label}</option>)}<option value={0}>ไม่ใส่ในแถวเวลา</option></select></label>
+          )}
+          <div className="grid gap-0.5 font-bold">สีพื้น
+            <div className="flex gap-1">{PALETTE.slice(1).map((c) => <button key={c} aria-label={`สี ${c}`} onClick={() => setForm({ ...form, bg: form.bg === c ? '' : c })} className={`h-6 w-6 rounded border ${form.bg === c ? 'border-2 border-emerald-700' : 'border-slate-300'}`} style={{ background: c }} />)}</div></div>
+          <button onClick={() => setForm({ ...form, fg: form.fg ? '' : '#FF0000' })} title="ตัวอักษรแดง" className={`h-8 w-8 rounded border font-black text-red-600 ${form.fg ? 'border-emerald-700 bg-emerald-100' : 'border-slate-300 bg-white'}`}>A</button>
+          <span className="inline-grid h-8 min-w-10 place-items-center rounded border border-slate-300 px-2 text-sm font-black" style={{ background: form.bg || '#fff', color: form.fg || '#111827' }}>{form.code || 'ตัวอย่าง'}</span>
+          <button onClick={() => void createShift()} disabled={!form.code.trim()} className="h-8 rounded bg-emerald-700 px-3 font-bold text-white disabled:opacity-50">บันทึกกะ</button>
+          <button onClick={() => setForm(null)} className="h-8 rounded px-2 font-bold text-slate-600 hover:bg-white">ยกเลิก</button>
+        </div>
+      )}
+
       <div ref={box} tabIndex={0} onKeyDown={onKey} className="max-h-[calc(100dvh-360px)] min-h-[16rem] flex-1 overflow-auto outline-none">
         {sheet && geo ? (
-          <table className="border-collapse text-[12px]" style={{ tableLayout: 'fixed', width: geo.total }}>
+          <table className="border-collapse text-[12px]" style={{ tableLayout: 'fixed', width: geo.total, zoom }}>
             <colgroup>{geo.w.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
             <tbody>
               {Array.from({ length: sheet.rows }, (_, ri) => {
                 const r = ri + 1, h = sheet.heights[r];
                 return (
-                  <tr key={r} style={{ height: h ? Math.round(h * 1.33) : 22 }}>
+                  <tr key={r} style={{ height: h ? Math.round(h * 1.33) : 20 }}>
                     {Array.from({ length: sheet.cols }, (_, ci) => {
                       const c = ci + 1, k = key(r, c);
                       if (geo.covered.has(k)) return null;
