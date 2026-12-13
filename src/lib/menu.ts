@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import * as Icons from 'lucide-react';
-import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, ClipboardCheck, Building2, type LucideIcon } from 'lucide-react';
+import { Receipt, Fingerprint, History, BarChart3, Globe, ShieldCheck, TicketPercent, ClipboardCheck, Building2, ScrollText, type LucideIcon } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 
 export interface MenuItem {
@@ -23,7 +23,7 @@ export const CATEGORIES: { key: CategoryKey; label: string }[] = [
 ];
 
 const CAT_OF: Record<string, CategoryKey> = {
-  my_day: 'daily', attendance: 'daily', calculator: 'daily',
+  activity: 'admin', my_day: 'daily', attendance: 'daily', calculator: 'daily',
   sales: 'selling', online: 'selling', order_center: 'selling', customer_service: 'selling',
   stock: 'goods', purchasing: 'goods',
   marketing: 'growth', store_evaluation: 'growth',
@@ -65,6 +65,7 @@ export function useMenu(): MenuItem[] {
       { key: 'sales-stats', label: 'สรุปยอดขาย', icon: BarChart3, tint: CAT_TINT.selling, cat: 'selling' as const },
       ...mods,
       ...(access.branch_management && access.branch_management !== 'none' ? [{ key: 'company', label: 'ข้อมูลบริษัท', icon: Building2, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
+      ...(access.user_management === 'full' ? [{ key: 'activity', label: 'ประวัติการใช้งาน', icon: ScrollText, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
       ...(access.stock && access.stock !== 'none' ? [{ key: 'picklist', label: 'ใบหยิบสินค้า', icon: ClipboardCheck, tint: CAT_TINT.goods, cat: 'goods' as const }] : []),
       { key: 'ext-shop', label: 'เว็บไซต์ร้าน', icon: Globe, tint: CAT_TINT.other, cat: 'other' as const },
       { key: 'ext-shop-admin', label: 'หลังบ้านเว็บไซต์ร้าน', icon: ShieldCheck, tint: CAT_TINT.other, cat: 'other' as const },

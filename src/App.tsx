@@ -19,6 +19,7 @@ import { Sales } from '@/modules/sales/Sales';
 import { Stock } from '@/modules/stock/Stock';
 import { PicklistPage } from '@/modules/stock/picklist/PicklistPage';
 import { RoutineSheet } from '@/modules/myday/RoutineSheet';
+import { ActivityLog } from '@/modules/activity/ActivityLog';
 import { CompanyInfo } from '@/modules/company/CompanyInfo';
 import { Purchasing } from '@/modules/purchasing/Purchasing';
 import { Online } from '@/modules/online/Online';
@@ -42,6 +43,7 @@ const SUB_TITLES: Record<string, string> = {
   services: 'บริการทั้งหมด',
   picklist: 'ใบหยิบสินค้า',
   company: 'ข้อมูลบริษัท',
+  activity: 'ประวัติการใช้งาน',
 };
 
 function AppContent() {
@@ -86,6 +88,7 @@ function AppContent() {
     stock: <Stock />,
     picklist: <PicklistPage />,
     company: <CompanyInfo />,
+    activity: <ActivityLog />,
     purchasing: <Purchasing />,
     online: <Online />,
     marketing: <Marketing />,
