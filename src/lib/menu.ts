@@ -71,6 +71,7 @@ export function useMenu(): MenuItem[] {
       ...(access.branch_management && access.branch_management !== 'none' ? [{ key: 'company', label: 'ข้อมูลบริษัท', icon: Building2, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
       ...(access.user_management === 'full' ? [{ key: 'activity', label: 'ประวัติการใช้งาน', icon: ScrollText, tint: CAT_TINT.admin, cat: 'admin' as const }] : []),
       { key: 'online-price', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.service, cat: 'service' as const },
+      { key: 'scan', label: 'ยิงออกขายหน้าร้าน', icon: Icons.ScanLine, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'online-price@stk', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'sales@stk', label: 'บันทึกยอดขาย', icon: Receipt, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'sales-v2@stk', label: 'รายงานยอดขาย V.2', icon: FileSpreadsheet, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
