@@ -224,11 +224,6 @@ export function ExcelSheet() {
 
       {sheet && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-2 py-1.5">
-          <span className="grid h-8 min-w-14 place-items-center rounded border border-slate-300 bg-white px-2 text-xs font-bold">{sel ? `${colName(sel[1])}${sel[0]}` : '—'}</span>
-          <input value={draft} disabled={!canEdit || !sel} onChange={(e) => { setDraft(e.target.value); }} onBlur={() => { if (!editing) commit(); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); box.current?.focus(); } if (e.key === 'Escape') { setDraft(selCell?.v ?? ''); box.current?.focus(); } }}
-            placeholder={sel ? 'พิมพ์ค่าในช่อง แล้วกด Enter' : 'คลิกช่องเพื่อเลือก'} aria-label="แถบสูตร"
-            className="h-8 min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 text-sm" />
           <div className="ml-auto flex items-center gap-0.5 rounded border border-slate-300 bg-white">
             <button aria-label="ย่อ" title="ย่อ" onClick={() => setZ(zoom - 0.1)} className="grid h-8 w-8 place-items-center hover:bg-slate-100"><Minus size={14} /></button>
             <button title="กลับ 100%" onClick={() => setZ(1)} className="h-8 w-11 text-xs font-bold tabular-nums hover:bg-slate-100">{Math.round(zoom * 100)}%</button>
@@ -306,12 +301,16 @@ export function ExcelSheet() {
                       const bg = cell?.bg || '#ffffff';
                       const sticky = c <= 2;
                       return (
-                        <td key={c} rowSpan={sp?.[0]} colSpan={sp?.[1]} onClick={() => choose(r, c)} onDoubleClick={() => { if (canEdit) { choose(r, c); setEditing(true); } }}
+                        <td key={c} rowSpan={sp?.[0]} colSpan={sp?.[1]} onClick={() => { if (sel?.[0] === r && sel[1] === c && editing) return; if (editing) commit(); choose(r, c); if (canEdit) setEditing(true); }}
                           className={`overflow-hidden border border-slate-300 px-1 align-middle ${sticky ? 'sticky z-[1]' : ''} ${on ? 'outline outline-2 -outline-offset-2 outline-emerald-600' : ''}`}
                           style={{ background: bg, color: cell?.fg || (light(bg) ? '#111827' : '#fff'), fontWeight: cell?.b ? 700 : 400, textAlign: c > 2 && (sp?.[1] ?? 1) < 4 && r > 2 ? 'center' : undefined, left: sticky ? RN + geo.left[ci] : undefined }}>
                           {on && editing ? (
-                            <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
-                              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); box.current?.focus(); } if (e.key === 'Escape') { setEditing(false); setDraft(cell?.v ?? ''); box.current?.focus(); } }}
+                            <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.currentTarget.select()} onBlur={commit}
+                              onKeyDown={(e) => {
+                                const go = (dr: number, dc: number) => { e.preventDefault(); commit(); choose(Math.min(sheet.rows, Math.max(1, r + dr)), Math.min(sheet.cols, Math.max(1, c + dc))); setEditing(true); };
+                                if (e.key === 'Enter' || e.key === 'ArrowDown') go(1, 0); else if (e.key === 'ArrowUp') go(-1, 0); else if (e.key === 'Tab') go(0, e.shiftKey ? -1 : 1);
+                                else if (e.key === 'Escape') { setEditing(false); setDraft(cell?.v ?? ''); box.current?.focus(); }
+                              }}
                               className="h-full w-full bg-white px-0.5 text-slate-900 outline-none" />
                           ) : <span className="block whitespace-pre-wrap break-words leading-tight">{cell?.v}</span>}
                         </td>
