@@ -284,7 +284,7 @@ export function BuddySheet() {
       </div>
       <Modal open={!!editLine} onClose={() => setEditLine(null)} title="แก้จำนวน" subtitle={editLine?.name}>
         <div className="space-y-2">
-          {bills.filter((b) => editLine?.ids.includes(b.id)).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((b) => (
+          {bills.filter((b) => editLine?.ids.includes(b.id)).sort((a, b) => b.quantity - a.quantity || b.created_at.localeCompare(a.created_at)).map((b) => (
             <div key={b.id} className="flex items-center gap-2 rounded-xl bg-[var(--bg)] px-3 py-2 text-sm">
               <span className="min-w-0 flex-1"><span className="block">{new Date(b.created_at).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric' })} · {bname(b.branch_id)}</span><span className="text-xs text-[var(--ink-3)]">ราคา {num(Number(b.unit_price))} · มูลค่า {num(Number(b.total_amount))}</span></span>
               <input inputMode="numeric" value={drafts[b.id] ?? ''} onChange={(e) => setDrafts((d) => ({ ...d, [b.id]: e.target.value.replace(/[^\d]/g, '') }))} onKeyDown={(e) => { if (e.key === 'Enter') void saveQty(b); }}
@@ -293,7 +293,7 @@ export function BuddySheet() {
                 className="h-10 rounded-lg bg-[#2F855A] px-3 text-sm font-bold text-white disabled:opacity-40">{busy.has(b.id) ? '…' : 'บันทึก'}</button>
             </div>
           ))}
-          <p className="text-xs text-[var(--ink-3)]">แก้ทีละรายการได้ มูลค่าจะคำนวณใหม่ = จำนวน × ราคา</p>
+          <p className="text-xs text-[var(--ink-3)]">เรียงจำนวนมากสุดขึ้นก่อน (บิลที่ผิดปกติจะอยู่บนสุด) · แก้ทีละรายการได้ มูลค่าจะคำนวณใหม่ = จำนวน × ราคา</p>
         </div>
       </Modal>
     </div>
