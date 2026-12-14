@@ -21,12 +21,6 @@ import type {
   RoleKey,
 } from './types';
 
-interface RolePermission {
-  role_id: string;
-  module_id: string;
-  access_level: AccessLevel;
-}
-
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
@@ -57,27 +51,11 @@ const ALL_MODULE_KEYS: ModuleKey[] = [
 
 const STORAGE_KEY_BRANCH = 'aap:active_branch';
 
-function computeAccess(
-  userRoleIds: string[],
-  allRoles: Role[],
-  allModules: ModuleDef[],
-  permissions: RolePermission[],
-): Record<ModuleKey, AccessLevel> {
+/** Everyone approved can open everything, except the money / admin pages (salary, users, system settings). */
+const ADMIN_ONLY: ModuleKey[] = ['salary', 'user_management', 'system_settings'];
+function computeAccess(isActive: boolean, isAdmin: boolean): Record<ModuleKey, AccessLevel> {
   const result = {} as Record<ModuleKey, AccessLevel>;
-  for (const key of ALL_MODULE_KEYS) result[key] = 'none';
-
-  const moduleById = new Map(allModules.map((m) => [m.id, m]));
-  const levelRank: Record<AccessLevel, number> = { none: 0, view: 1, full: 2 };
-
-  for (const perm of permissions) {
-    if (!userRoleIds.includes(perm.role_id)) continue;
-    const mod = moduleById.get(perm.module_id);
-    if (!mod) continue;
-    const key = mod.key as ModuleKey;
-    if (levelRank[perm.access_level] > levelRank[result[key]]) {
-      result[key] = perm.access_level;
-    }
-  }
+  for (const key of ALL_MODULE_KEYS) result[key] = !isActive ? 'none' : ADMIN_ONLY.includes(key) && !isAdmin ? 'none' : 'full';
   return result;
 }
 
@@ -88,20 +66,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [allRoles, setAllRoles] = useState<Role[]>([]);
   const [modules, setModules] = useState<ModuleDef[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [permissions, setPermissions] = useState<RolePermission[]>([]);
   const [activeBranchId, setActiveBranchIdState] = useState<string | null>(null);
   const [userBranchIds, setUserBranchIds] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [accessReady, setAccessReady] = useState(false);
 
   const loadProfileAndMeta = useCallback(async (userId: string) => {
-    const [profileRes, rolesRes, userRolesRes, modulesRes, branchesRes, permsRes, userBranchesRes] = await Promise.all([
+    const [profileRes, rolesRes, userRolesRes, modulesRes, branchesRes, userBranchesRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabase.from('roles').select('*').order('sort_order'),
       supabase.from('user_roles').select('role_id').eq('user_id', userId),
       supabase.from('modules').select('*').order('sort_order'),
       supabase.from('branches').select('*').order('name'),
-      supabase.from('role_permissions').select('role_id, module_id, access_level'),
       supabase.from('user_branches').select('branch_id').eq('user_id', userId),
     ]);
 
@@ -131,7 +107,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUserBranchIds(assignedBranchIds);
     }
 
-    if (permsRes.data) setPermissions(permsRes.data as RolePermission[]);
     setAccessReady(true);
   }, []);
 
@@ -160,7 +135,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setAllRoles([]);
           setModules([]);
           setBranches([]);
-          setPermissions([]);
           setUserBranchIds(null);
         }
         setLoading(false);
@@ -194,10 +168,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     else localStorage.removeItem(STORAGE_KEY_BRANCH);
   }, []);
 
-  const access = useMemo<Record<ModuleKey, AccessLevel>>(() => {
-    const userRoleIds = roles.map((r) => r.id);
-    return computeAccess(userRoleIds, roles, modules, permissions);
-  }, [roles, modules, permissions]);
+  const access = useMemo<Record<ModuleKey, AccessLevel>>(
+    () => computeAccess(profile?.status === 'active', roles.some((r) => r.key === 'owner' || r.key === 'super_admin' || r.key === 'admin')),
+    [roles, profile?.status],
+  );
 
   const hasRole = useCallback(
     (keys: RoleKey[]) => roles.some((r) => keys.includes(r.key)),

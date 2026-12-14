@@ -1,12 +1,15 @@
+import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
+import { FullscreenButton } from '@/modules/ordercenter/book/FullscreenButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, FileUp, Loader2, TriangleAlert } from 'lucide-react';
+import { Check, Plus, FileUp, Loader2, TriangleAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import { bangkokToday } from '@/lib/timezone';
 import { useOptionList } from '@/hooks/useOptionList';
 import { MonthSheet } from './MonthSheet';
 import { RecordSheet, type SheetCfg } from './RecordSheet';
-import { addMonth, monthName } from './model';
+import { monthName } from './model';
+import { useMonthTabs } from './months';
 import CONTACTS from './contacts.json';
 
 type Status = { kind: 'idle' | 'saving' | 'saved' | 'error'; text?: string };
@@ -21,7 +24,7 @@ export function OrderBook() {
   const { access, user, activeBranch } = useAuth();
   const canEdit = access.order_center === 'full';
   const today = bangkokToday();
-  const months = useMemo(() => { const out: string[] = []; for (let m = FIRST, end = addMonth(today.slice(0, 7), 1); m <= end; m = addMonth(m, 1)) out.push(m); return out; }, [today]);
+  const { months, next, addNext } = useMonthTabs(FIRST, today, 'oc_daily_order_logs', 'log_date', 'aap:orderbook-months');
   const { options: platforms } = useOptionList('platforms');
   const { options: carriers } = useOptionList('carriers');
   const { options: actions } = useOptionList('action_options');
@@ -152,10 +155,11 @@ export function OrderBook() {
   const label = tabs.find((t) => t.key === active)?.label ?? '';
 
   return (
-    <div className="flex h-[calc(100dvh-150px)] min-h-[520px] flex-col overflow-hidden rounded-xl bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700">
+    <div data-sheet-root className="flex h-[calc(100dvh-210px)] min-h-[480px] lg:h-[calc(100dvh-150px)] lg:min-h-[520px] flex-col overflow-hidden rounded-xl bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700">
       {/* title bar like the spreadsheet's */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-300 bg-emerald-700 px-3 py-2 text-white">
-        <span className="font-black">1_สรุปออเดอร์-บันทึกเคสปัญหาออนไลน์</span>
+        <FullscreenButton variant="bar" />
+        <span className="text-[15px] font-black sm:text-base">1_สรุปออเดอร์-บันทึกเคสปัญหาออนไลน์</span>
         <span className="rounded bg-white/15 px-2 py-0.5 text-sm font-bold">{label}</span>
         <span className="ml-auto flex items-center gap-1.5 text-sm">
           {status.kind === 'saving' && <><Loader2 size={14} className="animate-spin" />กำลังบันทึก…</>}
@@ -173,7 +177,7 @@ export function OrderBook() {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto p-3">
+      <div className="min-h-0 flex-1 overflow-auto p-2 sm:p-3">
         {/^\d{4}-\d{2}$/.test(active) && <MonthSheet key={active} ym={active} canEdit={canEdit} onStatus={onStatus} />}
         {cfgs[active] && <RecordSheet key={active} cfg={cfgs[active]} canEdit={canEdit} onStatus={onStatus} />}
         {active === 'contacts' && (
@@ -191,21 +195,12 @@ export function OrderBook() {
       </div>
 
       {/* sheet tabs along the bottom, like Excel */}
-      <div className="flex items-stretch border-t border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
-        <button aria-label="แท็บก่อนหน้า" onClick={() => bar.current?.scrollBy({ left: -240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronLeft size={18} /></button>
-        <div ref={bar} role="tablist" aria-label="แท็บชีต" className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
-          {tabs.map((t) => {
-            const on = t.key === active, isNow = t.key === today.slice(0, 7);
-            return (
-              <button key={t.key} role="tab" aria-selected={on} onClick={() => setTab(t.key)}
-                className={`relative shrink-0 border-r border-slate-300 px-3.5 py-2 text-sm font-semibold dark:border-slate-700 ${on ? 'bg-white text-emerald-700 shadow-[inset_0_-3px_0_#047857] dark:bg-slate-900 dark:text-emerald-400' : 'text-slate-600 hover:bg-white/60 dark:text-slate-300'}`}>
-                {t.label}{isNow && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 align-middle" />}
-              </button>
-            );
-          })}
-        </div>
-        <button aria-label="แท็บถัดไป" onClick={() => bar.current?.scrollBy({ left: 240, behavior: 'smooth' })} className="px-1.5 text-slate-500 hover:text-slate-900"><ChevronRight size={18} /></button>
-      </div>
+      <SheetTabs storeKey="orderbook" tabs={tabs.map((t) => ({ ...t, now: t.key === today.slice(0, 7) }))} active={active} onPick={setTab}>
+        {canEdit && (
+          <button title="เพิ่มชีตเดือนถัดไป" aria-label="เพิ่มชีตเดือนถัดไป" onClick={() => { if (window.confirm(`เพิ่มชีต ${monthName(next)}?`)) { addNext(); setTab(next); } }}
+            className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-slate-500 hover:bg-white/60 hover:text-emerald-700"><Plus size={16} /><span className="hidden sm:inline">เดือนใหม่</span></button>
+        )}
+      </SheetTabs>
     </div>
   );
 }

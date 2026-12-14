@@ -1,26 +1,23 @@
 import { supabase } from '@/lib/supabase';
-import { findGid, parseCsv } from '@/modules/ordercenter/sheetImport';
 import { TH_MONTHS } from '@/modules/salary/payData';
 
 /**
- * The shop's work schedule lives in Google Sheets ("1.ตารางงาน 2569"), one tab per month ("พฤศจิกายน 2569").
- * Reading uses the public CSV export, so edits made in the sheet show up on the next load.
- * Writing goes through a small Apps Script web app bound to the sheet (see apps-script.gs),
- * which checks the caller's Supabase login and role before touching a cell.
+ * The shop's work schedule ("1.ตารางงาน 2569"), one sheet per month ("พฤศจิกายน 2569"), kept in Supabase as cells (work_cells).
+ * parseSchedule turns a month's cells back into branches → people → one code per day, plus the leave / OT log on the right.
  */
-export const SCHEDULE_SHEET_ID = '1y00a3LTwQJRs1aOBL7T0TE_cV5cKiaafTAaoypgZz-o';
-export const SCHEDULE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${SCHEDULE_SHEET_ID}/edit`;
-export const SCRIPT_URL_KEY = 'schedule_script_url';
 export const EDIT_ROLES = ['owner', 'super_admin', 'admin'] as const;
 
 export interface ShiftCode { code: string; start?: string; end?: string; note?: string }
 export interface Person { name: string; row: number; days: string[] }   // row = 1-based sheet row
-export interface Branch { name: string; codes: ShiftCode[]; people: Person[] }
-export interface Leave { date: string; days: number; name: string; type: string; note: string }
+export interface Branch { name: string; codes: ShiftCode[]; people: Person[]; legend?: { row: number; cells: { col: number; text: string }[] } } // legend = the "เวลาเข้างาน…" row (1-based)
+export interface Leave { date: string; days: number; name: string; type: string; note: string; row: number }
+/** Where the leave log sits on the sheet: 1-based column of "วันที่" (then จำนวนวัน, พนักงาน, ประเภท, หมายเหตุ), header row and the first free row. */
+export interface LeaveBlock { col: number; headerRow: number; nextRow: number }
 export interface Schedule {
   tab: string; days: number; dayCols: number[]; branches: Branch[]; // dayCols = 1-based sheet columns
   leaves: Leave[];                              // "บันทึกการลางานประจำเดือน" block on the right
   leaveTotals: { name: string; total: number }[]; // "รวมวันลา" block
+  leaveBlock: LeaveBlock | null;
 }
 
 export const tabOf = (ym: string) => `${TH_MONTHS[Number(ym.slice(5, 7)) - 1]} ${Number(ym.slice(0, 4)) + 543}`;
@@ -59,10 +56,14 @@ export function parseSchedule(rows: string[][], tab: string): Schedule {
     if (B.startsWith('ตารางเวร')) break; // cleaning roster below: not work days
     if (B.startsWith('สาขา')) { close(); cur = { name: B.replace('สาขา', '').trim(), codes: [], people: [] }; continue; }
     if (B.startsWith('เวลาเข้างาน')) {
-      cur.codes = parseLegend(r.slice(2).join(' / '));
+      const lim = (dayCols[dayCols.length - 1] ?? 40) + 3;
+      const lc = r.slice(2, lim).map((text, k) => ({ col: k + 3, text: text.trim() })).filter((x) => x.text);
+      cur.codes = parseLegend(lc.map((x) => x.text).join(' / '));
+      cur.legend = { row: i + 1, cells: lc };
       if (!cur.name) cur.name = B.replace('เวลาเข้างาน', '').trim();
       continue;
     }
+    if (B === 'พนักงาน') continue; // the header row repeated under each branch
     const days = dayCols.map((k) => c(r, k));
     if (B && days.some(Boolean)) cur.people.push({ name: B, row: i + 1, days });
   }
@@ -71,44 +72,53 @@ export function parseSchedule(rows: string[][], tab: string): Schedule {
 }
 
 /** Leave log and per-person totals, found by their header cells so moved columns still work. */
-export function parseLeaves(rows: string[][]): Pick<Schedule, 'leaves' | 'leaveTotals'> {
+export function parseLeaves(rows: string[][]): Pick<Schedule, 'leaves' | 'leaveTotals' | 'leaveBlock'> {
   const c = (r: string[], k: number) => (r[k] ?? '').trim();
   const h = rows.findIndex((r) => r.some((x) => x.trim() === 'จำนวนวันลา'));
-  if (h < 0) return { leaves: [], leaveTotals: [] };
+  if (h < 0) return { leaves: [], leaveTotals: [], leaveBlock: null };
   const d = rows[h].findIndex((x) => x.trim() === 'จำนวนวันลา') - 1; // วันที่ | จำนวนวันลา | พนักงาน | ประเภทการลา | หมายเหตุ
   const t = rows[h].findIndex((x) => x.trim() === 'รวม/วัน') - 1;      // พนักงาน | รวม/วัน
   const leaves: Leave[] = [];
   const leaveTotals: { name: string; total: number }[] = [];
-  for (const r of rows.slice(h + 1)) {
-    if (c(r, d) && c(r, d + 2)) leaves.push({ date: c(r, d), days: Number(c(r, d + 1)) || 0, name: c(r, d + 2), type: c(r, d + 3), note: c(r, d + 4) });
+  let nextRow = 0;
+  for (const [k, r] of rows.slice(h + 1).entries()) {
+    const row = h + 2 + k;
+    if (!nextRow && [0, 1, 2, 3, 4].every((o) => !c(r, d + o))) nextRow = row;
+    if (c(r, d) && c(r, d + 2)) leaves.push({ date: c(r, d), days: Number(c(r, d + 1)) || 0, name: c(r, d + 2), type: c(r, d + 3), note: c(r, d + 4), row });
     if (t >= 0 && c(r, t) && !/^\d+$/.test(c(r, t))) leaveTotals.push({ name: c(r, t), total: Number(c(r, t + 1)) || 0 });
   }
-  return { leaves, leaveTotals };
+  return { leaves, leaveTotals, leaveBlock: { col: d + 1, headerRow: h + 1, nextRow: nextRow || rows.length + 1 } };
 }
+
+export class NoSheetError extends Error {}
 
 export async function loadSchedule(ym: string): Promise<Schedule> {
   const tab = tabOf(ym);
-  const gid = await findGid(tab, SCHEDULE_SHEET_ID);
-  const res = await fetch(`https://docs.google.com/spreadsheets/d/${SCHEDULE_SHEET_ID}/export?format=csv&gid=${gid}`);
-  if (!res.ok) throw new Error('โหลดตารางงานไม่สำเร็จ (ไฟล์ต้องแชร์แบบ "ทุกคนที่มีลิงก์ดูได้")');
-  return parseSchedule(parseCsv(await res.text()), tab);
+  const rows: string[][] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('work_cells').select('r, c, v').eq('sheet', tab).order('r').order('c').range(from, from + 999);
+    if (error) throw new Error(/work_cells|does not exist|schema cache/i.test(error.message) ? 'ยังไม่มีตารางตารางงาน — ให้แอดมินรัน SQL ไฟล์ 20261213210000_work_schedule_cells.sql' : error.message);
+    for (const x of data as { r: number; c: number; v: string }[]) { (rows[x.r - 1] ??= [])[x.c - 1] = x.v; }
+    if ((data?.length ?? 0) < 1000) break;
+  }
+  if (!rows.length) throw new NoSheetError(`ยังไม่มีตารางงานของ ${tab}`);
+  for (let i = 0; i < rows.length; i++) rows[i] = Array.from(rows[i] ?? [], (x) => x ?? '');
+  return parseSchedule(rows, tab);
 }
 
-/** Script URL: saved in app_settings, or VITE_SCHEDULE_SCRIPT_URL set on Vercel when that table is not there. */
-export async function getScriptUrl(): Promise<string | null> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', SCRIPT_URL_KEY).maybeSingle();
-  return (data?.value as string | null) || import.meta.env.VITE_SCHEDULE_SCRIPT_URL || null;
+/** Writes several cells of a month sheet at once (an empty value clears the cell's text). */
+export async function writeCells(tab: string, cells: { row: number; col: number; value: string }[]) {
+  const { data: u } = await supabase.auth.getUser();
+  const now = new Date().toISOString();
+  const { error } = await supabase.from('work_cells').upsert(cells.map((x) => ({ sheet: tab, r: x.row, c: x.col, v: x.value, updated_by: u.user?.id ?? null, updated_at: now })));
+  if (error) throw new Error(error.message);
 }
 
-/** Writes cells into the sheet through the Apps Script. Throws with a readable message. */
-export async function writeCells(scriptUrl: string, tab: string, cells: { row: number; col: number; value: string }[]) {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new Error('กรุณาเข้าสู่ระบบใหม่');
-  // text/plain keeps this a "simple" request: Apps Script cannot answer a CORS preflight.
-  const res = await fetch(scriptUrl, { method: 'POST', body: JSON.stringify({ token, tab, cells }) });
-  const out = await res.json().catch(() => ({ ok: false, error: 'สคริปต์ตอบกลับผิดรูปแบบ' }));
-  if (!out.ok) throw new Error(out.error || 'บันทึกลงชีตไม่สำเร็จ');
+/** Writes one cell of the month sheet (empty value clears it). */
+export async function writeCell(tab: string, row: number, col: number, value: string) {
+  const { data: u } = await supabase.auth.getUser();
+  const { error } = await supabase.from('work_cells').upsert({ sheet: tab, r: row, c: col, v: value, updated_by: u.user?.id ?? null, updated_at: new Date().toISOString() });
+  if (error) throw new Error(error.message);
 }
 
 /** Loose name match: "พี่กอย" ~ "กอย", ignores spaces and doubled vowel marks typed by mistake. */

@@ -1,66 +1,25 @@
-import { useState, useEffect } from 'react';
-import {
-  Headphones, RotateCcw, ShieldAlert, MessageSquareWarning, CalendarClock,
-  Star, Receipt, Store,
-} from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
-import { Returns } from './components/Returns';
-import { Claims } from './components/Claims';
-import { Complaints } from './components/Complaints';
-import { Followups } from './components/Followups';
-import { Reviews } from './components/Reviews';
-import { PartnerBills } from './components/PartnerBills';
-import { StoreEvaluationTab } from './components/StoreEvaluationPlaceholder';
-import { setHash } from '@/lib/hash';
-import { TabRail } from '@/components/ui';
+import { ChatBook } from './chat/ChatBook';
 
-type TabKey = 'returns' | 'claims' | 'complaints' | 'followups' | 'reviews' | 'bills' | 'evaluation';
-
-const TABS: { key: TabKey; label: string; icon: typeof Headphones }[] = [
-  { key: 'returns', label: 'คืนสินค้า', icon: RotateCcw },
-  { key: 'claims', label: 'เคลม', icon: ShieldAlert },
-  { key: 'complaints', label: 'ร้องเรียน', icon: MessageSquareWarning },
-  { key: 'followups', label: 'ติดตาม', icon: CalendarClock },
-  { key: 'reviews', label: 'รีวิว', icon: Star },
-  { key: 'bills', label: 'บิลพาร์ทเนอร์', icon: Receipt },
-  { key: 'evaluation', label: 'ประเมินร้าน', icon: Store },
-];
-
+/**
+ * บริการลูกค้า: the chat workbook ("บันทึกเวลาตอบแชท"), laid out like the Excel file (sheet tabs at the bottom).
+ * The older tools (returns, claims, complaints, follow-ups, reviews, partner bills) stay in ./components.
+ */
 export function CustomerService() {
   const { access } = useAuth();
-  const [activeTab, setActiveTab] = useState<TabKey>('returns');
-
-  useEffect(() => {
-    const hash = window.location.hash.replace('#cs-', '') as TabKey;
-    if (hash && TABS.some((t) => t.key === hash)) setActiveTab(hash);
-  }, []);
-
   if (access.customer_service === 'none') return <NoAccess moduleName="บริการลูกค้า" />;
-
-  const handleTabChange = (key: TabKey) => {
-    setActiveTab(key);
-    setHash(`cs-${key}`);
-  };
-
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="label-mono">บริการลูกค้า</p>
-        <h2 className="section-heading">
-          <span className="font-display">บริการลูกค้า</span>
-        </h2>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="shrink-0">
+          <p className="text-sm text-[var(--ink-3)]">บริการลูกค้า</p>
+          <h2 className="text-[26px] font-extrabold leading-tight text-[var(--ink)] sm:text-[32px]">บันทึกเวลาตอบแชท</h2>
+        </div>
+        {/* the month tab's day picker is put here (beside the title) */}
+        <div id="cb-day-slot" className="w-full min-w-0 empty:hidden lg:w-auto lg:flex-1" />
       </div>
-
-      <TabRail id="customerservice" label="เมนู" tabs={TABS} active={activeTab} onChange={handleTabChange} />
-
-      {activeTab === 'returns' && <Returns />}
-      {activeTab === 'claims' && <Claims />}
-      {activeTab === 'complaints' && <Complaints />}
-      {activeTab === 'followups' && <Followups />}
-      {activeTab === 'reviews' && <Reviews />}
-      {activeTab === 'bills' && <PartnerBills />}
-      {activeTab === 'evaluation' && <StoreEvaluationTab />}
+      <ChatBook />
     </div>
   );
 }

@@ -34,6 +34,7 @@ export function ServicesPage() {
           <m.icon size={26} strokeWidth={1.9} />
         </span>
         <span className="line-clamp-2 w-full break-words text-center text-[13px] leading-tight text-[var(--ink-2)]">{m.label}</span>
+        {m.soon && <span className="-mt-1 rounded-full bg-[var(--bg)] px-2 text-[10px] font-semibold text-[var(--ink-3)]">เร็วๆ นี้</span>}
         <AnimatePresence>
           {editing && (fav || canAdd) && (
             <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }}
@@ -86,6 +87,7 @@ export function ServicesPage() {
             return (
               <section key={c.key} className="m-card p-4">
                 <h2 className="mb-2 text-[17px] font-bold text-[var(--ink)]">{c.label}</h2>
+                {c.note && <p className="-mt-1 mb-2 text-xs text-[var(--ink-3)]">{c.note}</p>}
                 <div className={grid}>{items.map(tile)}</div>
               </section>
             );

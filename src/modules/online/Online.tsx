@@ -1,17 +1,19 @@
 import { useState, useEffect } from 'react';
-import { ShoppingCart, Users } from 'lucide-react';
+import { CalendarDays, ShoppingCart, Users } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { NoAccess } from '@/components/NoAccess';
 import { OnlineOrders } from './components/OnlineOrders';
 import { OnlineCustomers } from './components/OnlineCustomers';
+import { AdPlan } from './adplan/AdPlan';
 import { setHash } from '@/lib/hash';
 import { TabRail } from '@/components/ui';
 
-type TabKey = 'orders' | 'customers';
+type TabKey = 'orders' | 'customers' | 'adplan';
 
 const TABS: { key: TabKey; label: string; icon: typeof ShoppingCart }[] = [
   { key: 'orders', label: 'ออเดอร์', icon: ShoppingCart },
   { key: 'customers', label: 'ลูกค้า', icon: Users },
+  { key: 'adplan', label: 'แพลนยิงแอด', icon: CalendarDays },
 ];
 
 export function Online() {
@@ -37,6 +39,7 @@ export function Online() {
 
       {activeTab === 'orders' && <OnlineOrders />}
       {activeTab === 'customers' && <OnlineCustomers />}
+      {activeTab === 'adplan' && <AdPlan />}
     </div>
   );
 }

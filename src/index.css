@@ -1042,3 +1042,11 @@ html.dark .text-gray-700, html.dark .text-slate-700, html.dark .text-slate-600 {
 .ob-tight { font-size: 12px; }
 .ob-tight th, .ob-tight td { padding: 1px 6px; }
 .ob-tight th { font-size: 11px; }
+
+/* เต็มจอ for sheet pages (FullscreenButton): the browser's fullscreen, or a fixed overlay where that is not available */
+[data-sheet-root]:fullscreen, main:fullscreen, [data-fs-css] { background: #fff; overflow: auto; }
+[data-sheet-root]:fullscreen, [data-sheet-root][data-fs-css] { height: 100dvh !important; max-height: none !important; min-height: 0 !important; border-radius: 0 !important; margin: 0 !important; }
+main:fullscreen { background: var(--bg, #f1f5f9); padding: 12px !important; }
+[data-fs-css] { position: fixed; inset: 0; z-index: 100; }
+:is(:fullscreen, [data-fs-css]) [class*="max-h-[calc(100dvh"] { max-height: none !important; }
+:is(:fullscreen, [data-fs-css]) .sticky[class*="bottom-"] { bottom: 0 !important; margin-bottom: 0 !important; }

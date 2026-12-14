@@ -9,17 +9,16 @@ import { CountUp, SubSwitch } from '@/modules/dashboard/exec';
 import { ActiveUsers } from './components/ActiveUsers';
 import { PendingApproval } from './components/PendingApproval';
 import { BulkCreate } from './components/BulkCreate';
-import { RoleManager } from './components/RoleManager';
 import { setHash } from '@/lib/hash';
 
-type TabKey = 'active' | 'pending' | 'bulk' | 'roles';
+type TabKey = 'active' | 'pending' | 'bulk';
 type Stats = { total: number; active: number; pending: number; admin: number; faces: { src: string | null; name: string }[] };
 
 export function UserManagement() {
   const { access, allRoles } = useAuth();
   const [tab, setTab] = useState<TabKey>(() => {
     const h = window.location.hash.replace('#um-', '') as TabKey;
-    return ['active', 'pending', 'bulk', 'roles'].includes(h) ? h : 'active';
+    return ['active', 'pending', 'bulk'].includes(h) ? h : 'active';
   });
   const [stats, setStats] = useState<Stats>({ total: 0, active: 0, pending: 0, admin: 0, faces: [] });
 
@@ -83,13 +82,11 @@ export function UserManagement() {
         { key: 'active', label: 'ผู้ใช้' },
         { key: 'pending', label: `รออนุมัติ${stats.pending ? ` (${stats.pending})` : ''}` },
         { key: 'bulk', label: 'สร้างล่วงหน้า' },
-        { key: 'roles', label: 'บทบาทและสิทธิ์' },
       ]} />
 
       {tab === 'active' && <ActiveUsers canEdit={canEdit} roles={allRoles} onStatsUpdate={setStats} />}
       {tab === 'pending' && <PendingApproval canEdit={canEdit} roles={allRoles} />}
       {tab === 'bulk' && <BulkCreate canEdit={canEdit} roles={allRoles} />}
-      {tab === 'roles' && <RoleManager canEdit={canEdit} />}
     </div>
   );
 }
