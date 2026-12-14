@@ -1,7 +1,8 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, CheckCheck, Columns3, Download, Layers, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { Pencil, ArrowDown, ArrowUp, CheckCheck, Columns3, Download, Layers, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { utils, writeFile } from 'xlsx';
 import { supabase } from '@/lib/supabase';
+import { Modal } from '@/components/ui';
 import { baht, num, useStock } from './parts';
 import { CopySku } from './StockSheet';
 import { BILL_PARTNERS, type BillPartner } from './scan/channels';
@@ -118,6 +119,18 @@ export function BuddySheet() {
     setBusy((s) => { const n = new Set(s); ids.forEach((x) => n.delete(x)); return n; });
   };
 
+  const [editLine, setEditLine] = useState<Line | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  /** Fix a wrong quantity on a bill: total = quantity × unit price. */
+  const saveQty = async (b: Bill) => {
+    const q = Math.round(Number(drafts[b.id]));
+    if (!Number.isFinite(q) || q < 0 || q === b.quantity) return;
+    const patch = { quantity: q, total_amount: Math.round(q * Number(b.unit_price) * 100) / 100 };
+    setBusy((x) => new Set([...x, b.id]));
+    const { error } = demo ? { error: null } : await supabase.from('partner_bills').update(patch).eq('id', b.id);
+    if (error) setErr(error.message); else { setErr(''); setBills((bs) => bs.map((x) => (x.id === b.id ? { ...x, ...patch } : x))); }
+    setBusy((x) => { const n = new Set(x); n.delete(b.id); return n; });
+  };
   const bname = (id: string | null) => branchList.find((b) => b.id === id)?.name ?? '—';
   const exportXlsx = () => {
     const ws = utils.json_to_sheet(shown.map((b, i) => ({
@@ -225,7 +238,9 @@ export function BuddySheet() {
                       sku: <td key="sku" className={`${td} text-xs`}><CopySku code={l.sku} className="text-xs" /></td>,
                       name: <td key="name" className={`${td} font-semibold text-[var(--ink)]`}>{l.name}{l.n > 1 && <span className="ml-1.5 rounded-full bg-[var(--bg)] px-1.5 py-px text-[10px] font-bold text-[var(--ink-3)] ring-1 ring-inset ring-[var(--line)]" title="รวมจากหลายรายการ">×{l.n} รายการ</span>}</td>,
                       lot: <td key="lot" className={td}>{l.lot}</td>,
-                      qty: <td key="qty" className={`${td} text-center font-bold`}>{num(l.qty)}</td>,
+                      qty: <td key="qty" className={`${td} text-center font-bold`}>
+                        {canEdit ? <button onClick={() => { setEditLine(l); setDrafts(Object.fromEntries(bills.filter((b) => l.ids.includes(b.id)).map((b) => [b.id, String(b.quantity)]))); }} title="แก้จำนวน" className="inline-flex items-center gap-1 rounded px-1 hover:bg-[var(--bg)]">{num(l.qty)}<Pencil size={11} className="text-[var(--ink-3)]" /></button> : num(l.qty)}
+                      </td>,
                       price: <td key="price" className={`${td} text-right`}>{num(Math.round(l.price * 100) / 100)}</td>,
                       value: <td key="value" className={`${td} text-right font-semibold`}>{num(l.value)}</td>,
                       ym: <td key="ym" className={`${td} whitespace-nowrap`}>{ym(l.date)}</td>,
@@ -267,6 +282,20 @@ export function BuddySheet() {
           </table>
         </aside>
       </div>
+      <Modal open={!!editLine} onClose={() => setEditLine(null)} title="แก้จำนวน" subtitle={editLine?.name}>
+        <div className="space-y-2">
+          {bills.filter((b) => editLine?.ids.includes(b.id)).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((b) => (
+            <div key={b.id} className="flex items-center gap-2 rounded-xl bg-[var(--bg)] px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1"><span className="block">{new Date(b.created_at).toLocaleDateString('th-TH', { day: '2-digit', month: '2-digit', year: 'numeric' })} · {bname(b.branch_id)}</span><span className="text-xs text-[var(--ink-3)]">ราคา {num(Number(b.unit_price))} · มูลค่า {num(Number(b.total_amount))}</span></span>
+              <input inputMode="numeric" value={drafts[b.id] ?? ''} onChange={(e) => setDrafts((d) => ({ ...d, [b.id]: e.target.value.replace(/[^\d]/g, '') }))} onKeyDown={(e) => { if (e.key === 'Enter') void saveQty(b); }}
+                className="input-field h-10 w-24 text-center font-bold" aria-label="จำนวน" />
+              <button disabled={busy.has(b.id) || Number(drafts[b.id]) === b.quantity || drafts[b.id] === ''} onClick={() => void saveQty(b)}
+                className="h-10 rounded-lg bg-[#2F855A] px-3 text-sm font-bold text-white disabled:opacity-40">{busy.has(b.id) ? '…' : 'บันทึก'}</button>
+            </div>
+          ))}
+          <p className="text-xs text-[var(--ink-3)]">แก้ทีละรายการได้ มูลค่าจะคำนวณใหม่ = จำนวน × ราคา</p>
+        </div>
+      </Modal>
     </div>
   );
 }
