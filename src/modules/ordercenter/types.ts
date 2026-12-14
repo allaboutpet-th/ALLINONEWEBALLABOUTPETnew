@@ -88,7 +88,7 @@ export interface PlatformTableData {
 export interface PlatformSection {
   name: string;
   color: string;
-  tables: { name: string; data: PlatformTableData }[];
+  tables: { name: string; data: PlatformTableData; total?: string }[];
 }
 
 export const LEGEND_COLORS: Record<string, { bg: string; text: string; label: string }> = {

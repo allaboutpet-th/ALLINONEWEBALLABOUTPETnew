@@ -12,6 +12,7 @@ export interface Day {
   sections: PlatformSection[];
   carriers: CarrierEntry[];
   printChecks: PrintCheck[];
+  labels?: Record<string, string>; // renamed fixed headings of the block (key → text)
 }
 
 const TH_MONTH = ['ม.ค', 'ก.พ', 'มี.ค', 'เม.ย', 'พ.ค', 'มิ.ย', 'ก.ค', 'ส.ค', 'ก.ย', 'ต.ค', 'พ.ย', 'ธ.ค'];
@@ -71,8 +72,50 @@ export function blankFrom(from: Day, date: string): Day {
     sections: from.sections.map((s) => ({ ...s, tables: s.tables.map((t) => ({ ...t, data: { carriers: [...t.data.carriers], stores: t.data.stores.map((x) => ({ ...x, counts: x.counts.map(() => 0) })) } })) })),
     carriers: from.carriers.map((c) => ({ ...c, count: 0, picked_up: false })),
     printChecks: from.printChecks.map((p) => ({ ...p, timestamp: '', done: false, responsible: '' })),
+    labels: from.labels ? { ...from.labels } : undefined,
   };
 }
+
+// ── Layout edits (insert / delete rows, columns, tables, platforms) — pure, like Excel's insert / delete ──
+type Table = PlatformSection['tables'][number];
+export const uid = () => Math.random().toString(36).slice(2, 10);
+const ins = <T,>(a: T[], at: number, v: T) => [...a.slice(0, at), v, ...a.slice(at)];
+const del = <T,>(a: T[], at: number) => a.filter((_, i) => i !== at);
+const onTable = (d: Day, si: number, ti: number, f: (t: Table) => Table): Day =>
+  ({ ...d, sections: d.sections.map((s, a) => a !== si ? s : { ...s, tables: s.tables.map((t, b) => b !== ti ? t : f(t)) }) });
+
+export const addStore = (d: Day, si: number, ti: number, at: number, name = 'ร้านใหม่') => onTable(d, si, ti, (t) =>
+  ({ ...t, data: { ...t.data, stores: ins(t.data.stores, at, { id: uid(), name, counts: t.data.carriers.map(() => 0) }) } }));
+export const delStore = (d: Day, si: number, ti: number, at: number) => onTable(d, si, ti, (t) => ({ ...t, data: { ...t.data, stores: del(t.data.stores, at) } }));
+export const renameStore = (d: Day, si: number, ti: number, at: number, name: string) => onTable(d, si, ti, (t) =>
+  ({ ...t, data: { ...t.data, stores: t.data.stores.map((x, i) => i === at ? { ...x, name } : x) } }));
+export const addCol = (d: Day, si: number, ti: number, at: number, name = 'ขนส่งใหม่') => onTable(d, si, ti, (t) =>
+  ({ ...t, data: { carriers: ins(t.data.carriers, at, name), stores: t.data.stores.map((x) => ({ ...x, counts: ins(x.counts, at, 0) })) } }));
+export const delCol = (d: Day, si: number, ti: number, at: number) => onTable(d, si, ti, (t) =>
+  ({ ...t, data: { carriers: del(t.data.carriers, at), stores: t.data.stores.map((x) => ({ ...x, counts: del(x.counts, at) })) } }));
+export const renameCol = (d: Day, si: number, ti: number, at: number, name: string) => onTable(d, si, ti, (t) =>
+  ({ ...t, data: { ...t.data, carriers: t.data.carriers.map((c, i) => i === at ? name : c) } }));
+export const setTable = (d: Day, si: number, ti: number, v: Partial<Table>) => onTable(d, si, ti, (t) => ({ ...t, ...v }));
+/** New table: same columns and stores as table `ti`, numbers empty. */
+export const addTable = (d: Day, si: number, ti: number, at: number): Day => ({
+  ...d, sections: d.sections.map((s, a) => {
+    if (a !== si) return s;
+    const t = s.tables[ti];
+    return { ...s, tables: ins(s.tables, at, { name: 'ตารางใหม่', data: { carriers: [...t.data.carriers], stores: t.data.stores.map((x) => ({ id: uid(), name: x.name, counts: x.counts.map(() => 0) })) } }) };
+  }),
+});
+export const delTable = (d: Day, si: number, ti: number): Day => d.sections[si].tables.length <= 1
+  ? { ...d, sections: del(d.sections, si) }
+  : { ...d, sections: d.sections.map((s, a) => a !== si ? s : { ...s, tables: del(s.tables, ti) }) };
+export const addSection = (d: Day, at: number): Day => ({
+  ...d, sections: ins(d.sections, at, { name: 'แพลตฟอร์มใหม่', color: '', tables: [{ name: 'ขนส่ง', data: { carriers: ['ขนส่ง 1', 'ขนส่ง 2'], stores: [{ id: uid(), name: 'ร้าน 1', counts: [0, 0] }] } }] }),
+});
+export const delSection = (d: Day, si: number): Day => ({ ...d, sections: del(d.sections, si) });
+export const renameSection = (d: Day, si: number, name: string): Day => ({ ...d, sections: d.sections.map((s, a) => a === si ? { ...s, name } : s) });
+export const addCarrier = (d: Day, at: number): Day => ({ ...d, carriers: ins(d.carriers, at, { id: uid(), name: 'ขนส่งใหม่', count: 0, picked_up: false }) });
+export const delCarrier = (d: Day, at: number): Day => ({ ...d, carriers: del(d.carriers, at) });
+export const addCheck = (d: Day, at: number): Day => ({ ...d, printChecks: ins(d.printChecks, at, { id: uid(), label: 'รอบใหม่', timestamp: '', done: false, responsible: '' }) });
+export const delCheck = (d: Day, at: number): Day => ({ ...d, printChecks: del(d.printChecks, at) });
 
 export const rowSum = (counts: number[]) => counts.reduce((a, b) => a + (b || 0), 0);
 export const tableSum = (t: PlatformSection['tables'][number]) => t.data.stores.reduce((a, s) => a + rowSum(s.counts), 0);
