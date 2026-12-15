@@ -78,6 +78,7 @@ export function useMenu(): MenuItem[] {
       { key: 'scan', label: 'ยิงออกขายหน้าร้าน', icon: Icons.ScanLine, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'online-price@stk', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'sales@stk', label: 'บันทึกยอดขาย', icon: Receipt, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
+      { key: 'store-orders', label: 'ดูออเดอร์หน้าร้าน', icon: Icons.ReceiptText, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'sales-v2@stk', label: 'รายงานยอดขาย V.2', icon: FileSpreadsheet, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       ...(access.sales && access.sales !== 'none' ? [{ key: 'sales_module@stk', label: 'รายงานยอดขาย', icon: BarChart3, tint: CAT_TINT.stockrec, cat: 'stockrec' as const }] : []),
       ...(access.order_center && access.order_center !== 'none' ? [{ key: 'order_center@stk', label: 'บันทึกออเดอร์/สรุปปัญหา', icon: Icons.ClipboardList, tint: CAT_TINT.stockrec, cat: 'stockrec' as const }] : []),
