@@ -11,7 +11,11 @@ export interface PosSummary {
   system: 'A' | 'B'; gross: number; discount: number; net: number; bills: number; cancelled: number;
   payments: Record<string, number>; branchLabel: string; fileTotal: number | null; parsedTotal: number;
 }
-export interface PosFile { fileName: string; branch: string; date: string | null; rows: PosRow[]; summary: PosSummary; warnings: string[] }
+/** one bill line: [code, name, qty, unit price, amount] (negative amount = discount / voucher line) */
+export type PosLine = [string, string, number, number, number];
+/** one bill as printed by the POS: kept for the report (promo codes, discounts, prices, LINE OA bills) */
+export interface PosBill { no: string; pay?: string; staff?: string; disc: number; net: number; lines: PosLine[] }
+export interface PosFile { fileName: string; branch: string; date: string | null; rows: PosRow[]; summary: PosSummary; warnings: string[]; bills: PosBill[] }
 
 const num = (v: unknown) => {
   if (typeof v === 'number') return v;
@@ -56,8 +60,10 @@ export function nameInfo(fileName: string): { branch: string; from: string; to: 
 
 const filled = (r: unknown[]) => r.filter((c) => String(c ?? '').trim() !== '');
 
-type Bucket = { items: Map<string, PosRow & { set: Set<string> }>; bills: Set<string>; net: number; voucher: number; billDisc: number; payments: Record<string, number> };
-const bucket = (): Bucket => ({ items: new Map(), bills: new Set(), net: 0, voucher: 0, billDisc: 0, payments: {} });
+type Bucket = { items: Map<string, PosRow & { set: Set<string> }>; bills: Set<string>; net: number; voucher: number; billDisc: number; payments: Record<string, number>; detail: Map<string, PosBill> };
+const bucket = (): Bucket => ({ items: new Map(), bills: new Set(), net: 0, voucher: 0, billDisc: 0, payments: {}, detail: new Map() });
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const billOf = (b: Bucket, no: string): PosBill => { let x = b.detail.get(no); if (!x) { x = { no, disc: 0, net: 0, lines: [] }; b.detail.set(no, x); } return x; };
 
 /**
  * One entry per sale day in the file. A one-day file uses the day in its name;
@@ -88,7 +94,7 @@ export async function readPosFile(file: File): Promise<PosFile[]> {
   if (h >= 0) {
     const hd = rows[h].map((c) => String(c).trim());
     const col = (re: RegExp) => hd.findIndex((c) => re.test(c));
-    const C = { date: col(/วันที่ขาย/), bill: col(/บิล/), code: col(/รหัสสินค้า/), name: col(/ชื่อสินค้า/), qty: col(/^จำนวน/), unit: col(/หน่วย/), total: col(/^รวม/) };
+    const C = { date: col(/วันที่ขาย/), bill: col(/บิล/), code: col(/รหัสสินค้า/), name: col(/ชื่อสินค้า/), qty: col(/^จำนวน/), unit: col(/หน่วย/), price: col(/^ราคา/), total: col(/^รวม/) };
     let bill = '', cur = '';
     for (const r of rows.slice(h + 1)) {
       const name = String(r[C.name] ?? '').trim(), code = String(r[C.code] ?? '').trim();
@@ -108,7 +114,10 @@ export async function readPosFile(file: File): Promise<PosFile[]> {
       const b = day(cur || info?.from || '');
       b.bills.add(bill);
       const amount = num(r[C.total]), qty = num(r[C.qty]);
-      if (amount < 0) { if (code === '-' || /ส่วนลดบิล/.test(name)) b.billDisc += -amount; else b.voucher += -amount; continue; }
+      const bl = billOf(b, bill);
+      bl.lines.push([code, name, qty, C.price >= 0 ? num(r[C.price]) : qty ? r2(amount / qty) : 0, amount]);
+      if (amount < 0) { if (code === '-' || /ส่วนลดบิล/.test(name)) { b.billDisc += -amount; bl.disc += -amount; bl.net -= -amount; } else b.voucher += -amount; continue; }
+      bl.net += amount;
       add(b, code, name, String(r[C.unit] ?? '').trim(), qty, amount, bill);
     }
   } else {
@@ -128,6 +137,10 @@ export async function readPosFile(file: File): Promise<PosFile[]> {
         b.net += e;
         const pay = v.find((c, i) => i > 1 && !isNum(c));
         if (pay) b.payments[String(pay)] = (b.payments[String(pay)] ?? 0) + e;
+        // … pay · staff · qty · discount · value · VAT · net
+        const bl = billOf(b, bill);
+        bl.net = e; bl.disc = v.length >= 6 ? num(v[v.length - 4]) : 0; bl.pay = pay ? String(pay) : undefined;
+        if (v.length >= 9 && isNum(v[v.length - 6])) bl.staff = String(v[v.length - 6]).trim();
         continue;
       }
       if (v.some((c) => /รวมทั้งสิ้น/.test(String(c)))) continue; // its figures are counts, not money
@@ -136,7 +149,9 @@ export async function readPosFile(file: File): Promise<PosFile[]> {
       if (!rest.length || !isNum(rest[0])) continue;
       const qty = num(rest[0]), more = rest.slice(1);
       const unit = more.length && !isNum(more[0]) ? String(more.shift()).trim() : '';
-      add(day(cur), code, name, unit, qty, more.length ? num(more[more.length - 1]) : 0, bill);
+      const amount = more.length ? num(more[more.length - 1]) : 0;
+      billOf(day(cur), bill).lines.push([code, name, qty, more.length > 1 ? num(more[0]) : qty ? r2(amount / qty) : 0, amount]);
+      add(day(cur), code, name, unit, qty, amount, bill);
     }
   }
 
@@ -171,7 +186,8 @@ export async function readPosFile(file: File): Promise<PosFile[]> {
       if (!b.items.size && b.bills.size) warnings.push('ไม่พบรายการสินค้าในไฟล์นี้ ได้แค่ยอดกับบิล ลองเช็คว่าเลือกไฟล์ถูกตัว');
     }
     const rowsOut = [...b.items.values()].map(({ set, ...x }) => ({ ...x, bills: set.size, qty: Math.round(x.qty * 1e3) / 1e3, amount: Math.round(x.amount * 100) / 100 }));
-    return { fileName: file.name, branch: info?.branch ?? (tot.branchLabel || 'หน้าร้าน'), date, rows: rowsOut, summary: s, warnings };
+    const bills = [...b.detail.values()].filter((x) => x.no).map((x) => ({ ...x, net: r2(x.net), disc: r2(x.disc) }));
+    return { fileName: file.name, branch: info?.branch ?? (tot.branchLabel || 'หน้าร้าน'), date, rows: rowsOut, summary: s, warnings, bills };
   });
   // whole-file check for a range file: the days together must equal the file's net
   const total = res.reduce((t, d) => t + d.summary.net, 0);

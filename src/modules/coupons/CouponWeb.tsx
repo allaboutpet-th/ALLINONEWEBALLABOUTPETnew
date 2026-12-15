@@ -9,7 +9,8 @@ import { Pusher, pullShared } from './sync';
  * before it opens we load the shared records into its browser database, and every change it makes is copied back (see sync.ts).
  */
 type Phase = 'loading' | 'ready' | 'local';
-export function CouponWeb() {
+/** `route` opens one page of the coupon app, e.g. "report" (รายงานส่งหัวหน้า) */
+export function CouponWeb({ route }: { route?: string } = {}) {
   const { user } = useAuth();
   const [phase, setPhase] = useState<Phase>('loading');
   const [note, setNote] = useState('');
@@ -18,7 +19,7 @@ export function CouponWeb() {
   const [full, setFull] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const pusher = useRef<Pusher | null>(null);
-  const src = `${import.meta.env.BASE_URL}voucher-ledger.html`;
+  const src = `${import.meta.env.BASE_URL}voucher-ledger.html${route ? `#/${route}` : ''}`;
 
   useEffect(() => {
     let off = false;

@@ -12,6 +12,7 @@ import { ScanPage } from '@/modules/mobile/ScanPage';
 import { SalesRecordPage, SalesHistoryPage, SalesStatsPage } from '@/modules/mobile/SalesRecordPage';
 import { PosImportGuidePage } from '@/modules/mobile/PosImportGuide';
 import { StoreOrdersPage } from '@/modules/mobile/StoreOrdersPage';
+import { ArtReportPage } from './modules/report/ArtReportPage';
 import { MePage } from '@/modules/mobile/MePage';
 import { ServicesPage } from '@/modules/mobile/ServicesPage';
 import { Dashboard } from '@/modules/dashboard/Dashboard';
@@ -49,6 +50,7 @@ const SUB_TITLES: Record<string, string> = {
   'sales-stats': 'ยอดขายทั้งหมด',
   'sales-import-guide': 'คู่มือนำเข้าออเดอร์ขายหน้าร้าน',
   'store-orders': 'ดูออเดอร์หน้าร้าน',
+  'report-art': 'รายงานพี่อาร์ท',
   my_profile: 'โปรไฟล์ของฉัน',
   services: 'บริการทั้งหมด',
   picklist: 'ใบหยิบสินค้า',
@@ -99,6 +101,7 @@ function AppContent() {
     'sales-stats': <SalesStatsPage />,
     'sales-import-guide': <PosImportGuidePage />,
     'store-orders': <StoreOrdersPage />,
+    'report-art': <ArtReportPage />,
     my_profile: <MyProfile />,
     services: <ServicesPage />,
     dashboard: <Dashboard onNavigateModule={(k) => go(k)} />,

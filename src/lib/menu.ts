@@ -48,7 +48,7 @@ export const EXTERNAL_LINKS: Record<string, string> = {
 
 /** Every page this role can open: mobile pages first, then modules. */
 export function useMenu(): MenuItem[] {
-  const { modules, access } = useAuth();
+  const { modules, access, hasRole } = useAuth();
   return useMemo(() => {
     const mods = modules
       .filter((m) => access[m.key] && access[m.key] !== 'none')
@@ -71,6 +71,7 @@ export function useMenu(): MenuItem[] {
       { key: 'sales-v2', label: 'รายงานยอดขาย V.2', icon: FileSpreadsheet, tint: CAT_TINT.selling, cat: 'selling' as const },
       ...mods,
       ...(access.branch_management && access.branch_management !== 'none' ? [{ key: 'company', label: 'ข้อมูลบริษัท', icon: Building2, tint: CAT_TINT.backstage, cat: 'backstage' as const }] : []),
+      ...(hasRole(['owner', 'super_admin', 'admin', 'manager']) || access.sales === 'full' ? [{ key: 'report-art', label: 'รายงานพี่อาร์ท', icon: Icons.FileChartColumn, tint: CAT_TINT.backstage, cat: 'backstage' as const }] : []),
       ...(access.user_management === 'full' ? [{ key: 'activity', label: 'ประวัติการใช้งาน', icon: ScrollText, tint: CAT_TINT.backstage, cat: 'backstage' as const }] : []),
       { key: 'online-price', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.service, cat: 'service' as const },
       { key: 'onl-adplan', label: 'แพลน LINE OA', icon: Icons.CalendarRange, tint: CAT_TINT.content, cat: 'content' as const },
@@ -89,7 +90,7 @@ export function useMenu(): MenuItem[] {
       { key: 'coupon-calc', label: 'เครื่องคิดเลขคูปอง', icon: Calculator, tint: CAT_TINT.other, cat: 'other' as const },
       { key: 'ext-coupons', label: 'เว็บคุมคูปอง', icon: TicketPercent, tint: CAT_TINT.service, cat: 'service' as const },
     ];
-  }, [modules, access]);
+  }, [modules, access, hasRole]);
 }
 
 export const FAV_MAX = 7;

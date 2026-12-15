@@ -65,7 +65,7 @@ async function saveDay(p: PosFile, date: string, shopId: string, o: { userId: st
   for (const i of prevImports) await delRec('imports', String(i.id));
   const at = Date.now(), importId = rid();
   await putRecs([
-    { store: 'datasets', key: datasetKey, value: { key: datasetKey, shopId, date, dateTo: date, fileName: p.fileName, importedAt: at, kind: 'store', rows: p.rows, summary: p.summary } },
+    { store: 'datasets', key: datasetKey, value: { key: datasetKey, shopId, date, dateTo: date, fileName: p.fileName, importedAt: at, kind: 'store', rows: p.rows, summary: p.summary, bills: p.bills } },
     { store: 'imports', key: importId, value: { id: importId, datasetKey, shopId, kind: 'store', date, dateTo: date, fileName: p.fileName, importedAt: at, rowCount: p.rows.length, replaced: !!prevDataset } },
   ], o.userId);
   return { date, amount: net, bills: p.summary.bills, saleId: null, prevSale: null, datasetKey, prevDataset, prevImports, importId };
