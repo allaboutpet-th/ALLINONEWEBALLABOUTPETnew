@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase';
 import { saveSalesRecord } from '@/modules/sales/saveSalesRecord';
 import type { SalesRecord } from '@/lib/types';
 import { baht, isoDate, useSalesBranch, weekDays } from './lib';
+import { PosImportCard } from './PosImportCard';
 
 type Who = { full_name: string | null } | null;
 type DailySale = SalesRecord & { branches?: { name: string } | null; creator?: Who; updater?: Who };
@@ -101,6 +102,7 @@ export function SalesRecordPage() {
 
       {/* Record form */}
       <SaleForm branchId={branchId || null} canEdit={access.sales === 'full'} onSaved={() => setReload((r) => r + 1)} />
+      {access.sales === 'full' && <PosImportCard fallbackBranch={branchId || null} onSaved={() => setReload((r) => r + 1)} />}
 
       {/* History */}
       <section className="m-card mt-5 px-4 pb-2 pt-4">
