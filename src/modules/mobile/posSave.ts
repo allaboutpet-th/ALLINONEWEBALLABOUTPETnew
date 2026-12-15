@@ -1,13 +1,13 @@
 import { supabase } from '@/lib/supabase';
-import { saveSalesRecord } from '@/modules/sales/saveSalesRecord';
 import type { SalesRecord } from '@/lib/types';
 import type { PosFile } from './posImport';
 
 /**
- * Saving a storefront POS file:
- *  1) the day's sales record of the branch (หน้าร้าน = net of the file, จำนวนบิล = bills; LINE amounts kept)
- *  2) the coupon web's "ยอดขายหน้าร้าน" (coupon_records, same dataset/import shape the coupon web writes itself)
- *  3) an undo note, so a file saved on the wrong day / branch can be taken back exactly.
+ * Saving a storefront POS file = the orders behind that day's storefront sales:
+ *  1) the coupon web's "ยอดขายหน้าร้าน" (coupon_records, same dataset/import shape the coupon web writes itself)
+ *  2) an undo note, so a file saved on the wrong day / branch can be taken back exactly.
+ * The day's sales record (บันทึกยอดขาย) is separate and still recorded by hand; it is never changed here.
+ * (Undo of imports made before this rule still puts their sales record back: saleId / prevSale.)
  */
 type Json = Record<string, unknown>;
 export interface PosDayUndo {
@@ -54,25 +54,9 @@ async function couponBranch(name: string, p: PosFile, userId: string | null): Pr
   return id;
 }
 
-async function saveDay(p: PosFile, date: string, shopId: string, o: { branchId: string; userId: string }): Promise<PosDayUndo> {
-  // 1) sales record
-  const { data: ex } = await supabase.from('sales_records').select('*').eq('branch_id', o.branchId).eq('date', date).maybeSingle();
-  const prev = (ex as SalesRecord | null) ?? null;
-  let target = Number(prev?.target_amount) || 0;
-  if (!prev) {
-    const { data: t } = await supabase.from('sales_records').select('target_amount').eq('branch_id', o.branchId).order('date', { ascending: false }).limit(1).maybeSingle();
-    target = Number((t as { target_amount: number } | null)?.target_amount) || 0;
-  }
-  const line = Number(prev?.amount_line_branch) || 0, oa = Number(prev?.amount_line_oa) || 0;
+async function saveDay(p: PosFile, date: string, shopId: string, o: { userId: string }): Promise<PosDayUndo> {
   const net = Math.round(p.summary.net * 100) / 100;
-  await saveSalesRecord({
-    branch_id: o.branchId, date, total_amount: net + line + oa, bill_count: p.summary.bills,
-    amount_storefront: net, amount_line_branch: line, amount_line_oa: oa, target_amount: target,
-    note: prev?.note || `นำเข้าไฟล์ ${p.fileName}`, updated_by: o.userId, ...(prev ? {} : { created_by: o.userId }),
-  }, prev);
-  const { data: now } = await supabase.from('sales_records').select('id').eq('branch_id', o.branchId).eq('date', date).maybeSingle();
-
-  // 2) coupon web (one store dataset per day, like the coupon web keeps them)
+  // the orders only: the day's sales record (บันทึกยอดขาย) is still typed by staff and is not touched (one store dataset per day, like the coupon web keeps them)
   const datasetKey = `store|${shopId}|${date}`;
   const prevDataset = await getRec('datasets', datasetKey);
   const { data: oldImp, error: e1 } = await supabase.from('coupon_records').select('key, value').eq('store', 'imports').filter('value->>datasetKey', 'eq', datasetKey);
@@ -84,7 +68,7 @@ async function saveDay(p: PosFile, date: string, shopId: string, o: { branchId: 
     { store: 'datasets', key: datasetKey, value: { key: datasetKey, shopId, date, dateTo: date, fileName: p.fileName, importedAt: at, kind: 'store', rows: p.rows, summary: p.summary } },
     { store: 'imports', key: importId, value: { id: importId, datasetKey, shopId, kind: 'store', date, dateTo: date, fileName: p.fileName, importedAt: at, rowCount: p.rows.length, replaced: !!prevDataset } },
   ], o.userId);
-  return { date, amount: net, bills: p.summary.bills, saleId: (now as { id: string } | null)?.id ?? null, prevSale: prev, datasetKey, prevDataset, prevImports, importId };
+  return { date, amount: net, bills: p.summary.bills, saleId: null, prevSale: null, datasetKey, prevDataset, prevImports, importId };
 }
 
 /** Save every day of one file; if a day fails, the days already saved are taken back so nothing is half done. */

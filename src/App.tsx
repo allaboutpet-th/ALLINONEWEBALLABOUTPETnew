@@ -46,7 +46,7 @@ import { EXTERNAL_LINKS } from '@/lib/menu';
 const SUB_TITLES: Record<string, string> = {
   'sales-history': 'ประวัติการบันทึก',
   'sales-stats': 'ยอดขายทั้งหมด',
-  'sales-import-guide': 'คู่มือนำเข้าไฟล์ขายหน้าร้าน',
+  'sales-import-guide': 'คู่มือนำเข้าออเดอร์ขายหน้าร้าน',
   my_profile: 'โปรไฟล์ของฉัน',
   services: 'บริการทั้งหมด',
   picklist: 'ใบหยิบสินค้า',

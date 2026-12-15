@@ -12,8 +12,8 @@ const thRange = (a: string, b: string) => (a === b ? thDate(a) : `${Number(a.sli
 const tot = (it: Item) => ({ net: it.days.reduce((t, d) => t + d.summary.net, 0), bills: it.days.reduce((t, d) => t + d.summary.bills, 0), items: it.days.reduce((t, d) => t + d.rows.length, 0) });
 
 /**
- * นำเข้าไฟล์ขายหน้าร้าน: pick the POS day files (name = สาขา_วันเดือนปี), check branch and day, save.
- * Fills the day's sales record and the coupon web's ยอดขายหน้าร้าน; every import can be taken back (ย้อน).
+ * นำเข้าออเดอร์ขายหน้าร้าน: pick the POS day files (name = สาขา_วันเดือนปี), check branch and day, save.
+ * Sends the day's orders to the coupon web's ยอดขายหน้าร้าน (the sales record is not touched); every import can be taken back (ย้อน).
  */
 export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: string | null; onSaved: () => void }) {
   const { branches, user, profile } = useAuth();
@@ -73,11 +73,11 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
     }
     setItems(next.filter((x) => !x.done));
     setBusy(false);
-    if (ok) { setMsg({ ok: true, text: `นำเข้าแล้ว ${ok} ไฟล์ · ลงยอดขายหน้าร้านและเว็บคุมคูปองแล้ว` }); onSaved(); void loadRecent(); }
+    if (ok) { setMsg({ ok: true, text: `นำเข้าแล้ว ${ok} ไฟล์ · ออเดอร์เข้าเว็บคุมคูปอง (ยอดขายหน้าร้าน) แล้ว` }); onSaved(); void loadRecent(); }
   };
 
   const undo = async (u: PosUndo) => {
-    if (!window.confirm(`ย้อนการนำเข้า ${u.fileName}?\nยอดของสาขา ${u.branchName} ${u.days.length > 1 ? `${u.days.length} วัน (${thRange(u.from, u.to)})` : `วันที่ ${thDate(u.from)}`} จะกลับเป็นเหมือนก่อนนำเข้า (ทั้งบันทึกยอดขายและเว็บคุมคูปอง)`)) return;
+    if (!window.confirm(`ย้อนการนำเข้า ${u.fileName}?\nออเดอร์ของสาขา ${u.branchName} ${u.days.length > 1 ? `${u.days.length} วัน (${thRange(u.from, u.to)})` : `วันที่ ${thDate(u.from)}`} ในเว็บคุมคูปองจะกลับเป็นเหมือนก่อนนำเข้า`)) return;
     setUndoing(u.id); setMsg(null);
     try { await undoPos(u, user?.id ?? null); setMsg({ ok: true, text: `ย้อนแล้ว: ${u.fileName}` }); onSaved(); await loadRecent(); }
     catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'ย้อนไม่สำเร็จ' }); }
@@ -96,8 +96,8 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
     <section className="m-card mt-5 space-y-3 p-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-[19px] font-semibold">นำเข้าไฟล์ขายหน้าร้าน</h2>
-          <p className="text-sm text-[var(--ink-3)]">ชื่อไฟล์บอกสาขาและวัน เช่น จุฬา_111269.XLS · แฟชั่น_141269.xlsx · หลายวัน: เอกมัย_01-141269.xlsx</p>
+          <h2 className="text-[19px] font-semibold">นำเข้าออเดอร์ขายหน้าร้าน</h2>
+          <p className="text-sm text-[var(--ink-3)]">ออเดอร์จากไฟล์เครื่องขาย ส่งเข้าเว็บคุมคูปอง (ไม่แทนการบันทึกยอดด้านบน) · ชื่อไฟล์บอกสาขาและวัน เช่น จุฬา_111269.XLS · แฟชั่น_141269.xlsx · หลายวัน: เอกมัย_01-141269.xlsx</p>
           <button type="button" onClick={() => go('sales-import-guide')} className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--link)]">
             <BookOpen size={16} />คู่มือ วิธีนำเข้าไฟล์
           </button>
@@ -160,7 +160,7 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
             <button type="button" disabled={busy} onClick={() => void saveAll()} className="m-btn h-11 flex-1 text-[15px]">{busy ? 'กำลังนำเข้า…' : `บันทึก ${items.length} ไฟล์ (${items.reduce((t, x) => t + x.days.length, 0)} วัน)`}</button>
             <button type="button" disabled={busy} onClick={() => setItems([])} className="h-11 rounded-full px-4 text-[15px] font-semibold text-[var(--ink-2)] ring-1 ring-[var(--line)]">ยกเลิก</button>
           </div>
-          <p className="text-xs text-[var(--ink-3)]">บันทึกเป็นยอด “หน้าร้าน” ของวันนั้น (ยอด LINE ที่บันทึกไว้แล้วยังอยู่) และส่งเข้าเว็บคุมคูปองหัวข้อยอดขายหน้าร้าน · ไฟล์วันเดิมซ้ำจะแทนของเดิม · ไฟล์หลายวันแยกลงทีละวันตามวันที่ในบิล</p>
+          <p className="text-xs text-[var(--ink-3)]">ออเดอร์ส่งเข้าเว็บคุมคูปองหัวข้อยอดขายหน้าร้าน · ไม่ใช่การบันทึกยอดขาย (ยอดประจำวันยังต้องบันทึกด้านบนเหมือนเดิม) · ไฟล์วันเดิมซ้ำจะแทนของเดิม · ไฟล์หลายวันแยกลงทีละวันตามวันที่ในบิล</p>
         </div>
       )}
 
