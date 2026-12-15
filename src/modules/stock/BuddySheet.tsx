@@ -61,18 +61,20 @@ export function BuddySheet() {
     setLoading(true); setErr('');
     try {
       const pid = demo ? null : await partnerId(who);
-      const out: Bill[] = [];
-      for (let from = 0; ; from += 1000) {
-        let qq = supabase.from('partner_bills').select('id, created_at, product_sku, product_name, lot_label, quantity, unit_price, total_amount, branch_id, bill_status, is_billed, billed_at')
-          .order('created_at', { ascending: true }).range(from, from + 999);
-        qq = who === 'buddy'
-          ? (pid ? qq.or(`partner_id.eq.${pid},withdraw_type.eq.buddy_credit`) : qq.eq('withdraw_type', 'buddy_credit'))
-          : (pid ? qq.or(`partner_id.eq.${pid},partner.eq.nike`) : qq.eq('partner', 'nike'));
-        const { data, error } = await qq;
-        if (error) throw new Error(error.message);
-        out.push(...((data ?? []) as Bill[]));
-        if (!data || data.length < 1000) break;
+      // One simple filter per query (an OR across two columns can't use an index and timed out), then merge.
+      const filters: [string, string][] = who === 'buddy' ? [['withdraw_type', 'buddy_credit']] : [['partner', 'nike']];
+      if (pid) filters.push(['partner_id', pid]);
+      const byId = new Map<string, Bill>();
+      for (const [col, val] of filters) {
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase.from('partner_bills').select('id, created_at, product_sku, product_name, lot_label, quantity, unit_price, total_amount, branch_id, bill_status, is_billed, billed_at')
+            .eq(col, val).order('created_at', { ascending: true }).order('id').range(from, from + 999);
+          if (error) throw new Error(error.message);
+          for (const r of (data ?? []) as Bill[]) byId.set(r.id, r);
+          if (!data || data.length < 1000) break;
+        }
       }
+      const out = [...byId.values()].sort((x, y) => x.created_at.localeCompare(y.created_at));
       setBills(out);
     } catch (e) { setErr(e instanceof Error ? e.message : 'โหลดไม่สำเร็จ'); } finally { setLoading(false); }
   }, [demo, who]);
