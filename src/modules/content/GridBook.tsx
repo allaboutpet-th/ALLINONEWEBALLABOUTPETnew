@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { SheetTabs } from '@/modules/ordercenter/book/SheetTabs';
 
 /** Excel-style workbook stored in Supabase (book_sheets / book_cells): same colours, merged cells and widths; click a cell and type; sheet tabs locked at the bottom. */
-export interface BookProps { book: string; title: string; load: () => Promise<unknown> }
+export interface BookProps { book: string; title: string; load: () => Promise<unknown>; /** how many left columns stay put while scrolling sideways (default none) */ freeze?: number }
 interface Sheet { name: string; pos: number; rows: number; cols: number; widths: Record<string, number>; heights: Record<string, number>; merges: [number, number, number, number][] }
 interface Cell { v: string; bg: string; fg: string; b: boolean }
 const PALETTE = ['', '#FFF2CC', '#FFC1D5', '#B6D7A8', '#00FF00', '#FFFF00', '#00FFFF', '#A3DBFF', '#F9CB9C', '#D9D2E9', '#FF0000', '#D8D8D8', '#A5A5A5'];
@@ -15,7 +15,7 @@ const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อม
 const key = (r: number, c: number) => `${r},${c}`;
 const light = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150; };
 
-export function GridBook({ book, title, load }: BookProps) {
+export function GridBook({ book, title, load, freeze = 0 }: BookProps) {
   const { user } = useAuth();
   const canEdit = true;
   const [sheets, setSheets] = useState<Sheet[] | null>(null);
@@ -141,6 +141,7 @@ export function GridBook({ book, title, load }: BookProps) {
 
       {sheet && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-2 py-1.5">
+          {canEdit && <button disabled={!!busy} onClick={() => void runImport()} title="นำเข้าใหม่จากไฟล์ Excel (เขียนทับชีตชื่อเดียวกัน)" className="inline-flex h-8 items-center gap-1 rounded border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"><FileUp size={13} />นำเข้าใหม่</button>}
           <div className="ml-auto flex items-center gap-0.5 rounded border border-slate-300 bg-white">
             <button aria-label="ย่อ" title="ย่อ" onClick={() => setZ(zoom - 0.1)} className="grid h-8 w-8 place-items-center hover:bg-slate-100"><Minus size={14} /></button>
             <button title="กลับ 100%" onClick={() => setZ(1)} className="h-8 w-11 text-xs font-bold tabular-nums hover:bg-slate-100">{Math.round(zoom * 100)}%</button>
@@ -174,11 +175,11 @@ export function GridBook({ book, title, load }: BookProps) {
                       if (geo.covered.has(k)) return null;
                       const cell = cells[k], sp = geo.span.get(k), on = sel?.[0] === r && sel[1] === c;
                       const bg = cell?.bg || '#ffffff';
-                      const sticky = c <= 2 && (sp?.[1] ?? 1) === 1;
+                      const sticky = c <= freeze && (sp?.[1] ?? 1) === 1;
                       return (
                         <td key={c} rowSpan={sp?.[0]} colSpan={sp?.[1]} onClick={() => { if (sel?.[0] === r && sel[1] === c && editing) return; if (editing) commit(); choose(r, c); if (canEdit) setEditing(true); }}
                           className={`overflow-hidden border border-slate-300 px-1 align-middle ${sticky ? 'sticky z-[2]' : ''} ${on ? 'outline outline-2 -outline-offset-2 outline-emerald-600' : ''}`}
-                          style={{ background: bg, color: cell?.fg || (light(bg) ? '#111827' : '#fff'), fontWeight: cell?.b ? 700 : 400, textAlign: c > 2 && (sp?.[1] ?? 1) < 4 && r > 2 ? 'center' : undefined, left: sticky ? Math.round(geo.left[ci] * zoom) : undefined, boxShadow: sticky && c === 2 ? 'inset -2px 0 0 #94a3b8' : undefined }}>
+                          style={{ background: bg, color: cell?.fg || (light(bg) ? '#111827' : '#fff'), fontWeight: cell?.b ? 700 : 400, textAlign: (cell?.v.length ?? 0) <= 4 && !!cell?.v ? 'center' : undefined, left: sticky ? Math.round(geo.left[ci] * zoom) : undefined, boxShadow: sticky && c === freeze ? 'inset -2px 0 0 #94a3b8' : undefined }}>
                           {on && editing ? (
                             <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.currentTarget.select()} onBlur={commit}
                               onKeyDown={(e) => {
