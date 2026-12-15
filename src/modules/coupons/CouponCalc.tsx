@@ -50,10 +50,28 @@ function evalExpr(expr: string): number | null {
 const box = 'rounded-xl bg-white p-4 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700';
 const inp = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-600 dark:bg-slate-800';
 
-function NumField({ label, value, onChange, min = 0, max, step = 'any' }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: string }) {
+/**
+ * Number box that can be emptied: the text is kept as typed (empty = 0 for the maths), leading zeros dropped
+ * (typing 100 into "0" gives 100, not 0100), and the whole value is selected on focus so typing replaces it.
+ */
+function NumField({ label, value, onChange, min = 0, max }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: string }) {
+  const [txt, setTxt] = useState(() => (Number.isFinite(value) ? String(value) : ''));
+  // follow outside changes (reset, loaded settings) but not while the box shows the same number
+  useEffect(() => { setTxt((t) => (Number(t || 0) === value ? t : Number.isFinite(value) ? String(value) : '')); }, [value]);
+  const change = (raw: string) => {
+    let t = raw.replace(/[^\d.]/g, '');
+    const dot = t.indexOf('.');
+    if (dot >= 0) t = t.slice(0, dot + 1) + t.slice(dot + 1).replace(/\./g, '');
+    t = t.replace(/^0+(?=\d)/, '');
+    setTxt(t);
+    let v = t === '' || t === '.' ? 0 : Number(t);
+    if (max != null && v > max) v = max;
+    if (v < min) v = min;
+    onChange(v);
+  };
   return (
     <label className="block text-sm"><span className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">{label}</span>
-      <input type="number" inputMode="decimal" min={min} max={max} step={step} value={Number.isFinite(value) ? value : ''} onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))} className={inp} /></label>
+      <input type="text" inputMode="decimal" autoComplete="off" value={txt} onFocus={(e) => e.currentTarget.select()} onChange={(e) => change(e.target.value)} className={inp} /></label>
   );
 }
 function Seg<T extends string>({ value, onChange, opts, small }: { value: T; onChange: (v: T) => void; opts: [T, string][]; small?: boolean }) {
