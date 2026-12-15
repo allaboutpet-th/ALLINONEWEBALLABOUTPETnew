@@ -15,7 +15,7 @@ import { addMonth, dayList, daysIn, monthName, thDay, TH_MONTH_LONG } from '@/mo
 type Freq = 'daily' | 'weekly' | 'monthly' | 'once';
 type Pri = 'urgent' | 'normal' | 'low';
 interface Task {
-  id: string; title: string; group_name: string; freq: Freq; weekdays: number[]; month_day: number | null; due_date: string | null;
+  id: string; title: string; group_name: string; freq: Freq; weekdays: number[]; month_day: number | null; month_days?: number[] | null; due_date: string | null;
   start_date: string; assignee_id: string | null; priority: Pri; note: string; position: number; is_active: boolean;
 }
 interface Check { task_id: string; check_date: string; done_by: string | null; done_by_name: string; done_at: string }
@@ -47,10 +47,24 @@ function applies(t: Task, d: string): boolean {
   if (d < t.start_date) return false;
   if (t.freq === 'daily') return true;
   if (t.freq === 'weekly') return t.weekdays.includes(wday(d));
-  return Number(d.slice(8)) === Math.min(t.month_day ?? 1, daysIn(d.slice(0, 7)));
+  const day = Number(d.slice(8)), last = daysIn(d.slice(0, 7));
+  return monthDays(t).some((x) => day === Math.min(x, last));
+}
+/** the days of the month a monthly task falls on (older tasks have one day in month_day) */
+const monthDays = (t: Pick<Task, 'month_day' | 'month_days'>) => (t.month_days?.length ? t.month_days : [t.month_day ?? 1]);
+/** 1,2,3,4,5,6,7,15 → "1-7, 15" */
+function dayRanges(ds: number[]): string {
+  const s = [...new Set(ds)].sort((a, b) => a - b), out: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    let j = i;
+    while (j + 1 < s.length && s[j + 1] === s[j] + 1) j++;
+    out.push(j - i >= 2 ? `${s[i]}-${s[j]}` : j > i ? `${s[i]}, ${s[j]}` : `${s[i]}`);
+    i = j;
+  }
+  return out.join(', ');
 }
 
-const BLANK = (today: string, me: string | null = null): Draft => ({ title: '', group_name: '', freq: 'daily', weekdays: [], month_day: null, due_date: today, start_date: today, assignee_id: me, priority: 'normal', note: '' });
+const BLANK = (today: string, me: string | null = null): Draft => ({ title: '', group_name: '', freq: 'daily', weekdays: [], month_day: null, month_days: [], due_date: today, start_date: today, assignee_id: me, priority: 'normal', note: '' });
 
 export function RoutineSheet() {
   const { user, profile, access, hasRole } = useAuth();
@@ -134,10 +148,18 @@ export function RoutineSheet() {
     if (!draft || !draft.title.trim()) return;
     setBusy(true);
     const { id, ...f } = draft;
-    const row = { ...f, title: f.title.trim(), group_name: f.group_name.trim(), weekdays: f.freq === 'weekly' ? f.weekdays : [], month_day: f.freq === 'monthly' ? (f.month_day ?? 1) : null, due_date: f.freq === 'once' ? (f.due_date ?? today) : null };
-    const res = id
-      ? await supabase.from('routine_tasks').update(row).eq('id', id)
-      : await supabase.from('routine_tasks').insert({ ...row, position: (tasks[tasks.length - 1]?.position ?? 0) + 1, created_by: user?.id ?? null });
+    const md = f.freq === 'monthly' ? [...new Set(monthDays(f))].sort((a, b) => a - b) : [];
+    const row = { ...f, title: f.title.trim(), group_name: f.group_name.trim(), weekdays: f.freq === 'weekly' ? f.weekdays : [], month_day: f.freq === 'monthly' ? md[0] : null, month_days: md, due_date: f.freq === 'once' ? (f.due_date ?? today) : null };
+    const send = (r: Partial<typeof row>) => (id
+      ? supabase.from('routine_tasks').update(r).eq('id', id)
+      : supabase.from('routine_tasks').insert({ ...r, position: (tasks[tasks.length - 1]?.position ?? 0) + 1, created_by: user?.id ?? null }));
+    let res = await send(row);
+    // the month_days column comes with 20261215130000_routine_month_days.sql; until it is run, one day still saves
+    if (res.error && /month_days/.test(res.error.message)) {
+      const { month_days: _skip, ...old } = row; // eslint-disable-line @typescript-eslint/no-unused-vars
+      res = await send(old);
+      if (!res.error && md.length > 1) { setBusy(false); fail('บันทึกได้แค่วันที่ ' + md[0] + ' · ให้แอดมินรัน SQL ไฟล์ 20261215130000_routine_month_days.sql เพื่อเลือกหลายวัน'); await loadTasks(); return; }
+    }
     setBusy(false);
     if (res.error) { fail(res.error.message); return; }
     setDraft(null);
@@ -246,7 +268,7 @@ export function RoutineSheet() {
                             className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border-2 ${c ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-slate-400 bg-white'} disabled:opacity-40`}>{c && <Check size={20} strokeWidth={3} />}</button>
                           <div className="min-w-0 flex-1">
                             <p className={`text-[15px] font-semibold ${c ? 'text-slate-500 line-through' : ''}`}>{t.priority !== 'normal' && <i className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: PRI[t.priority].dot }} />}{t.title}</p>
-                            <p className="text-xs text-slate-500">{FREQ[t.freq]}{t.assignee_id ? ` · ${firstName(nameOf(t.assignee_id))}` : ''}{c ? ` · ${firstName(c.done_by_name) || 'ทำแล้ว'} ${time(c.done_at)}` : ''}</p>
+                            <p className="text-xs text-slate-500">{t.freq === 'monthly' ? `ทุกเดือน วันที่ ${dayRanges(monthDays(t))}` : FREQ[t.freq]}{t.assignee_id ? ` · ${firstName(nameOf(t.assignee_id))}` : ''}{c ? ` · ${firstName(c.done_by_name) || 'ทำแล้ว'} ${time(c.done_at)}` : ''}</p>
                             {t.note && <Note text={t.note} className="mt-0.5 text-[13px] leading-snug text-slate-700" />}
                           </div>
                           {canManage && <button aria-label={`แก้ ${t.title}`} onClick={() => setDraft({ ...t })} className="text-slate-400 hover:text-emerald-700"><Pencil size={15} /></button>}
@@ -315,7 +337,7 @@ function GroupRows({ g, head, row, days, today, done, nameOf, canManage, canTick
                 {t.priority !== 'normal' && <i className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: PRI[t.priority].dot }} title={PRI[t.priority].label} />}
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-semibold leading-snug">{t.title}</p>
-                  <p className="text-[11px] text-slate-500">{t.freq === 'weekly' ? `ทุกวัน${t.weekdays.map((w) => WD[w]).join(' ')}` : t.freq === 'monthly' ? `ทุกวันที่ ${t.month_day}` : FREQ[t.freq]}{t.assignee_id ? ` · ${firstName(nameOf(t.assignee_id))}` : ''}</p>
+                  <p className="text-[11px] text-slate-500">{t.freq === 'weekly' ? `ทุกวัน${t.weekdays.map((w) => WD[w]).join(' ')}` : t.freq === 'monthly' ? `ทุกวันที่ ${dayRanges(monthDays(t))}` : FREQ[t.freq]}{t.assignee_id ? ` · ${firstName(nameOf(t.assignee_id))}` : ''}</p>
                   {t.note && <Note text={t.note} className="mt-0.5 text-[12px] leading-snug text-slate-700" />}
                 </div>
                 {canManage && <button aria-label={`แก้ ${t.title}`} onClick={() => edit(t)} className="text-slate-400 hover:text-emerald-700 sm:opacity-0 sm:group-hover/row:opacity-100"><Pencil size={13} /></button>}
@@ -369,11 +391,7 @@ function TaskModal({ err, d, set, people, groups, busy, onSave, onDelete }: { er
             return <button key={w} onClick={() => up({ weekdays: on ? d.weekdays.filter((x) => x !== i) : [...d.weekdays, i].sort() })} aria-pressed={on} className={`h-9 flex-1 rounded-lg text-sm font-bold ${on ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800'}`}>{w}</button>;
           })}</div>
         )}
-        {d.freq === 'monthly' && (
-          <label className="block text-sm font-semibold">ทำทุกวันที่ <span className="font-normal text-slate-500">(31 = วันสุดท้ายของเดือน)</span>
-            <input type="number" min={1} max={31} value={d.month_day ?? 1} onChange={(e) => up({ month_day: Math.min(31, Math.max(1, Number(e.target.value) || 1)) })} className={`${field} mt-1`} />
-          </label>
-        )}
+        {d.freq === 'monthly' && <MonthDays value={d.month_days?.length ? d.month_days : d.month_day ? [d.month_day] : []} onChange={(v) => up({ month_days: v, month_day: v[0] ?? null })} />}
         {d.freq === 'once' && <label className="block text-sm font-semibold">วันที่ทำ<input type="date" value={d.due_date ?? ''} onChange={(e) => up({ due_date: e.target.value })} className={`${field} mt-1`} /></label>}
         {d.freq !== 'once' && <label className="block text-sm font-semibold">เริ่มนับตั้งแต่<input type="date" value={d.start_date} onChange={(e) => up({ start_date: e.target.value })} className={`${field} mt-1`} /></label>}
         <div className="grid grid-cols-3 gap-1">{(Object.keys(PRI) as Pri[]).map((p) => (
@@ -384,9 +402,34 @@ function TaskModal({ err, d, set, people, groups, busy, onSave, onDelete }: { er
         <div className="flex items-center gap-2 pt-1">
           {d.id && <button disabled={busy} onClick={onDelete} className="grid h-10 w-10 place-items-center rounded-lg text-red-600 ring-1 ring-red-200" aria-label="ลบงาน"><Trash2 size={17} /></button>}
           <button onClick={() => set(null)} className="ml-auto h-10 rounded-lg px-4 text-sm font-bold text-slate-600 ring-1 ring-slate-300">ยกเลิก</button>
-          <button disabled={busy || !d.title.trim() || (d.freq === 'weekly' && !d.weekdays.length)} onClick={onSave} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-700 px-5 text-sm font-bold text-white disabled:opacity-50">{busy && <Loader2 size={14} className="animate-spin" />}บันทึก</button>
+          <button disabled={busy || !d.title.trim() || (d.freq === 'weekly' && !d.weekdays.length) || (d.freq === 'monthly' && !(d.month_days?.length || d.month_day))} onClick={onSave} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-700 px-5 text-sm font-bold text-white disabled:opacity-50">{busy && <Loader2 size={14} className="animate-spin" />}บันทึก</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** tick the days of the month a monthly task is done on; quick picks for common ranges */
+function MonthDays({ value, onChange }: { value: number[]; onChange: (v: number[]) => void }) {
+  const set = new Set(value);
+  const put = (v: number[]) => onChange([...new Set(v)].sort((a, b) => a - b));
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const quick: [string, number[]][] = [['1-7', range(1, 7)], ['1-15', range(1, 15)], ['16-31', range(16, 31)], ['วันสุดท้าย', [31]]];
+  return (
+    <div>
+      <p className="mb-1 flex items-baseline justify-between text-sm font-semibold">
+        <span>ทำทุกเดือน วันที่ <span className="font-normal text-slate-500">(แตะเลือกได้หลายวัน)</span></span>
+        {value.length > 0 && <button type="button" onClick={() => onChange([])} className="text-xs font-bold text-red-600">ล้าง</button>}
+      </p>
+      <div className="mb-2 flex flex-wrap gap-1">{quick.map(([l, v]) => {
+        const on = v.every((x) => set.has(x));
+        return <button key={l} type="button" onClick={() => put(on ? value.filter((x) => !v.includes(x)) : [...value, ...v])} aria-pressed={on} className={`h-8 rounded-full px-3 text-xs font-bold ${on ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{l}</button>;
+      })}</div>
+      <div className="grid grid-cols-7 gap-1">{range(1, 31).map((n) => {
+        const on = set.has(n);
+        return <button key={n} type="button" onClick={() => put(on ? value.filter((x) => x !== n) : [...value, n])} aria-pressed={on} className={`h-9 rounded-lg text-sm font-bold ${on ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{n}</button>;
+      })}</div>
+      <p className="mt-1 text-xs text-slate-500">{value.length ? `ทุกวันที่ ${dayRanges(value)}` : 'ยังไม่ได้เลือกวัน'} · เดือนที่ไม่มีวันที่ 29-31 จะไปทำวันสุดท้ายของเดือน</p>
     </div>
   );
 }
