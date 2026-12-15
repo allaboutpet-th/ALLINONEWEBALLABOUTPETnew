@@ -75,7 +75,6 @@ export function useMenu(): MenuItem[] {
       { key: 'online-price', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.service, cat: 'service' as const },
       { key: 'onl-adplan', label: 'แพลน LINE OA', icon: Icons.CalendarRange, tint: CAT_TINT.content, cat: 'content' as const },
       { key: 'content-engagement', label: 'สรุปยอด Engagement', icon: Icons.HeartPulse, tint: CAT_TINT.content, cat: 'content' as const },
-      { key: 'content-checklist', label: 'Check list', icon: Icons.ListChecks, tint: CAT_TINT.content, cat: 'content' as const },
       { key: 'scan', label: 'ยิงออกขายหน้าร้าน', icon: Icons.ScanLine, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'online-price@stk', label: 'ใบราคาออนไลน์', icon: Tags, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
       { key: 'sales@stk', label: 'บันทึกยอดขาย', icon: Receipt, tint: CAT_TINT.stockrec, cat: 'stockrec' as const },
