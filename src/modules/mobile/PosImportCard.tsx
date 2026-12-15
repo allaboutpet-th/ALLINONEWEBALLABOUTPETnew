@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileUp, Undo2, TriangleAlert, CheckCircle2, X, ChevronDown, CalendarRange } from 'lucide-react';
+import { FileUp, Undo2, TriangleAlert, CheckCircle2, X, ChevronDown, CalendarRange, BookOpen } from 'lucide-react';
+import { useNav } from '@/components/mobile/Layout';
 import { useAuth } from '@/lib/auth';
 import { readPosFile, type PosFile } from './posImport';
 import { loose, recentPos, savePos, undoPos, type PosUndo } from './posSave';
@@ -16,6 +17,7 @@ const tot = (it: Item) => ({ net: it.days.reduce((t, d) => t + d.summary.net, 0)
  */
 export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: string | null; onSaved: () => void }) {
   const { branches, user, profile } = useAuth();
+  const { go } = useNav();
   const active = branches.filter((b) => b.is_active);
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
@@ -96,6 +98,9 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
         <div>
           <h2 className="text-[19px] font-semibold">นำเข้าไฟล์ขายหน้าร้าน</h2>
           <p className="text-sm text-[var(--ink-3)]">ชื่อไฟล์บอกสาขาและวัน เช่น จุฬา_111269.XLS · แฟชั่น_141269.xlsx · หลายวัน: เอกมัย_01-141269.xlsx</p>
+          <button type="button" onClick={() => go('sales-import-guide')} className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--link)]">
+            <BookOpen size={16} />คู่มือ วิธีนำเข้าไฟล์
+          </button>
         </div>
         <button type="button" onClick={() => input.current?.click()} className="m-btn inline-flex h-11 shrink-0 items-center gap-2 px-4 text-[15px]">
           <FileUp size={18} />เลือกไฟล์
