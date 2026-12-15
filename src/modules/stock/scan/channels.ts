@@ -50,6 +50,8 @@ export const OUT_CHANNELS: Channel[] = [
   { name: 'ออกบูธ', bg: '#B10202', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'storefront' },
   { name: 'ของแถม', bg: '#E6D5F5', fg: '#5B2C83', price: 'none', fee: 0, wt: 'freebie' },
   { name: 'บริษัทรับกลับ', bg: '#E6D5F5', fg: '#5B2C83', price: 'none', fee: 0, wt: 'claim' },
+  { name: 'ขายให้ออลตรง', bg: '#FF6A13', fg: '#FFFFFF', price: 'store', fee: 0, wt: 'credit_partner' },
+  { name: 'วางบิลCNแล้ว', bg: '#1C4587', fg: '#FFFFFF', price: 'none', fee: 0, wt: 'claim' },
 ];
 
 /** Same list, order and colours as the รับเข้า sheet. */
@@ -65,4 +67,6 @@ export const IN_CHANNELS: Channel[] = [
   { name: 'ซื้อเข้าจากเคยู', bg: '#0B5394', fg: '#FFFFFF' },
   { name: 'ลูกค้ายกเลิก', bg: '#22DD22', fg: '#FFFFFF' },
   { name: 'ของแถม', bg: '#E6D5F5', fg: '#5B2C83' },
+  { name: 'วางบิลCNแล้ว', bg: '#1C4587', fg: '#FFFFFF' },
+  { name: 'วางบิลแล้ว', bg: '#274E13', fg: '#FFFFFF' },
 ];
