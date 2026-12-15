@@ -3,16 +3,17 @@ import { Copy, Check, Delete } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 /**
- * เครื่องคิดเลขคูปอง — four helpers from SHOP-CONSOLE: split coupons/budget across shops, "spend X get Y off", price & margin, and a plain calculator.
+ * เครื่องคิดเลขคูปอง — helpers from SHOP-CONSOLE: split coupons/budget across shops, "spend X get Y off", price & margin, a discount in baht → %, and a plain calculator.
  * Shops come from the coupon web's own shop list (table coupon_records); inputs are remembered on this device.
  */
-type Tab = 'split' | 'tier' | 'price' | 'calc';
+type Tab = 'split' | 'tier' | 'price' | 'baht' | 'calc';
 type Tier = 'a' | 'b' | 'c' | 'x';
 interface Shop { id: string; name: string; platform: string }
 const TABS: { id: Tab; t: string; d: string }[] = [
   { id: 'split', t: 'กระจายคูปอง', d: 'แบ่งคูปอง/งบ/ชิ้นสินค้าให้แต่ละร้าน' },
   { id: 'tier', t: 'ครบเท่าไหร่ ลดเท่าไหร่', d: 'ลูกค้าจ่ายเท่าไหร่ · ลดจริงกี่ %' },
   { id: 'price', t: 'ตั้งราคา & มาร์จิ้น', d: 'ราคาที่ควรขาย หลังหักค่าธรรมเนียม' },
+  { id: 'baht', t: 'ลดเป็นบาท → %', d: 'ลดกี่บาท ตั้งกี่ % · ขาดทุนไหม' },
   { id: 'calc', t: 'เครื่องคิดเลข', d: 'บวก ลบ คูณ หาร %' },
 ];
 const TIER_LBL: Record<Tier, string> = { a: 'เด่น', b: 'รอง', c: 'ปกติ', x: 'ไม่ใช้' };
@@ -20,6 +21,8 @@ const PLAT: Record<string, { name: string; color: string }> = { shopee: { name: 
 const nf = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 });
 const num = (n: number) => nf.format(n);
 const money = (n: number) => `${n < 0 ? '−' : ''}฿${nf.format(Math.round(Math.abs(n)))}`;
+/** baht with satang: ฿1,255.20 */
+const m2 = (n: number) => `${n < 0 ? '−' : ''}฿${Math.abs(n).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pct = (r: number, d = 1) => `${(r * 100).toFixed(d)}%`;
 const ratio = (a: number, b: number) => (b ? a / b : 0);
 
@@ -28,6 +31,7 @@ interface St {
   split: { mode: 'n' | 'budget' | 'pcs'; n: number; budget: number; pcs: number; off: number; min: number; wa: number; wb: number; wc: number; scope: string; tiers: Record<string, Tier> };
   tier: { min: number; type: 'b' | 'p'; off: number; cart: number };
   price: { cost: number; margin: number; coupon: number; fees: Record<string, number> };
+  baht: { mode: 'cut' | 'sup'; off: number; sup: number; cost: number; price: number; fee: number; minB: number };
   calc: { expr: string; hist: { e: string; v: number }[] };
 }
 const DEFAULT: St = {
@@ -35,10 +39,11 @@ const DEFAULT: St = {
   split: { mode: 'n', n: 300, budget: 30000, pcs: 100, off: 100, min: 0, wa: 3, wb: 2, wc: 1, scope: 'all', tiers: {} },
   tier: { min: 1099, type: 'b', off: 100, cart: 1250 },
   price: { cost: 800, margin: 15, coupon: 0, fees: { shopee: 28, lazada: 20, tiktok: 15 } },
+  baht: { mode: 'cut', off: 60, sup: 100, cost: 400, price: 571, fee: 28, minB: 10 },
   calc: { expr: '1550-155', hist: [] },
 };
 const LS = 'aap:coupon-calc';
-const load = (): St => { try { const o = JSON.parse(localStorage.getItem(LS) ?? 'null') as Partial<St> | null; return o ? { ...DEFAULT, ...o, split: { ...DEFAULT.split, ...o.split }, tier: { ...DEFAULT.tier, ...o.tier }, price: { ...DEFAULT.price, ...o.price, fees: { ...DEFAULT.price.fees, ...o.price?.fees } }, calc: { ...DEFAULT.calc, ...o.calc } } : DEFAULT; } catch { return DEFAULT; } };
+const load = (): St => { try { const o = JSON.parse(localStorage.getItem(LS) ?? 'null') as Partial<St> | null; return o ? { ...DEFAULT, ...o, split: { ...DEFAULT.split, ...o.split }, tier: { ...DEFAULT.tier, ...o.tier }, price: { ...DEFAULT.price, ...o.price, fees: { ...DEFAULT.price.fees, ...o.price?.fees } }, baht: { ...DEFAULT.baht, ...o.baht }, calc: { ...DEFAULT.calc, ...o.calc } } : DEFAULT; } catch { return DEFAULT; } };
 
 /** + − × ÷ ( ) % only — nothing else is ever evaluated */
 function evalExpr(expr: string): number | null {
@@ -129,6 +134,23 @@ export function CouponCalc() {
     return chans.map((c) => { const p = Math.ceil(st.cost / Math.max(0.01, 1 - c.f - m)); const fee = p * c.f; return { ...c, price: p, fee, profit: p - fee - st.cost, profitC: (p - st.coupon) * (1 - c.f) - st.cost }; });
   }, [s.price]);
 
+  // ลดเป็นบาท → %: profit is counted AT THE SALE with the full cost. Money the supplier gives back comes later,
+  // so it never turns a losing sale into "not a loss". The platform rounds the new price up to a whole baht.
+  const baht = useMemo(() => {
+    const st = s.baht, cost = st.cost, price = st.price, fee = st.fee / 100, minB = st.minB;
+    const want = st.mode === 'cut' ? st.off : st.sup;
+    const at = (d: number) => { const p = Math.ceil(price * (1 - d / 100) - 1e-9), fe = p * fee, pr = p - cost - fe; return { d, p, cut: price - p, fe, pr, state: pr < 0 ? 'loss' as const : pr < minB - 1e-9 ? 'low' as const : 'ok' as const }; };
+    const exact = price ? (want / price) * 100 : 0;
+    const opts = [...new Set([Math.max(0, Math.floor(exact + 1e-9)), Math.min(99, Math.ceil(exact - 1e-9))])].map(at);
+    const pick = [...opts].sort((a, b) => Math.abs(a.cut - want) - Math.abs(b.cut - want) || a.cut - b.cut)[0];
+    let maxPct = 0;
+    for (let d = 0; d <= 90; d++) if (at(d).state === 'ok') maxPct = d; else if (d > 0) break;
+    const base = at(0), best = at(maxPct), okBase = base.state === 'ok';
+    const maxCut = okBase ? Math.max(0, price - Math.ceil((cost + minB) / Math.max(0.01, 1 - fee) - 1e-9)) : 0;
+    const pw = price - want, net = pw * (1 - fee), prW = net - cost;
+    return { want, exact, opts, pick, maxPct, base, best, okBase, maxCut, pw, net, prW };
+  }, [s.baht]);
+
   const calcV = evalExpr(s.calc.expr);
   const key = (k: string) => setS((c) => {
     const e = c.calc.expr;
@@ -142,6 +164,9 @@ export function CouponCalc() {
     if (s.tab === 'split') return [`กระจาย${split.pcs ? 'สินค้า' : 'คูปอง'} ${num(split.N)} ${split.unit}${s.split.off ? ` · ${money(split.budget)}` : ''}`, ...split.rows.filter((r) => r.w).sort((a, b) => b.q - a.q).map((r) => `${r.x.name}: ${num(r.q)} ${split.unit}${s.split.off ? ` (${money(r.q * s.split.off)})` : ''}`)].join('\n');
     if (s.tab === 'tier') return `ครบ ${money(s.tier.min)} ลด ${s.tier.type === 'p' ? `${s.tier.off}%` : money(s.tier.off)}\nตะกร้า ${money(s.tier.cart)} → ลูกค้าจ่าย ${money(tier.pay)} (ลดจริง ${tier.ok ? pct(tier.eff) : 'ยังไม่ถึงขั้นต่ำ'})`;
     if (s.tab === 'price') return [`ต้นทุน ${money(s.price.cost)} · กำไร ${s.price.margin}%`, ...price.map((r) => `${r.name}: ขาย ${money(r.price)} (ค่าธรรมเนียม ${pct(r.f)} · กำไร ${money(r.profit)})`)].join('\n');
+    if (s.tab === 'baht') return [`${s.baht.mode === 'cut' ? 'ลด' : 'ซัพช่วย'} ${m2(baht.want)} จากราคา ${m2(s.baht.price)} = ${baht.exact.toFixed(2)}%`,
+      `${m2(s.baht.price)} − ${m2(baht.want)} = ${m2(baht.pw)}`, `${m2(baht.pw)} − ค่าแพลตฟอร์ม ${s.baht.fee}% = ${m2(baht.net)}`, `${m2(baht.net)} − ทุน ${m2(s.baht.cost)} = ${baht.prW < 0 ? 'ขาดทุน' : 'กำไร'} ${m2(baht.prW)}`,
+      baht.okBase ? `ลดได้มากสุดที่ยังได้กำไร ${m2(s.baht.minB)}: ${baht.maxPct}% (ราคา ${m2(baht.best.p)} กำไร ${m2(baht.best.pr)})` : 'ราคาเต็มก็กำไรไม่ถึงที่ตั้ง ลดไม่ได้'].join('\n');
     return `${s.calc.expr} = ${calcV ?? '–'}`;
   };
   const copy = () => { void navigator.clipboard?.writeText(text()).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }); };
@@ -151,7 +176,7 @@ export function CouponCalc() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-3">
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5" role="tablist">
         {TABS.map((t, i) => (
           <button key={t.id} role="tab" aria-selected={s.tab === t.id} onClick={() => setS((c) => ({ ...c, tab: t.id }))} className={`rounded-xl p-3 text-left ring-1 ${s.tab === t.id ? 'bg-slate-900 text-white ring-slate-900 dark:bg-emerald-700' : 'bg-white ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:ring-slate-700'}`}>
             <span className="font-mono text-xs text-orange-500">{String(i + 1).padStart(2, '0')}</span><b className="block text-[15px] leading-tight">{t.t}</b><small className={s.tab === t.id ? 'text-white/70' : 'text-slate-500'}>{t.d}</small>
@@ -199,6 +224,18 @@ export function CouponCalc() {
             <div><span className="mb-1 block text-sm font-semibold text-slate-600">ค่าธรรมเนียมแพลตฟอร์ม (%)</span>
               <div className="grid grid-cols-3 gap-2">{Object.entries(PLAT).map(([k, p]) => <NumField key={k} label={p.name} value={s.price.fees[k] ?? 0} max={90} onChange={(v) => set('price', { fees: { ...s.price.fees, [k]: v } })} />)}</div></div>
           </>)}
+          {s.tab === 'baht' && (<>
+            <Seg value={s.baht.mode} onChange={(v) => set('baht', { mode: v })} opts={[['cut', 'ลดให้ลูกค้า (บาท → %)'], ['sup', 'ซัพช่วย (บาท) → ลดได้กี่ %']]} />
+            <p className="text-sm text-slate-500">{s.baht.mode === 'cut' ? 'ใส่เงินที่อยากลดต่อชิ้น ระบบบอกว่าต้องตั้งลดกี่ % และกำไรตอนขายเหลือเท่าไหร่' : 'ใส่เงินที่ซัพช่วยต่อชิ้น ระบบเช็คว่าถ้าลดเท่านั้นตอนขายขาดทุนไหม (เงินซัพได้คืนทีหลัง ไม่นับ) และลดได้มากสุดกี่ %'}</p>
+            {s.baht.mode === 'cut' ? <NumField label="อยากลดให้ลูกค้า (บาท / ชิ้น)" value={s.baht.off} onChange={(v) => set('baht', { off: v })} /> : <NumField label="ซัพช่วย (บาท / ชิ้น)" value={s.baht.sup} onChange={(v) => set('baht', { sup: v })} />}
+            <div className="grid grid-cols-2 gap-2">
+              <NumField label="ทุน / ชิ้น (บาท)" value={s.baht.cost} onChange={(v) => set('baht', { cost: v })} />
+              <NumField label="ราคาขายตอนนี้ (บาท)" value={s.baht.price} onChange={(v) => set('baht', { price: v })} />
+              <NumField label="ค่าแพลตฟอร์ม (%)" value={s.baht.fee} max={90} onChange={(v) => set('baht', { fee: v })} />
+              <NumField label="กำไรอย่างน้อย (บาท / ชิ้น)" value={s.baht.minB} onChange={(v) => set('baht', { minB: v })} />
+            </div>
+            <div className="flex flex-wrap gap-1 text-xs">{Object.entries(PLAT).map(([k, p]) => <button key={k} onClick={() => set('baht', { fee: s.price.fees[k] ?? 0 })} className="rounded-full px-2.5 py-1 font-bold ring-1 ring-slate-300 hover:bg-slate-50">ค่า {p.name} {s.price.fees[k] ?? 0}%</button>)}</div>
+          </>)}
           {s.tab === 'calc' && (<>
             <label className="block text-sm"><span className="mb-1 block font-semibold text-slate-600">พิมพ์สูตรได้เลย เช่น 1099*0.9 หรือ 280/2800*100</span>
               <input value={s.calc.expr} onChange={(e) => set('calc', { expr: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') key('='); }} autoComplete="off" className={inp} /></label>
@@ -245,6 +282,31 @@ export function CouponCalc() {
               <div key={r.id} className="space-y-1"><div className="flex items-center justify-between gap-2 text-sm"><span className="flex items-center gap-1.5 font-bold"><i className="h-2.5 w-2.5 rounded-full" style={{ background: r.color }} />{r.name}<span className="rounded bg-slate-100 px-1.5 text-xs font-normal">ค่าธรรมเนียม {pct(r.f)}</span></span>
                 <span className="text-right tabular-nums"><b>{money(r.price)}</b><small className="block text-xs text-slate-500">กำไร {money(r.profit)}{s.price.coupon ? ` · ใช้โค้ด ${money(r.profitC)}` : ''}</small></span></div>
                 <Bar v={r.price / maxP} color={r.color} /></div>))}</div>
+          </>)}
+          {s.tab === 'baht' && (<>
+            <div className="rounded-xl bg-slate-900 p-4 text-center text-white">
+              <span className="block text-sm text-slate-300">{s.baht.mode === 'cut' ? 'อยากลดให้ลูกค้า' : 'ซัพช่วย (ลดเท่าที่ซัพช่วย)'} {m2(baht.want)} จากราคา {m2(s.baht.price)}</span>
+              <b className="text-4xl tabular-nums text-orange-400">{baht.exact.toFixed(2)}%</b>
+              <span className="block text-xs text-slate-400">ค่าจริง · ในแพลตฟอร์มตั้งได้เป็นจำนวนเต็ม เลือกด้านล่าง</span>
+            </div>
+            <div className="space-y-1.5">{baht.opts.map((o) => (
+              <div key={o.d} className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg p-3 ring-1 ${o === baht.pick ? 'ring-2 ring-slate-900 dark:ring-emerald-500' : 'ring-slate-200'}`}>
+                <b className="text-2xl tabular-nums">{o.d}%</b>
+                <span className="text-sm">ลดจริง <b className="tabular-nums">{money(o.cut)}</b> · ราคาขาย <b className="tabular-nums">{money(o.p)}</b> · กำไรตอนขาย <b className={`tabular-nums ${o.pr < 0 ? 'text-red-600' : ''}`}>{m2(o.pr)}</b></span>
+                <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-bold ${o.state === 'loss' ? 'bg-red-100 text-red-700' : o.state === 'low' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{o.state === 'loss' ? 'ขาดทุน' : o.state === 'low' ? `กำไรไม่ถึง ${money(s.baht.minB)}` : 'กำไรตามเป้า'}</span>
+              </div>))}</div>
+            <div className="rounded-lg bg-slate-50 p-3 text-sm leading-7 dark:bg-slate-800">
+              <span className="block text-xs font-semibold text-slate-500">วิธีคิด (ตอนขาย ยังไม่นับเงินซัพคืน)</span>
+              {m2(s.baht.price)} − {m2(baht.want)} = <b>{m2(baht.pw)}</b> <small className="text-slate-500">(ราคาขาย)</small><br />
+              {m2(baht.pw)} − ค่าแพลตฟอร์ม {s.baht.fee}% = <b>{m2(baht.net)}</b> <small className="text-slate-500">(เงินที่ได้รับ)</small><br />
+              {m2(baht.net)} − ทุน {m2(s.baht.cost)} = <b className={baht.prW < 0 ? 'text-red-600' : 'text-emerald-700'}>{baht.prW < 0 ? 'ขาดทุน ' : 'กำไร '}{m2(baht.prW)}</b>
+            </div>
+            {baht.okBase
+              ? <Stat hero l={`ลดได้มากสุดที่ยังได้กำไรอย่างน้อย ${money(s.baht.minB)} (ไม่นับเงินซัพ)`} v={<>{baht.maxPct}% <small className="text-sm font-semibold">ลด {money(baht.best.cut)} · ราคา {money(baht.best.p)} · กำไร {m2(baht.best.pr)}</small></>} />
+              : <Stat warn l="ราคาเต็มก็ยังกำไรไม่ถึงที่ตั้ง" v={`ไม่ลด กำไร ${m2(baht.base.pr)} · ลดไม่ได้`} />}
+            {baht.okBase && <p className="text-xs text-slate-500">ถ้าลดเป็นบาท ลดได้ถึง {money(baht.maxCut)} ต่อชิ้น</p>}
+            {s.baht.mode === 'sup' && s.baht.sup > 0 && <p className="text-xs text-slate-500">หลังซัพคืน {money(s.baht.sup)} (ตัวเลือกใกล้ที่สุด) กำไรรวม {m2(baht.pick.pr + s.baht.sup)} · แต่ตอนขายต้องไม่ขาดทุน จึงดูกำไรตอนขายเป็นหลัก</p>}
+            <p className="text-xs text-slate-500">ราคาขายปัดขึ้นเป็นบาทเต็มเหมือนที่ Shopee คำนวณ · หักค่าแพลตฟอร์มจากราคาขายครั้งเดียว · กำไรตอนขาย = ราคาขาย − ค่าแพลตฟอร์ม − ทุนเต็ม</p>
           </>)}
           {s.tab === 'calc' && (<>
             <div className="rounded-xl bg-slate-900 p-4 text-right text-white"><span className="block min-h-5 break-all text-sm text-slate-400">{s.calc.expr || '0'}</span><b className="text-3xl tabular-nums">{calcV == null ? '–' : nf.format(calcV)}</b></div>
