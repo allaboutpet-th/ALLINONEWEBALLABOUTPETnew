@@ -35,21 +35,35 @@ function isoOf(v: unknown): string | null {
   return `${y > 2400 ? y - 543 : y}-${pad(m[2])}-${pad(m[1])}`;
 }
 
-/** "จุฬา_111269.XLS" → { branch: 'จุฬา', date: '2026-12-11' } */
-export function nameInfo(fileName: string): { branch: string; date: string } | null {
-  const m = /^(.+?)[_\-\s](\d{2})(\d{2})(\d{2}|\d{4})(?:\D.*)?\.(xls|xlsx)$/i.exec(fileName.trim());
+/** "จุฬา_111269.XLS" → { branch: 'จุฬา', from: '2026-12-11', to: '2026-12-11' } · "เอกมัย_01-141269.xlsx" / "แฟชั่น_01_141269.xlsx" → 1–14 Dec 2026 */
+export function nameInfo(fileName: string): { branch: string; from: string; to: string } | null {
+  const n = fileName.trim();
+  const year = (t: string) => { let y = Number(t); if (t.length === 2) y += 2500; return y > 2400 ? y - 543 : y; };
+  const ok = (d: number, mo: number) => mo >= 1 && mo <= 12 && d >= 1 && d <= 31;
+  const r = /^(.+?)[_\s](\d{1,2})[-_](\d{2})(\d{2})(\d{2}|\d{4})(?:\D.*)?\.(xls|xlsx)$/i.exec(n);
+  if (r) {
+    const y = year(r[5]), mo = Number(r[4]), d1 = Number(r[2]), d2 = Number(r[3]);
+    if (!ok(d1, mo) || !ok(d2, mo) || d1 > d2) return null;
+    return { branch: r[1].trim(), from: `${y}-${pad(mo)}-${pad(d1)}`, to: `${y}-${pad(mo)}-${pad(d2)}` };
+  }
+  const m = /^(.+?)[_\-\s](\d{2})(\d{2})(\d{2}|\d{4})(?:\D.*)?\.(xls|xlsx)$/i.exec(n);
   if (!m) return null;
-  let y = Number(m[4]);
-  if (m[4].length === 2) y += 2500;
-  if (y > 2400) y -= 543;
-  const mo = Number(m[3]), d = Number(m[2]);
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  return { branch: m[1].trim(), date: `${y}-${pad(mo)}-${pad(d)}` };
+  const y = year(m[4]), mo = Number(m[3]), d = Number(m[2]);
+  if (!ok(d, mo)) return null;
+  const day = `${y}-${pad(mo)}-${pad(d)}`;
+  return { branch: m[1].trim(), from: day, to: day };
 }
 
 const filled = (r: unknown[]) => r.filter((c) => String(c ?? '').trim() !== '');
 
-export async function readPosFile(file: File): Promise<PosFile> {
+type Bucket = { items: Map<string, PosRow & { set: Set<string> }>; bills: Set<string>; net: number; voucher: number; billDisc: number; payments: Record<string, number> };
+const bucket = (): Bucket => ({ items: new Map(), bills: new Set(), net: 0, voucher: 0, billDisc: 0, payments: {} });
+
+/**
+ * One entry per sale day in the file. A one-day file uses the day in its name;
+ * a range file (สาขา_01-141269) is split by the sale date of each bill.
+ */
+export async function readPosFile(file: File): Promise<PosFile[]> {
   const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', raw: true });
   const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, blankrows: false, defval: '', raw: true });
   const head = rows.slice(0, 14).map((r) => r.join(' ')).join(' ');
@@ -57,67 +71,63 @@ export async function readPosFile(file: File): Promise<PosFile> {
     throw new Error('ไม่ใช่ไฟล์ขายหน้าร้าน (ต้องเป็นรายงานขายจากเครื่องขายหน้าร้าน)');
   }
   const info = nameInfo(file.name);
-  const warnings: string[] = [];
-  const items = new Map<string, PosRow & { set: Set<string> }>();
-  const add = (code: string, name: string, unit: string, qty: number, amount: number, bill: string) => {
+  const fileWarn: string[] = [];
+  const days = new Map<string, Bucket>();
+  const day = (d: string) => { let b = days.get(d); if (!b) { b = bucket(); days.set(d, b); } return b; };
+  const add = (b: Bucket, code: string, name: string, unit: string, qty: number, amount: number, bill: string) => {
     const k = code || name;
-    const it = items.get(k) ?? { id: k, name, unit, qty: 0, amount: 0, bills: 0, set: new Set<string>() };
+    const it = b.items.get(k) ?? { id: k, name, unit, qty: 0, amount: 0, bills: 0, set: new Set<string>() };
     it.qty += qty; it.amount += amount; it.name = name || it.name; it.unit = unit && unit !== '-' ? unit : it.unit;
     if (bill) it.set.add(bill);
-    items.set(k, it);
+    b.items.set(k, it);
   };
-  const s: PosSummary = { system: 'A', gross: 0, discount: 0, net: 0, bills: 0, cancelled: 0, payments: {}, branchLabel: '', fileTotal: null, parsedTotal: 0 };
-  let date: string | null = null;
-  const bills = new Set<string>();
+  const tot = { gross: 0, discount: 0, cancelled: 0, fileTotal: null as number | null, payments: {} as Record<string, number>, branchLabel: '' };
+  let system: 'A' | 'B' = 'A';
 
   const h = rows.findIndex((r) => r.some((c) => String(c).includes('วันที่ขาย')) && r.some((c) => String(c).includes('บิล')));
   if (h >= 0) {
     const hd = rows[h].map((c) => String(c).trim());
     const col = (re: RegExp) => hd.findIndex((c) => re.test(c));
     const C = { date: col(/วันที่ขาย/), bill: col(/บิล/), code: col(/รหัสสินค้า/), name: col(/ชื่อสินค้า/), qty: col(/^จำนวน/), unit: col(/หน่วย/), total: col(/^รวม/) };
-    let bill = '', voucher = 0, billDisc = 0;
+    let bill = '', cur = '';
     for (const r of rows.slice(h + 1)) {
       const name = String(r[C.name] ?? '').trim(), code = String(r[C.code] ?? '').trim();
       if (!name && !code) {
         const f = filled(r);
         if (f.length < 2) continue;
         const label = String(f[0]).trim(), v = f[f.length - 1];
-        if (/^ยอดขายสุทธิ/.test(label)) s.fileTotal = num(v);
-        else if (/^ยอดขาย/.test(label)) s.gross = num(v);
-        else if (/^ส่วนลด/.test(label)) s.discount = num(v);
-        else if (/ยกเลิก/.test(label)) s.cancelled = num(String(v).replace(/[^\d]/g, ''));
-        else if (isNum(v)) s.payments[label] = num(v);
+        if (/^ยอดขายสุทธิ/.test(label)) tot.fileTotal = num(v);
+        else if (/^ยอดขาย/.test(label)) tot.gross = num(v);
+        else if (/^ส่วนลด/.test(label)) tot.discount = num(v);
+        else if (/ยกเลิก/.test(label)) tot.cancelled = num(String(v).replace(/[^\d]/g, ''));
+        else if (isNum(v)) tot.payments[label] = num(v);
         continue;
       }
       if (String(r[C.bill] ?? '').trim()) bill = String(r[C.bill]).trim();
-      date ??= isoOf(r[C.date]);
-      bills.add(bill);
+      cur = isoOf(r[C.date]) ?? cur;
+      const b = day(cur || info?.from || '');
+      b.bills.add(bill);
       const amount = num(r[C.total]), qty = num(r[C.qty]);
-      if (amount < 0) { if (code === '-' || /ส่วนลดบิล/.test(name)) billDisc += -amount; else voucher += -amount; continue; }
-      add(code, name, String(r[C.unit] ?? '').trim(), qty, amount, bill);
+      if (amount < 0) { if (code === '-' || /ส่วนลดบิล/.test(name)) b.billDisc += -amount; else b.voucher += -amount; continue; }
+      add(b, code, name, String(r[C.unit] ?? '').trim(), qty, amount, bill);
     }
-    const sumItems = [...items.values()].reduce((t, i) => t + i.amount, 0);
-    if (s.gross && Math.abs(s.gross - sumItems) > 1) warnings.push(`ยอดสินค้ารวม ${sumItems.toLocaleString('th-TH')} ไม่ตรงกับยอดขายในไฟล์ ${s.gross.toLocaleString('th-TH')}`);
-    s.gross ||= sumItems;
-    s.discount ||= billDisc;
-    s.parsedTotal = sumItems - s.discount;
-    s.net = s.fileTotal ?? s.parsedTotal;
-    if (voucher) s.payments['Voucher (บรรทัด VCH)'] = voucher;
   } else {
-    s.system = 'B';
-    let bill = '', net = 0;
+    system = 'B';
+    let bill = '', cur = '';
     for (const r of rows) {
       const v = filled(r);
       if (v.length < 2) continue;
       const first = String(v[0]).trim();
-      if (/^สาขา/.test(first)) { s.branchLabel = String(v[1]).trim(); continue; }
+      if (/^สาขา/.test(first)) { tot.branchLabel = String(v[1]).trim(); continue; }
       const d = isoOf(v[0]);
       if (d && v.length >= 4 && /\d/.test(String(v[1])) && /[A-Za-z]/.test(String(v[1]))) {
-        date ??= d; bill = String(v[1]).trim(); bills.add(bill);
+        cur = d; bill = String(v[1]).trim();
+        const b = day(cur);
+        b.bills.add(bill);
         const e = num(v[v.length - 1]);
-        net += e;
+        b.net += e;
         const pay = v.find((c, i) => i > 1 && !isNum(c));
-        if (pay) s.payments[String(pay)] = (s.payments[String(pay)] ?? 0) + e;
+        if (pay) b.payments[String(pay)] = (b.payments[String(pay)] ?? 0) + e;
         continue;
       }
       if (v.some((c) => /รวมทั้งสิ้น/.test(String(c)))) continue; // its figures are counts, not money
@@ -126,15 +136,47 @@ export async function readPosFile(file: File): Promise<PosFile> {
       if (!rest.length || !isNum(rest[0])) continue;
       const qty = num(rest[0]), more = rest.slice(1);
       const unit = more.length && !isNum(more[0]) ? String(more.shift()).trim() : '';
-      add(code, name, unit, qty, more.length ? num(more[more.length - 1]) : 0, bill);
+      add(day(cur), code, name, unit, qty, more.length ? num(more[more.length - 1]) : 0, bill);
     }
-    const sumItems = [...items.values()].reduce((t, i) => t + i.amount, 0);
-    s.gross = sumItems; s.net = net; s.discount = Math.max(0, sumItems - net); s.parsedTotal = net;
-    if (!items.size && bills.size) warnings.push('ไม่พบรายการสินค้าในไฟล์นี้ ได้แค่ยอดกับบิล ลองเช็คว่าเลือกไฟล์ถูกตัว');
   }
-  s.bills = [...bills].filter(Boolean).length;
-  if (s.fileTotal != null && Math.abs(s.fileTotal - s.parsedTotal) > 1) warnings.push(`ยอดที่อ่านได้ ${s.parsedTotal.toLocaleString('th-TH')} ไม่ตรงกับยอดรวมในไฟล์ ${s.fileTotal.toLocaleString('th-TH')}`);
-  if (info && date && info.date !== date) warnings.push(`วันที่ในชื่อไฟล์ (${info.date}) ไม่ตรงกับในไฟล์ (${date}) ใช้วันที่จากชื่อไฟล์`);
-  const out = [...items.values()].map(({ set, ...x }) => ({ ...x, bills: set.size, qty: Math.round(x.qty * 1e3) / 1e3, amount: Math.round(x.amount * 100) / 100 }));
-  return { fileName: file.name, branch: info?.branch ?? (s.branchLabel || 'หน้าร้าน'), date: info?.date ?? date, rows: out, summary: s, warnings };
+
+  // A one-day file is filed under the day in its name (as the coupon web does).
+  const single = info && info.from === info.to;
+  if (single && days.size === 1) {
+    const [only] = days.keys();
+    if (only && only !== info.from) fileWarn.push(`วันที่ในชื่อไฟล์ (${info.from}) ไม่ตรงกับในไฟล์ (${only}) ใช้วันที่จากชื่อไฟล์`);
+    const b = days.get(only)!; days.clear(); days.set(info.from, b);
+  }
+  if (info && !single) {
+    const out = [...days.keys()].filter((d) => d < info.from || d > info.to);
+    if (out.length) fileWarn.push(`มีบิลนอกช่วงในชื่อไฟล์ (${out.join(', ')})`);
+  }
+
+  const list = [...days.entries()].filter(([d]) => d).sort(([a], [b]) => a.localeCompare(b));
+  const res: PosFile[] = list.map(([date, b]) => {
+    const warnings: string[] = [];
+    const sumItems = [...b.items.values()].reduce((t, i) => t + i.amount, 0);
+    const s: PosSummary = { system, gross: sumItems, discount: 0, net: 0, bills: [...b.bills].filter(Boolean).length, cancelled: 0, payments: { ...b.payments }, branchLabel: tot.branchLabel, fileTotal: null, parsedTotal: 0 };
+    if (system === 'A') {
+      s.discount = b.billDisc; s.parsedTotal = sumItems - b.billDisc; s.net = s.parsedTotal;
+      if (b.voucher) s.payments['Voucher (บรรทัด VCH)'] = b.voucher;
+      if (list.length === 1) { // the totals at the bottom belong to this one day
+        if (tot.gross && Math.abs(tot.gross - sumItems) > 1) warnings.push(`ยอดสินค้ารวม ${sumItems.toLocaleString('th-TH')} ไม่ตรงกับยอดขายในไฟล์ ${tot.gross.toLocaleString('th-TH')}`);
+        s.gross = tot.gross || sumItems; s.discount = tot.discount || b.billDisc; s.parsedTotal = sumItems - s.discount;
+        s.fileTotal = tot.fileTotal; s.net = tot.fileTotal ?? s.parsedTotal; s.cancelled = tot.cancelled;
+        s.payments = { ...tot.payments, ...(b.voucher ? { 'Voucher (บรรทัด VCH)': b.voucher } : {}) };
+      }
+    } else {
+      s.net = b.net; s.parsedTotal = b.net; s.discount = Math.max(0, sumItems - b.net);
+      if (!b.items.size && b.bills.size) warnings.push('ไม่พบรายการสินค้าในไฟล์นี้ ได้แค่ยอดกับบิล ลองเช็คว่าเลือกไฟล์ถูกตัว');
+    }
+    const rowsOut = [...b.items.values()].map(({ set, ...x }) => ({ ...x, bills: set.size, qty: Math.round(x.qty * 1e3) / 1e3, amount: Math.round(x.amount * 100) / 100 }));
+    return { fileName: file.name, branch: info?.branch ?? (tot.branchLabel || 'หน้าร้าน'), date, rows: rowsOut, summary: s, warnings };
+  });
+  // whole-file check for a range file: the days together must equal the file's net
+  const total = res.reduce((t, d) => t + d.summary.net, 0);
+  if (res.length > 1 && tot.fileTotal != null && Math.abs(tot.fileTotal - total) > 1) fileWarn.push(`รวมทุกวัน ${total.toLocaleString('th-TH')} ไม่ตรงกับยอดขายสุทธิในไฟล์ ${tot.fileTotal.toLocaleString('th-TH')}`);
+  if (res[0]) res[0].warnings.unshift(...fileWarn);
+  if (!res.length) throw new Error('ไม่พบบิลในไฟล์นี้');
+  return res;
 }

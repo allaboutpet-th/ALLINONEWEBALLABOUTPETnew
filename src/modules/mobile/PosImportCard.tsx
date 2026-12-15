@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileUp, Undo2, TriangleAlert, CheckCircle2, X } from 'lucide-react';
+import { FileUp, Undo2, TriangleAlert, CheckCircle2, X, ChevronDown, CalendarRange } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { readPosFile, type PosFile } from './posImport';
 import { loose, recentPos, savePos, undoPos, type PosUndo } from './posSave';
 import { baht } from './lib';
 
-type Item = { p: PosFile; branchId: string; date: string; guessed: boolean; err?: string; done?: boolean };
+type Item = { days: PosFile[]; branchId: string; date: string; guessed: boolean; open?: boolean; err?: string; done?: boolean };
 const thDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+const thRange = (a: string, b: string) => (a === b ? thDate(a) : `${Number(a.slice(8))}–${thDate(b)}`);
+const tot = (it: Item) => ({ net: it.days.reduce((t, d) => t + d.summary.net, 0), bills: it.days.reduce((t, d) => t + d.summary.bills, 0), items: it.days.reduce((t, d) => t + d.rows.length, 0) });
 
 /**
  * นำเข้าไฟล์ขายหน้าร้าน: pick the POS day files (name = สาขา_วันเดือนปี), check branch and day, save.
@@ -36,9 +38,9 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
     const out: Item[] = [];
     for (const f of [...files]) {
       try {
-        const p = await readPosFile(f);
-        const b = matchBranch(p.branch);
-        out.push({ p, branchId: b?.id ?? fallbackBranch ?? '', date: p.date ?? '', guessed: !b });
+        const days = await readPosFile(f);
+        const b = matchBranch(days[0].branch);
+        out.push({ days, branchId: b?.id ?? fallbackBranch ?? '', date: days[0].date ?? '', guessed: !b });
       } catch (e) {
         setMsg({ ok: false, text: `${f.name}: ${e instanceof Error ? e.message : 'อ่านไฟล์ไม่ได้'}` });
       }
@@ -57,8 +59,10 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
       const b = active.find((x) => x.id === it.branchId);
       if (!b || !it.date) { next[i] = { ...it, err: 'เลือกสาขาและวันที่ก่อน' }; continue; }
       try {
-        const auto = matchBranch(it.p.branch);
-        await savePos(it.p, { branchId: b.id, branchName: b.name, couponName: auto?.id === b.id ? it.p.branch : b.name, date: it.date, userId: user.id, userName: profile?.full_name ?? '' });
+        const auto = matchBranch(it.days[0].branch);
+        // one-day file: the day picked on screen · several days: each day as in the file
+        const days = it.days.length === 1 ? [{ p: it.days[0], date: it.date }] : it.days.map((p) => ({ p, date: p.date! }));
+        await savePos(days, { branchId: b.id, branchName: b.name, couponName: auto?.id === b.id ? it.days[0].branch : b.name, userId: user.id, userName: profile?.full_name ?? '' });
         next[i] = { ...it, done: true, err: undefined }; ok++;
       } catch (e) {
         next[i] = { ...it, err: e instanceof Error ? e.message : 'บันทึกไม่สำเร็จ' };
@@ -71,7 +75,7 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
   };
 
   const undo = async (u: PosUndo) => {
-    if (!window.confirm(`ย้อนการนำเข้า ${u.fileName}?\nยอดของสาขา ${u.branchName} วันที่ ${thDate(u.date)} จะกลับเป็นเหมือนก่อนนำเข้า (ทั้งบันทึกยอดขายและเว็บคุมคูปอง)`)) return;
+    if (!window.confirm(`ย้อนการนำเข้า ${u.fileName}?\nยอดของสาขา ${u.branchName} ${u.days.length > 1 ? `${u.days.length} วัน (${thRange(u.from, u.to)})` : `วันที่ ${thDate(u.from)}`} จะกลับเป็นเหมือนก่อนนำเข้า (ทั้งบันทึกยอดขายและเว็บคุมคูปอง)`)) return;
     setUndoing(u.id); setMsg(null);
     try { await undoPos(u, user?.id ?? null); setMsg({ ok: true, text: `ย้อนแล้ว: ${u.fileName}` }); onSaved(); await loadRecent(); }
     catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : 'ย้อนไม่สำเร็จ' }); }
@@ -80,14 +84,18 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
   // only the newest import of a branch+day can be taken back (an older one would undo the newer file)
   const latest = new Set<string>();
   const seen = new Set<string>();
-  for (const u of recent) { const k = `${u.branchId}|${u.date}`; if (!seen.has(k)) { seen.add(k); latest.add(u.id); } }
+  for (const u of recent) {
+    const ks = u.days.map((d) => `${u.branchId}|${d.date}`);
+    if (!ks.some((k) => seen.has(k))) latest.add(u.id);
+    ks.forEach((k) => seen.add(k));
+  }
 
   return (
     <section className="m-card mt-5 space-y-3 p-4">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-[19px] font-semibold">นำเข้าไฟล์ขายหน้าร้าน</h2>
-          <p className="text-sm text-[var(--ink-3)]">ชื่อไฟล์บอกสาขาและวัน เช่น จุฬา_111269.XLS · แฟชั่น_141269.xlsx</p>
+          <p className="text-sm text-[var(--ink-3)]">ชื่อไฟล์บอกสาขาและวัน เช่น จุฬา_111269.XLS · แฟชั่น_141269.xlsx · หลายวัน: เอกมัย_01-141269.xlsx</p>
         </div>
         <button type="button" onClick={() => input.current?.click()} className="m-btn inline-flex h-11 shrink-0 items-center gap-2 px-4 text-[15px]">
           <FileUp size={18} />เลือกไฟล์
@@ -98,9 +106,10 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
       {items.length > 0 && (
         <div className="space-y-2">
           {items.map((it, i) => (
-            <div key={`${it.p.fileName}-${i}`} className="rounded-2xl bg-[var(--bg)] p-3">
+            <div key={`${it.days[0].fileName}-${i}`} className="rounded-2xl bg-[var(--bg)] p-3">
               <div className="flex items-start justify-between gap-2">
-                <p className="min-w-0 flex-1 truncate text-sm font-semibold">{it.p.fileName}</p>
+                <p className="min-w-0 flex-1 truncate text-sm font-semibold">{it.days[0].fileName}</p>
+                {it.days.length > 1 && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--brand-50)] px-2 py-0.5 text-xs font-bold text-[var(--brand-600)]"><CalendarRange size={13} />นำเข้าหลายวัน · {it.days.length} วัน</span>}
                 <button type="button" onClick={() => setItems((x) => x.filter((_, k) => k !== i))} aria-label="เอาไฟล์นี้ออก" className="text-[var(--ink-3)]"><X size={18} /></button>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
@@ -109,22 +118,44 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
                   <option value="">เลือกสาขา</option>
                   {active.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
-                <input type="date" value={it.date} onChange={(e) => setItems((x) => x.map((y, k) => (k === i ? { ...y, date: e.target.value } : y)))} className="m-input !h-10 !py-0 text-sm" aria-label="วันที่ขาย" />
+                {it.days.length === 1
+                  ? <input type="date" value={it.date} onChange={(e) => setItems((x) => x.map((y, k) => (k === i ? { ...y, date: e.target.value } : y)))} className="m-input !h-10 !py-0 text-sm" aria-label="วันที่ขาย" />
+                  : <span className="m-input !flex !h-10 items-center !py-0 text-sm">{thRange(it.days[0].date!, it.days[it.days.length - 1].date!)}</span>}
               </div>
               <p className="mt-2 text-sm text-[var(--ink-2)]">
-                <b className="num text-[var(--ink)]">{baht(it.p.summary.net)}</b> · {it.p.summary.bills} บิล · {it.p.rows.length} สินค้า
-                {Object.keys(it.p.summary.payments).length > 0 && <> · {Object.entries(it.p.summary.payments).map(([k, v]) => `${k} ${baht(v)}`).join(' · ')}</>}
+                <b className="num text-[var(--ink)]">{baht(tot(it).net)}</b> · {tot(it).bills} บิล · {tot(it).items} สินค้า
+                {it.days.length === 1 && Object.keys(it.days[0].summary.payments).length > 0 && <> · {Object.entries(it.days[0].summary.payments).map(([k, v]) => `${k} ${baht(v)}`).join(' · ')}</>}
               </p>
-              {it.guessed && <p className="mt-1 text-xs text-amber-700">หาสาขา “{it.p.branch}” จากชื่อไฟล์ไม่เจอ เช็คสาขาก่อนบันทึก</p>}
-              {it.p.warnings.map((w) => <p key={w} className="mt-1 flex items-start gap-1 text-xs text-amber-700"><TriangleAlert size={14} className="mt-px shrink-0" />{w}</p>)}
+              {it.days.length > 1 && (
+                <>
+                  <button type="button" onClick={() => setItems((x) => x.map((y, k) => (k === i ? { ...y, open: !y.open } : y)))} className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-[var(--link)]">
+                    ยอดรายวัน <ChevronDown size={16} className={it.open ? 'rotate-180' : ''} />
+                  </button>
+                  {it.open && (
+                    <table className="mt-1 w-full text-sm">
+                      <tbody>
+                        {it.days.map((d) => (
+                          <tr key={d.date} className="border-b border-[var(--line)] last:border-0">
+                            <td className="py-1">{thDate(d.date!)}</td>
+                            <td className="num py-1 text-right">{d.summary.bills} บิล</td>
+                            <td className="num py-1 text-right font-semibold">{baht(d.summary.net)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </>
+              )}
+              {it.guessed && <p className="mt-1 text-xs text-amber-700">หาสาขา “{it.days[0].branch}” จากชื่อไฟล์ไม่เจอ เช็คสาขาก่อนบันทึก</p>}
+              {it.days.flatMap((d) => d.warnings).map((w) => <p key={w} className="mt-1 flex items-start gap-1 text-xs text-amber-700"><TriangleAlert size={14} className="mt-px shrink-0" />{w}</p>)}
               {it.err && <p className="mt-1 text-xs text-[var(--danger)]">{it.err}</p>}
             </div>
           ))}
           <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => void saveAll()} className="m-btn h-11 flex-1 text-[15px]">{busy ? 'กำลังนำเข้า…' : `บันทึก ${items.length} ไฟล์`}</button>
+            <button type="button" disabled={busy} onClick={() => void saveAll()} className="m-btn h-11 flex-1 text-[15px]">{busy ? 'กำลังนำเข้า…' : `บันทึก ${items.length} ไฟล์ (${items.reduce((t, x) => t + x.days.length, 0)} วัน)`}</button>
             <button type="button" disabled={busy} onClick={() => setItems([])} className="h-11 rounded-full px-4 text-[15px] font-semibold text-[var(--ink-2)] ring-1 ring-[var(--line)]">ยกเลิก</button>
           </div>
-          <p className="text-xs text-[var(--ink-3)]">บันทึกเป็นยอด “หน้าร้าน” ของวันนั้น (ยอด LINE ที่บันทึกไว้แล้วยังอยู่) และส่งเข้าเว็บคุมคูปองหัวข้อยอดขายหน้าร้าน · ไฟล์วันเดิมซ้ำจะแทนของเดิม</p>
+          <p className="text-xs text-[var(--ink-3)]">บันทึกเป็นยอด “หน้าร้าน” ของวันนั้น (ยอด LINE ที่บันทึกไว้แล้วยังอยู่) และส่งเข้าเว็บคุมคูปองหัวข้อยอดขายหน้าร้าน · ไฟล์วันเดิมซ้ำจะแทนของเดิม · ไฟล์หลายวันแยกลงทีละวันตามวันที่ในบิล</p>
         </div>
       )}
 
@@ -140,7 +171,7 @@ export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: str
           {recent.slice(0, 10).map((u) => (
             <div key={u.id} className="flex items-center gap-2 border-b border-[var(--line)] py-2 text-sm last:border-0">
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold">{u.branchName} · {thDate(u.date)} · <span className="num">{baht(u.amount)}</span></span>
+                <span className="block truncate font-semibold">{u.branchName} · {thRange(u.from, u.to)}{u.days.length > 1 ? ` (${u.days.length} วัน)` : ''} · <span className="num">{baht(u.amount)}</span></span>
                 <span className="block truncate text-xs text-[var(--ink-3)]">{u.fileName} · {new Date(u.at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{u.by ? ` · ${u.by}` : ''}</span>
               </span>
               {latest.has(u.id) && (
