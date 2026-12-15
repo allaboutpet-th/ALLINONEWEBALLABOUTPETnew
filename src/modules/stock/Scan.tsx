@@ -97,7 +97,6 @@ export function Scan() {
           })}
         </div>
       </div>
-      {branch && <ScanPanel branch={branch} />}
       {open.map((k) => {
         const [b, c] = k.split(':');
         return <div key={k} hidden={k !== key}><Counter id={k} n={Number(c)} branch={b} label={countersFor(nameOf(b))[Number(c) - 1] ?? ''} active={k === key} report={report} /></div>;
