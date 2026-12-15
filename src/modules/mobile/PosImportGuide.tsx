@@ -4,12 +4,18 @@ import { useNav } from '@/components/mobile/Layout';
 
 const IMG = '/guide/pos';
 
-/** A marked screenshot: numbers in the picture match the numbered notes next to it. */
-function Shot({ src, alt, wide }: { src: string; alt: string; wide?: boolean }) {
-  return (
-    <a href={`${IMG}/${src}`} target="_blank" rel="noreferrer" className={`block overflow-hidden rounded-2xl ring-1 ring-[var(--line)] ${wide ? '' : 'mx-auto max-w-[420px]'}`}>
+/** A marked screenshot, phone picture on small screens and computer picture on wide ones; numbers match the notes. */
+function Shot({ name, alt }: { name: string; alt: string }) {
+  const img = (src: string, cls: string) => (
+    <a href={`${IMG}/${src}`} target="_blank" rel="noreferrer" className={`overflow-hidden rounded-2xl ring-1 ring-[var(--line)] ${cls}`}>
       <img src={`${IMG}/${src}`} alt={alt} loading="lazy" className="block h-auto w-full" />
     </a>
+  );
+  return (
+    <>
+      {img(`${name}-mobile.jpg`, 'mx-auto block max-w-[420px] lg:hidden')}
+      {img(`${name}-desktop.jpg`, 'hidden lg:block')}
+    </>
   );
 }
 
@@ -29,10 +35,8 @@ function Step({ n, title, children, shot }: { n: number; title: string; children
         <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[17px] text-white" style={{ background: 'var(--brand-grad)' }}>{n}</span>
         {title}
       </h2>
-      <div className={`mt-3 gap-5 ${shot ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-start' : ''}`}>
-        <div className="space-y-2 text-[15px] leading-relaxed text-[var(--ink-2)]">{children}</div>
-        {shot && <div className="mt-3 space-y-3 lg:mt-0">{shot}</div>}
-      </div>
+      <div className="mt-3 space-y-2 text-[15px] leading-relaxed text-[var(--ink-2)]">{children}</div>
+      {shot && <div className="mt-4">{shot}</div>}
     </section>
   );
 }
@@ -54,7 +58,7 @@ export function PosImportGuidePage() {
   );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-4 pb-10 pt-4">
+    <div className="mx-auto max-w-4xl space-y-4 px-4 pb-10 pt-4">
       {backBtn}
       <header>
         <h1 className="text-[26px] font-bold leading-tight lg:text-[30px]">คู่มือนำเข้าไฟล์ขายหน้าร้าน</h1>
@@ -87,17 +91,18 @@ export function PosImportGuidePage() {
       <Step
         n={2}
         title="เปิดหน้าบันทึกยอดขาย แล้วหากล่องนำเข้าไฟล์"
-        shot={<><Shot src="g1-mobile.jpg" alt="หน้าบันทึกยอดขายบนมือถือ" /><Shot src="g1-desktop.jpg" alt="หน้าบันทึกยอดขายบนคอม" wide /></>}
+        shot={<Shot name="g1" alt="หน้าบันทึกยอดขาย" />}
       >
         <ol className="space-y-2">
           <Mark n={1}>มือถือ: กดแท็บ <b>ยอดขาย</b> ด้านล่าง · คอม: กดเมนู <b>ยอดขาย</b> ด้านซ้าย</Mark>
-          <Mark n={2}>เลื่อนลงใต้ช่องบันทึกยอด จะเจอกล่อง <b>นำเข้าไฟล์ขายหน้าร้าน</b></Mark>
-          <Mark n={3}>ลิงก์ <b>คู่มือ</b> ในกล่องนี้ เปิดหน้านี้ได้ทุกเมื่อ</Mark>
+          <Mark n={2}>ปุ่ม <b>คู่มือ</b> มุมขวาบน เปิดหน้านี้ได้ทุกคน ทุกเมื่อ</Mark>
+          <Mark n={3}>เลื่อนลงใต้ช่องบันทึกยอด จะเจอกล่อง <b>นำเข้าไฟล์ขายหน้าร้าน</b></Mark>
+          <Mark n={4}>ในกล่องก็มีลิงก์ <b>คู่มือ</b> เหมือนกัน</Mark>
         </ol>
-        <Tip>กล่องนี้เห็นเฉพาะคนที่มีสิทธิ์ยอดขายแบบเต็ม</Tip>
+        <Tip>กล่องนำเข้าไฟล์เห็นเฉพาะคนที่มีสิทธิ์ยอดขายแบบเต็ม ถ้าไม่เห็นกล่อง ให้แจ้งแอดมินเปิดสิทธิ์</Tip>
       </Step>
 
-      <Step n={3} title="กด “เลือกไฟล์”" shot={<Shot src="g2-pick.jpg" alt="ปุ่มเลือกไฟล์" />}>
+      <Step n={3} title="กด “เลือกไฟล์”" shot={<Shot name="g2" alt="ปุ่มเลือกไฟล์" />}>
         <ol className="space-y-2">
           <Mark n={1}>กดปุ่ม <b>เลือกไฟล์</b> แล้วเลือกไฟล์ยอดขาย</Mark>
         </ol>
@@ -108,7 +113,7 @@ export function PosImportGuidePage() {
         </ul>
       </Step>
 
-      <Step n={4} title="ตรวจไฟล์ 1 วัน ก่อนบันทึก" shot={<Shot src="g3-one-day.jpg" alt="ตรวจไฟล์ 1 วัน" />}>
+      <Step n={4} title="ตรวจไฟล์ 1 วัน ก่อนบันทึก" shot={<Shot name="g3" alt="ตรวจไฟล์ 1 วัน" />}>
         <ol className="space-y-2">
           <Mark n={1}><b>ชื่อไฟล์</b> ที่เลือกมา</Mark>
           <Mark n={2}><b>สาขา</b> เว็บเลือกให้จากชื่อไฟล์ ถ้าผิดกดเปลี่ยนได้</Mark>
@@ -118,7 +123,7 @@ export function PosImportGuidePage() {
         </ol>
       </Step>
 
-      <Step n={5} title="ไฟล์หลายวัน (นำเข้าหลายวัน)" shot={<Shot src="g4-multi.jpg" alt="ไฟล์หลายวัน" />}>
+      <Step n={5} title="ไฟล์หลายวัน (นำเข้าหลายวัน)" shot={<Shot name="g4" alt="ไฟล์หลายวัน" />}>
         <ol className="space-y-2">
           <Mark n={1}>ป้าย <b>นำเข้าหลายวัน · 14 วัน</b> บอกว่าไฟล์นี้มีกี่วัน</Mark>
           <Mark n={2}><b>ช่วงวันที่</b> อ่านจากชื่อไฟล์ (แก้ไม่ได้ ถ้าผิดให้แก้ชื่อไฟล์แล้วเลือกใหม่)</Mark>
@@ -127,7 +132,7 @@ export function PosImportGuidePage() {
         </ol>
       </Step>
 
-      <Step n={6} title="ถ้ากรอบสาขาเป็นสีเหลือง" shot={<Shot src="g5-guess.jpg" alt="หาสาขาไม่เจอ" />}>
+      <Step n={6} title="ถ้ากรอบสาขาเป็นสีเหลือง" shot={<Shot name="g5" alt="หาสาขาไม่เจอ" />}>
         <ol className="space-y-2">
           <Mark n={1}>กรอบสาขาเป็น <b>สีเหลือง</b> = หาสาขาจากชื่อไฟล์ไม่เจอ เว็บใส่สาขาที่เลือกไว้ด้านบนให้ก่อน</Mark>
           <Mark n={2}>อ่านข้อความสีเหลือง แล้ว <b>เลือกสาขาให้ถูก</b> ก่อนกดบันทึก</Mark>
@@ -135,7 +140,7 @@ export function PosImportGuidePage() {
         <Tip warn>ข้อความสีเหลืองอื่น ๆ เช่น “วันที่ในไฟล์ไม่ตรงกับชื่อไฟล์” หรือ “มีบิลนอกช่วงวัน” ให้เช็คชื่อไฟล์ก่อนบันทึก</Tip>
       </Step>
 
-      <Step n={7} title="กดบันทึก" shot={<Shot src="g6-save.jpg" alt="ปุ่มบันทึก" />}>
+      <Step n={7} title="กดบันทึก" shot={<Shot name="g6" alt="ปุ่มบันทึก" />}>
         <ol className="space-y-2">
           <Mark n={1}>กด <b>บันทึก … ไฟล์ (… วัน)</b> บันทึกทุกไฟล์ที่เลือกในครั้งเดียว</Mark>
           <Mark n={2}><b>ยกเลิก</b> = ล้างไฟล์ที่เลือกทั้งหมด ยังไม่บันทึกอะไร</Mark>
@@ -148,7 +153,7 @@ export function PosImportGuidePage() {
         <Tip>นำเข้าไฟล์วันเดิมซ้ำ จะแทนยอดเดิมของวันนั้น ไม่บวกเพิ่ม</Tip>
       </Step>
 
-      <Step n={8} title="บันทึกเสร็จ / นำเข้าผิด กดย้อน" shot={<Shot src="g7-done.jpg" alt="บันทึกเสร็จและปุ่มย้อน" />}>
+      <Step n={8} title="บันทึกเสร็จ / นำเข้าผิด กดย้อน" shot={<Shot name="g7" alt="บันทึกเสร็จและปุ่มย้อน" />}>
         <ol className="space-y-2">
           <Mark n={1}>ขึ้นข้อความ <b>สีเขียว</b> = บันทึกเรียบร้อย</Mark>
           <Mark n={2}>รายการ <b>นำเข้าล่าสุด</b> บอกสาขา · วัน · ยอด · ชื่อไฟล์ · เวลา · คนนำเข้า</Mark>

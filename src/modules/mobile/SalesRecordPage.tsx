@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Store, ChevronDown, ChevronLeft, ChevronRight, Check, Receipt, Clock, Calendar, CheckCircle2 } from 'lucide-react';
+import { Store, ChevronDown, ChevronLeft, ChevronRight, Check, Receipt, Clock, Calendar, CheckCircle2, BookOpen } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useNav } from '@/components/mobile/Layout';
 import { Chips, PillBars, Segmented, Sheet, Spinner } from '@/components/mobile/ui';
@@ -72,9 +72,14 @@ export function SalesRecordPage() {
 
   return (
     <div className="px-4 safe-top">
-      <header className="pb-5 pt-6">
-        <h1 className="text-[30px] font-bold leading-tight">บันทึกยอดขาย</h1>
-        <p className="mt-1 text-[16px] text-[var(--ink-2)]">บันทึกยอดหน้าร้านประจำวันของคุณ</p>
+      <header className="flex items-start justify-between gap-3 pb-5 pt-6">
+        <div>
+          <h1 className="text-[30px] font-bold leading-tight">บันทึกยอดขาย</h1>
+          <p className="mt-1 text-[16px] text-[var(--ink-2)]">บันทึกยอดหน้าร้านประจำวันของคุณ</p>
+        </div>
+        <button type="button" onClick={() => go('sales-import-guide')} className="m-btn-ghost mt-1 inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-[var(--link)]">
+          <BookOpen size={17} />คู่มือ
+        </button>
       </header>
 
       {/* Branch banner */}
