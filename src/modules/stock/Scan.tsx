@@ -9,7 +9,6 @@ import { IN_CHANNELS, OUT_CHANNELS, channelsFor, countersFor, type Channel } fro
 import { NegCallout } from './scan/NegCallout';
 import { ScanHistory } from './scan/ScanHistory';
 import { useNotes } from './notes';
-import { ScanPanel } from './picklist/ScanPanel';
 import { SHEET_CANCEL, useSheetSyncState } from './scan/sheetSync';
 import { NEG_BLOCKED, scanActivity, applyParts, costOf, loadSheetUrls, postSheet, putIn, reverse, saveSheetUrls, takeOut, unitPrice, type Mode, type Part } from './scan/scanDb';
 
