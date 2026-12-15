@@ -56,6 +56,8 @@ export function RoutineSheet() {
   const { user, profile, access, hasRole } = useAuth();
   const today = bangkokToday();
   const canManage = access.my_day === 'full' || hasRole(['owner', 'super_admin', 'admin', 'manager']);
+  // only senior roles see other people's lists; everyone else sees their own tasks (and ones for everybody)
+  const senior = hasRole(['owner', 'super_admin', 'admin', 'manager']);
   const [ym, setYm] = useState(today.slice(0, 7));
   const [view, setView] = useState<'day' | 'month'>(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 'day' : 'month'));
   const [day, setDay] = useState(today);
@@ -98,7 +100,11 @@ export function RoutineSheet() {
   const nameOf = useCallback((id: string | null) => people.find((p) => p.id === id)?.full_name ?? '', [people]);
   const done = useMemo(() => new Map(checks.map((c) => [`${c.task_id}|${c.check_date}`, c])), [checks]);
 
-  const visible = useMemo(() => tasks.filter((t) => who === 'all' || (who === 'mine' ? t.assignee_id === user?.id || !t.assignee_id : t.assignee_id === who)), [tasks, who, user?.id]);
+  const visible = useMemo(() => tasks.filter((t) => {
+    const mine = t.assignee_id === user?.id || !t.assignee_id;
+    if (!senior) return mine;
+    return who === 'all' || (who === 'mine' ? mine : t.assignee_id === who);
+  }), [tasks, who, user?.id, senior]);
   const groups = useMemo(() => {
     const out: { name: string; items: Task[] }[] = [];
     for (const t of visible) {
@@ -191,11 +197,11 @@ export function RoutineSheet() {
               <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className={`h-8 rounded-md px-3 text-sm font-bold ${view === k ? 'bg-emerald-700 text-white' : 'text-slate-600 dark:text-slate-300'}`}>{l}</button>
             ))}
           </div>
-          <select aria-label="กรองตามคน" value={who} onChange={(e) => setWho(e.target.value)} className="h-9 rounded-lg border-0 bg-white px-2 text-sm font-semibold ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-600">
+          {senior && <select aria-label="กรองตามคน" value={who} onChange={(e) => setWho(e.target.value)} className="h-9 rounded-lg border-0 bg-white px-2 text-sm font-semibold ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-600">
             <option value="all">ทุกคน</option>
             <option value="mine">ของฉัน</option>
             {people.filter((p) => p.id !== user?.id).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
-          </select>
+          </select>}
           {canManage && !missing && (
             <button onClick={() => { setMsg(null); setDraft(BLANK(today, user?.id ?? null)); }} className="ml-auto inline-flex h-9 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-sm font-bold text-white"><Plus size={15} />เพิ่มงาน</button>
           )}
