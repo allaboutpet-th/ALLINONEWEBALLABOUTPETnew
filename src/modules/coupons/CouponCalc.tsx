@@ -31,7 +31,7 @@ interface St {
   split: { mode: 'n' | 'budget' | 'pcs'; n: number; budget: number; pcs: number; off: number; min: number; wa: number; wb: number; wc: number; scope: string; tiers: Record<string, Tier> };
   tier: { min: number; type: 'b' | 'p'; off: number; cart: number };
   price: { cost: number; margin: number; coupon: number; fees: Record<string, number> };
-  baht: { mode: 'cut' | 'sup'; off: number; sup: number; cost: number; price: number; fee: number; minB: number };
+  baht: { mode: 'cut' | 'sup'; off: number; sup: number; cost: number; price: number; fee: number; minB: number; tryPct?: number | null };
   calc: { expr: string; hist: { e: string; v: number }[] };
 }
 const DEFAULT: St = {
@@ -75,7 +75,7 @@ function NumField({ label, value, onChange, min = 0, max }: { label: string; val
     onChange(v);
   };
   return (
-    <label className="block text-sm"><span className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">{label}</span>
+    <label className="block text-sm">{label && <span className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">{label}</span>}
       <input type="text" inputMode="decimal" autoComplete="off" value={txt} onFocus={(e) => e.currentTarget.select()} onChange={(e) => change(e.target.value)} className={inp} /></label>
   );
 }
@@ -148,7 +148,9 @@ export function CouponCalc() {
     const base = at(0), best = at(maxPct), okBase = base.state === 'ok';
     const maxCut = okBase ? Math.max(0, price - Math.ceil((cost + minB) / Math.max(0.01, 1 - fee) - 1e-9)) : 0;
     const pw = price - want, net = pw * (1 - fee), prW = net - cost;
-    return { want, exact, opts, pick, maxPct, base, best, okBase, maxCut, pw, net, prW };
+    // the % the person tries by hand (starts at the nearest option; − / + to cut more or less)
+    const tryD = Math.max(0, Math.min(99, st.tryPct ?? pick.d)), mine = at(tryD);
+    return { want, exact, opts, pick, maxPct, base, best, okBase, maxCut, pw, net, prW, tryD, mine };
   }, [s.baht]);
 
   const calcV = evalExpr(s.calc.expr);
@@ -166,6 +168,7 @@ export function CouponCalc() {
     if (s.tab === 'price') return [`ต้นทุน ${money(s.price.cost)} · กำไร ${s.price.margin}%`, ...price.map((r) => `${r.name}: ขาย ${money(r.price)} (ค่าธรรมเนียม ${pct(r.f)} · กำไร ${money(r.profit)})`)].join('\n');
     if (s.tab === 'baht') return [`${s.baht.mode === 'cut' ? 'ลด' : 'ซัพช่วย'} ${m2(baht.want)} จากราคา ${m2(s.baht.price)} = ${baht.exact.toFixed(2)}%`,
       `${m2(s.baht.price)} − ${m2(baht.want)} = ${m2(baht.pw)}`, `${m2(baht.pw)} − ค่าแพลตฟอร์ม ${s.baht.fee}% = ${m2(baht.net)}`, `${m2(baht.net)} − ทุน ${m2(s.baht.cost)} = ${baht.prW < 0 ? 'ขาดทุน' : 'กำไร'} ${m2(baht.prW)}`,
+      `ถ้าตั้ง ${baht.tryD}%: ราคา ${m2(baht.mine.p)} ${baht.mine.pr < 0 ? 'ขาดทุน' : 'กำไร'} ${m2(baht.mine.pr)}`,
       baht.okBase ? `ลดได้มากสุดที่ยังได้กำไร ${m2(s.baht.minB)}: ${baht.maxPct}% (ราคา ${m2(baht.best.p)} กำไร ${m2(baht.best.pr)})` : 'ราคาเต็มก็กำไรไม่ถึงที่ตั้ง ลดไม่ได้'].join('\n');
     return `${s.calc.expr} = ${calcV ?? '–'}`;
   };
@@ -227,7 +230,7 @@ export function CouponCalc() {
           {s.tab === 'baht' && (<>
             <Seg value={s.baht.mode} onChange={(v) => set('baht', { mode: v })} opts={[['cut', 'ลดให้ลูกค้า (บาท → %)'], ['sup', 'ซัพช่วย (บาท) → ลดได้กี่ %']]} />
             <p className="text-sm text-slate-500">{s.baht.mode === 'cut' ? 'ใส่เงินที่อยากลดต่อชิ้น ระบบบอกว่าต้องตั้งลดกี่ % และกำไรตอนขายเหลือเท่าไหร่' : 'ใส่เงินที่ซัพช่วยต่อชิ้น ระบบเช็คว่าถ้าลดเท่านั้นตอนขายขาดทุนไหม (เงินซัพได้คืนทีหลัง ไม่นับ) และลดได้มากสุดกี่ %'}</p>
-            {s.baht.mode === 'cut' ? <NumField label="อยากลดให้ลูกค้า (บาท / ชิ้น)" value={s.baht.off} onChange={(v) => set('baht', { off: v })} /> : <NumField label="ซัพช่วย (บาท / ชิ้น)" value={s.baht.sup} onChange={(v) => set('baht', { sup: v })} />}
+            {s.baht.mode === 'cut' ? <NumField label="อยากลดให้ลูกค้า (บาท / ชิ้น)" value={s.baht.off} onChange={(v) => set('baht', { off: v, tryPct: null })} /> : <NumField label="ซัพช่วย (บาท / ชิ้น)" value={s.baht.sup} onChange={(v) => set('baht', { sup: v, tryPct: null })} />}
             <div className="grid grid-cols-2 gap-2">
               <NumField label="ทุน / ชิ้น (บาท)" value={s.baht.cost} onChange={(v) => set('baht', { cost: v })} />
               <NumField label="ราคาขายตอนนี้ (บาท)" value={s.baht.price} onChange={(v) => set('baht', { price: v })} />
@@ -295,6 +298,23 @@ export function CouponCalc() {
                 <span className="text-sm">ลดจริง <b className="tabular-nums">{money(o.cut)}</b> · ราคาขาย <b className="tabular-nums">{money(o.p)}</b> · กำไรตอนขาย <b className={`tabular-nums ${o.pr < 0 ? 'text-red-600' : ''}`}>{m2(o.pr)}</b></span>
                 <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-bold ${o.state === 'loss' ? 'bg-red-100 text-red-700' : o.state === 'low' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{o.state === 'loss' ? 'ขาดทุน' : o.state === 'low' ? `กำไรไม่ถึง ${money(s.baht.minB)}` : 'กำไรตามเป้า'}</span>
               </div>))}</div>
+            <div className={`rounded-lg p-3 ring-2 ${baht.mine.state === 'loss' ? 'ring-red-300' : baht.mine.state === 'low' ? 'ring-amber-300' : 'ring-emerald-300'}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold">ลองตั้ง % เอง</span>
+                <div className="flex items-center gap-1">
+                  <button aria-label="ลดน้อยลง 1%" onClick={() => set('baht', { tryPct: Math.max(0, baht.tryD - 1) })} className="h-10 w-10 rounded-lg bg-slate-100 text-xl font-black active:scale-95 dark:bg-slate-800">−</button>
+                  <div className="w-20"><NumField label="" value={baht.tryD} max={99} onChange={(v) => set('baht', { tryPct: Math.round(v) })} /></div>
+                  <button aria-label="ลดเพิ่ม 1%" onClick={() => set('baht', { tryPct: Math.min(99, baht.tryD + 1) })} className="h-10 w-10 rounded-lg bg-slate-100 text-xl font-black active:scale-95 dark:bg-slate-800">+</button>
+                  <span className="text-lg font-bold">%</span>
+                </div>
+                {s.baht.tryPct != null && <button onClick={() => set('baht', { tryPct: null })} className="text-xs font-bold text-slate-500 underline">กลับไปค่าใกล้ที่สุด</button>}
+                <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-bold ${baht.mine.state === 'loss' ? 'bg-red-100 text-red-700' : baht.mine.state === 'low' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{baht.mine.state === 'loss' ? 'ขาดทุน' : baht.mine.state === 'low' ? `กำไรไม่ถึง ${money(s.baht.minB)}` : 'กำไรตามเป้า'}</span>
+              </div>
+              <p className="mt-2 text-sm leading-7">
+                ตั้ง {baht.tryD}% → ลดจริง <b>{money(baht.mine.cut)}</b> · ราคาขาย <b>{money(baht.mine.p)}</b><br />
+                {m2(baht.mine.p)} − ค่าแพลตฟอร์ม {s.baht.fee}% = <b>{m2(baht.mine.p - baht.mine.fe)}</b> − ทุน {m2(s.baht.cost)} = <b className={baht.mine.pr < 0 ? 'text-red-600' : 'text-emerald-700'}>{baht.mine.pr < 0 ? 'ขาดทุน ' : 'กำไร '}{m2(baht.mine.pr)}</b>
+              </p>
+            </div>
             <div className="rounded-lg bg-slate-50 p-3 text-sm leading-7 dark:bg-slate-800">
               <span className="block text-xs font-semibold text-slate-500">วิธีคิด (ตอนขาย ยังไม่นับเงินซัพคืน)</span>
               {m2(s.baht.price)} − {m2(baht.want)} = <b>{m2(baht.pw)}</b> <small className="text-slate-500">(ราคาขาย)</small><br />
