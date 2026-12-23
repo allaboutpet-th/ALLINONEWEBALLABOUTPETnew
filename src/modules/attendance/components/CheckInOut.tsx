@@ -81,17 +81,16 @@ export function CheckInOut({ onRecorded }: CheckInProps) {
 
   const loadToday = useCallback(async () => {
     if (!user) return;
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    // Today's record = the latest check-in of today (Bangkok day), the same one the time-fix dialog edits.
     const { data } = await supabase
       .from('attendance')
       .select('*')
       .eq('user_id', user.id)
-      .gte('created_at', todayStart.toISOString())
-      .order('created_at', { ascending: false })
+      .gte('check_in_at', `${toBangkokDate(new Date())}T00:00:00+07:00`)
+      .order('check_in_at', { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (data) setTodayRecord(data as AttendanceRecord);
+    setTodayRecord((data as AttendanceRecord) ?? null);
   }, [user]);
 
   useEffect(() => {
