@@ -15,7 +15,7 @@ const dmy = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00`).toLocaleDateSt
 export function Loans() {
   const { user, access, hasRole } = useAuth();
   const canApprove = access.salary === 'full';
-  const isAdmin = hasRole(['owner', 'super_admin', 'admin']);
+  const isAdmin = hasRole(['owner', 'super_admin']);
   const [loans, setLoans] = useState<L[]>([]);
   const [inst, setInst] = useState<Record<string, LoanInstallment[]>>({});
   const [profiles, setProfiles] = useState<Profile[]>([]);

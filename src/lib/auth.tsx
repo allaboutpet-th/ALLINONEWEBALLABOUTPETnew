@@ -53,9 +53,11 @@ const STORAGE_KEY_BRANCH = 'aap:active_branch';
 
 /** Everyone approved can open everything, except the money / admin pages (salary, users, system settings). */
 const ADMIN_ONLY: ModuleKey[] = ['salary', 'user_management', 'system_settings'];
-function computeAccess(isActive: boolean, isAdmin: boolean): Record<ModuleKey, AccessLevel> {
+function computeAccess(isActive: boolean, isAdmin: boolean, isTop = false): Record<ModuleKey, AccessLevel> {
   const result = {} as Record<ModuleKey, AccessLevel>;
   for (const key of ALL_MODULE_KEYS) result[key] = !isActive ? 'none' : ADMIN_ONLY.includes(key) && !isAdmin ? 'none' : 'full';
+  // Pay data: only owner / super admin see everybody's; an admin sees just their own ("view" opens the personal page).
+  if (isActive && isAdmin && !isTop) result.salary = 'view';
   return result;
 }
 
@@ -169,7 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const access = useMemo<Record<ModuleKey, AccessLevel>>(
-    () => computeAccess(profile?.status === 'active', roles.some((r) => r.key === 'owner' || r.key === 'super_admin' || r.key === 'admin')),
+    () => computeAccess(profile?.status === 'active', roles.some((r) => r.key === 'owner' || r.key === 'super_admin' || r.key === 'admin'), roles.some((r) => r.key === 'owner' || r.key === 'super_admin')),
     [roles, profile?.status],
   );
 

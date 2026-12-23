@@ -13,7 +13,7 @@ type TabKey = 'overview' | 'advances' | 'loans';
 export function Salary() {
   const { access, hasRole } = useAuth();
   // Full access runs payroll for everyone; anyone else only ever sees their own pay.
-  const admin = access.salary === 'full' || hasRole(['owner', 'super_admin']);
+  const admin = hasRole(['owner', 'super_admin']);
   const tabs: { key: TabKey; label: string }[] = [
     { key: 'overview', label: admin ? 'เงินเดือนทีม' : 'เงินเดือนของฉัน' },
     { key: 'advances', label: 'เบิกล่วงหน้า' },

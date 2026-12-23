@@ -17,7 +17,7 @@ const dmy = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00`).toLocaleDateSt
 export function Advances() {
   const { user, access, hasRole, profile: me } = useAuth();
   const canApprove = access.salary === 'full';
-  const isAdmin = hasRole(['owner', 'super_admin', 'admin']);
+  const isAdmin = hasRole(['owner', 'super_admin']);
   const [list, setList] = useState<Adv[]>([]);
   const [inst, setInst] = useState<Record<string, AdvanceInstallment[]>>({});
   const [profiles, setProfiles] = useState<Profile[]>([]);
