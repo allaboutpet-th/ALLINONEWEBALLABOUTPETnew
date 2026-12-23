@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, CalendarDays, Clock, LogIn, LogOut, PenLine, Search, UserRound } from 'lucide-react';
+import { Trash2, ArrowRight, CalendarDays, Clock, LogIn, LogOut, PenLine, Search, UserRound } from 'lucide-react';
 import { Avatar, Button, Modal } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -70,6 +70,18 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
     return m;
   }, [recs]);
   const rec = byDay.get(day) ?? null;
+  /** Other rows of the same day (duplicates); the one shown above is the latest check-in. */
+  const dups = recs.filter((r) => r.check_in_at && toBangkokDate(new Date(r.check_in_at)) === day && r.id !== rec?.id);
+  const [delId, setDelId] = useState('');
+  const removeDup = async (r: Rec) => {
+    if (!window.confirm(`ลบรายการซ้ำ เข้า ${hm(r.check_in_at)} · ออก ${hm(r.check_out_at) || 'ยังไม่ออก'} ?`)) return;
+    setDelId(r.id); setErr('');
+    const { error } = await supabase.from('attendance').delete().eq('id', r.id);
+    setDelId('');
+    if (error) return setErr(error.message);
+    setRecs((all) => all.filter((x) => x.id !== r.id));
+    onSaved();
+  };
 
   // Picking a day loads what is recorded for it (or sensible defaults for a new entry).
   useEffect(() => {
@@ -188,6 +200,17 @@ export function TimeFix({ userId, shifts, branches, defaultBranch, defaultShift,
               : <p className="mt-0.5 font-bold text-sky-700 dark:text-sky-300">วันนี้ยังไม่มีเวลา จะเพิ่มเป็นรายการใหม่</p>}
           </motion.div>
         </AnimatePresence>
+        {dups.length > 0 && (
+          <div className="rounded-2xl bg-amber-400/15 p-3 ring-1 ring-inset ring-amber-400/40">
+            <p className="text-xs font-bold text-amber-800 dark:text-amber-200">วันนี้มีรายการซ้ำ {dups.length} รายการ (ถูกนับในชั่วโมงทำงานด้วย) ลบอันที่ผิดได้</p>
+            {dups.map((r) => (
+              <div key={r.id} className="mt-2 flex items-center gap-2">
+                <span className="num min-w-0 flex-1 text-sm font-semibold text-[var(--ink)]">เข้า {hm(r.check_in_at)} · ออก {hm(r.check_out_at) || 'ยังไม่ออก'}</span>
+                <button type="button" disabled={!!delId} onClick={() => void removeDup(r)} className="inline-flex h-9 items-center gap-1 rounded-lg bg-[var(--danger)] px-3 text-sm font-bold text-white disabled:opacity-50"><Trash2 size={14} />{delId === r.id ? '…' : 'ลบ'}</button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* 3. New times */}
         <section>
