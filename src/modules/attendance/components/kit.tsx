@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { motion } from 'framer-motion';
+import { isBuddy } from '@/lib/branchKind';
 
 /** Shared look for the attendance tabs: same card, header, pills and buttons as History / Calendar. */
 
@@ -121,7 +122,7 @@ export function Item({ i = 0, children }: { i?: number; children: ReactNode }) {
 }
 
 /** Buddy is a partner store, not one of our branches: never listed or counted in attendance. */
-export const isBuddy = (b: { name: string }) => /บัดดี้|buddy/i.test(b.name);
+export { isBuddy };
 
 /** Pill-shaped branch picker with an "all branches" option ('' = all). */
 export function BranchSelect({ branches, value, onChange }: { branches: { id: string; name: string }[]; value: string; onChange: (id: string) => void }) {

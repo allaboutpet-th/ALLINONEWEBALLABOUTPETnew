@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
+import { isBuddy } from '@/lib/branchKind';
 /** Local calendar date YYYY-MM-DD (shops run on Thai devices, so local = Bangkok). */
 export const isoDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -16,8 +17,8 @@ export function useSalesBranch(): [string, (id: string) => void] {
     }
   });
   useEffect(() => {
-    if (!id || (branches.length > 0 && !branches.some((b) => b.id === id))) {
-      setId(activeBranch?.id || branches.find((b) => b.is_active)?.id || '');
+    if (!id || (branches.length > 0 && !branches.some((b) => b.id === id && !isBuddy(b)))) {
+      setId((activeBranch && !isBuddy(activeBranch) ? activeBranch.id : '') || branches.find((b) => b.is_active && !isBuddy(b))?.id || '');
     }
   }, [id, branches, activeBranch]);
   const set = (v: string) => {

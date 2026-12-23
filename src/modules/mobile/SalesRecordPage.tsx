@@ -10,6 +10,7 @@ import { saveSalesRecord } from '@/modules/sales/saveSalesRecord';
 import type { SalesRecord } from '@/lib/types';
 import { baht, isoDate, useSalesBranch, weekDays } from './lib';
 import { PosImportCard } from './PosImportCard';
+import { isBuddy } from '@/lib/branchKind';
 
 type Who = { full_name: string | null } | null;
 type DailySale = SalesRecord & { branches?: { name: string } | null; creator?: Who; updater?: Who };
@@ -151,7 +152,7 @@ export function SalesRecordPage() {
       <Sheet open={pickBranch} onClose={() => setPickBranch(false)} title="เลือกสาขาที่จะบันทึก">
         <p className="-mt-2 mb-3 text-sm text-[var(--ink-2)]">ระบบจะจำสาขานี้ไว้ให้บัญชีของคุณ</p>
         <div className="space-y-2">
-          {branches.filter((b) => b.is_active).map((b) => (
+          {branches.filter((b) => b.is_active && !isBuddy(b)).map((b) => (
             <button
               key={b.id}
               onClick={() => {

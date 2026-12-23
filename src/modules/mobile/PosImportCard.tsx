@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { readPosFile, type PosFile } from './posImport';
 import { loose, recentPos, savePos, undoPos, type PosUndo } from './posSave';
 import { baht } from './lib';
+import { isBuddy } from '@/lib/branchKind';
 
 type Item = { days: PosFile[]; branchId: string; date: string; guessed: boolean; open?: boolean; err?: string; done?: boolean };
 const thDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
@@ -18,7 +19,7 @@ const tot = (it: Item) => ({ net: it.days.reduce((t, d) => t + d.summary.net, 0)
 export function PosImportCard({ fallbackBranch, onSaved }: { fallbackBranch: string | null; onSaved: () => void }) {
   const { branches, user, profile } = useAuth();
   const { go } = useNav();
-  const active = branches.filter((b) => b.is_active);
+  const active = branches.filter((b) => b.is_active && !isBuddy(b));
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);

@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { Card, CardBody, Badge, Button, EmptyState, StatCard } from '@/components/ui';
 import type { SalesTarget } from '@/lib/types';
 import { bangkokToday } from '@/lib/timezone';
+import { isBuddy } from '@/lib/branchKind';
 
 export function SalesTargets() {
   const { activeBranch, branches, access } = useAuth();
@@ -115,7 +116,7 @@ export function SalesTargets() {
                   <label className="label-mono">สาขา</label>
                   <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="input-field mt-1">
                     <option value="">เลือกสาขา...</option>
-                    {branches.filter((b) => b.is_active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    {branches.filter((b) => b.is_active && !isBuddy(b)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </div>
               </div>

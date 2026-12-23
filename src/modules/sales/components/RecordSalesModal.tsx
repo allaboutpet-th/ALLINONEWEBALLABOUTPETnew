@@ -6,6 +6,7 @@ import { CustomerPhoneInput } from '@/components/customers/CustomerPhoneInput';
 import { saveSalesRecord } from '../saveSalesRecord';
 import type { SalesRecord } from '@/lib/types';
 import { bangkokToday } from '@/lib/timezone';
+import { isBuddy } from '@/lib/branchKind';
 
 interface RecordSalesModalProps {
   editRecord: SalesRecord | null;
@@ -93,7 +94,7 @@ export function RecordSalesModal({ editRecord, onClose, onSaved }: RecordSalesMo
             <label className="label-mono">สาขา</label>
             <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="input-field mt-1" disabled={!!editRecord}>
               <option value="">เลือกสาขา...</option>
-              {branches.filter((b) => b.is_active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {branches.filter((b) => b.is_active && !isBuddy(b)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </div>
           <div>
