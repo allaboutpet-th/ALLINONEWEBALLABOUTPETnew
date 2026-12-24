@@ -25,6 +25,7 @@ export function Advances() {
   const [filter, setFilter] = useState<'all' | 'pending'>('all');
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,11 +45,20 @@ export function Advances() {
   }, [user, canApprove]);
   useEffect(() => { load(); }, [load]);
 
-  const act = async (fn: PromiseLike<unknown>) => { await fn; load(); };
+  const act = async (fn: PromiseLike<{ error: { message: string } | null }>) => {
+    const { error } = await fn;
+    setMsg(error ? { ok: false, text: `ไม่สำเร็จ: ${error.message}` } : null);
+    load();
+  };
   // Installments are made on approval: staff may not insert them (RLS), and rejected requests never need them.
   const approve = async (a: Adv) => {
-    await supabase.from('advances').update({ status: 'approved', approved_by: user?.id, approved_at: new Date().toISOString() }).eq('id', a.id);
-    if (!inst[a.id]?.length) await supabase.from('advance_installments').insert(installmentRows('advance_id', a.id, a.user_id, Number(a.amount), a.installment_count || 1, a.date));
+    const up = await supabase.from('advances').update({ status: 'approved', approved_by: user?.id, approved_at: new Date().toISOString() }).eq('id', a.id);
+    if (up.error) { setMsg({ ok: false, text: `อนุมัติไม่สำเร็จ: ${up.error.message}` }); return; }
+    if (!inst[a.id]?.length) {
+      const ins = await supabase.from('advance_installments').insert(installmentRows('advance_id', a.id, a.user_id, Number(a.amount), a.installment_count || 1, a.date));
+      if (ins.error) { setMsg({ ok: false, text: `อนุมัติแล้ว แต่สร้างงวดหักไม่สำเร็จ: ${ins.error.message}` }); load(); return; }
+    }
+    setMsg({ ok: true, text: `อนุมัติแล้ว ${baht(Number(a.amount))} · ${a.profile?.full_name ?? ''}` });
     load();
   };
   const reject = (id: string) => act(supabase.from('advances').update({ status: 'rejected' }).eq('id', id));
@@ -61,6 +71,18 @@ export function Advances() {
   const live = (a: Adv) => a.status === 'approved' || a.status === 'paid';
   const owed = all.filter((i) => { const p = list.find((a) => a.id === i.advance_id); return !i.is_paid && i.status === 'pending' && !!p && live(p); }).reduce((s, i) => s + Number(i.amount), 0);
   const pendingCount = list.filter((a) => a.status === 'pending').length;
+  const schedule = useMemo(() => {
+    const byM = new Map<string, { ym: string; total: number; rows: { id: string; who: string; n: number; of: number; reason: string; amount: number; done: boolean }[] }>();
+    for (const i of all) {
+      const a = list.find((x) => x.id === i.advance_id);
+      if (!a || !(a.status === 'approved' || a.status === 'paid')) continue;
+      const ym = i.due_date.slice(0, 7), g = byM.get(ym) ?? { ym, total: 0, rows: [] };
+      g.total += Number(i.amount);
+      g.rows.push({ id: i.id, who: a.profile?.full_name ?? '—', n: i.installment_number, of: a.installment_count || 1, reason: a.reason ?? '', amount: Number(i.amount), done: i.is_paid || i.status === 'deducted' });
+      byM.set(ym, g);
+    }
+    return [...byM.values()].sort((x, y) => y.ym.localeCompare(x.ym));
+  }, [all, list]);
   const shown = filter === 'pending' ? list.filter((a) => a.status === 'pending') : list;
 
   return (
@@ -84,6 +106,29 @@ export function Advances() {
               { label: 'งวดรอหัก', value: String(all.filter((i) => !i.is_paid && i.status === 'pending').length) },
               { label: 'หักแล้ว', value: baht(all.filter((i) => i.status === 'deducted' || i.is_paid).reduce((s, i) => s + Number(i.amount), 0)) },
             ]} />
+
+          {msg && <p className={`rounded-2xl px-4 py-3 text-sm font-semibold ${msg.ok ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/12 text-red-700 dark:text-red-300'}`}>{msg.text}</p>}
+
+          {schedule.length > 0 && (
+            <section className="m-card p-4">
+              <h3 className="text-[15px] font-bold text-[var(--ink)]">ตารางหักเงินเดือน (ประวัติการหัก)</h3>
+              <p className="text-xs text-[var(--ink-3)]">แต่ละเดือนหักเท่าไร ของใคร และหักแล้วหรือยัง</p>
+              <div className="mt-2 space-y-2">
+                {schedule.map((m) => (
+                  <div key={m.ym} className="rounded-xl bg-[var(--bg)] px-3 py-2.5">
+                    <p className="flex items-center justify-between text-sm font-bold text-[var(--ink)]"><span>{monthRange(m.ym).label}</span><span className="num">{baht(m.total, 2)}</span></p>
+                    {m.rows.map((r) => (
+                      <p key={r.id} className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-2)]">
+                        <span className="min-w-0 flex-1 truncate">{canApprove ? `${r.who} · ` : ''}งวด {r.n}/{r.of}{r.reason ? ` · ${r.reason}` : ''}</span>
+                        <span className="num font-semibold">{baht(r.amount, 2)}</span>
+                        <span className={`rounded-full px-2 py-0.5 font-bold ${r.done ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-400/25 text-amber-800 dark:text-amber-200'}`}>{r.done ? 'หักแล้ว' : 'รอหัก'}</span>
+                      </p>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {shown.length === 0 ? (
             <div className="m-card py-12 text-center">
@@ -150,13 +195,13 @@ export function Advances() {
         </>
       )}
 
-      {form && <AdvanceForm canApprove={canApprove} isAdmin={isAdmin} me={me} profiles={profiles} onClose={() => setForm(false)} onSaved={() => { setForm(false); load(); }} />}
+      {form && <AdvanceForm canApprove={canApprove} isAdmin={isAdmin} me={me} profiles={profiles} onClose={() => setForm(false)} onSaved={(t) => { setForm(false); setFilter('all'); setMsg({ ok: true, text: t }); load(); }} />}
     </div>
   );
 }
 
 function AdvanceForm({ canApprove, isAdmin, me, profiles, onClose, onSaved }: {
-  canApprove: boolean; isAdmin: boolean; me: Profile | null; profiles: Profile[]; onClose: () => void; onSaved: () => void;
+  canApprove: boolean; isAdmin: boolean; me: Profile | null; profiles: Profile[]; onClose: () => void; onSaved: (text: string) => void;
 }) {
   const { user } = useAuth();
   const [who, setWho] = useState<string>(canApprove ? '' : me?.id ?? '');
@@ -208,7 +253,7 @@ function AdvanceForm({ canApprove, isAdmin, me, profiles, onClose, onSaved }: {
       if (e2) { setSaving(false); return setError(`บันทึกคำขอแล้ว แต่สร้างงวดไม่สำเร็จ: ${e2.message}`); }
     }
     setSaving(false);
-    onSaved();
+    onSaved(`บันทึกแล้ว ${baht(total)} · ${target.full_name} · ${auto ? 'อนุมัติแล้ว หักงวดละ ' + baht(total / count, 2) + ' × ' + count + ' เดือน (ดูตารางหักด้านล่าง)' : 'ส่งคำขอแล้ว รออนุมัติ'}`);
   };
 
   const firstDue = new Date(`${(daily ? [...picked].sort()[0] : drawDate) || toBangkokDate(new Date())}T12:00:00`); firstDue.setDate(1); firstDue.setMonth(firstDue.getMonth() + (sameMonth ? 0 : 1));
