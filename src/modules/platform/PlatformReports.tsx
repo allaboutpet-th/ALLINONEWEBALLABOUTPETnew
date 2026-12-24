@@ -292,6 +292,10 @@ export function PlatformReports() {
           {['', ...platforms].map((p) => (
             <button key={p || 'all'} onClick={() => setFilter(p)} className={`rounded-full px-3 py-0.5 font-bold ring-1 ring-inset ${filter === p ? 'bg-slate-800 text-white ring-slate-800' : 'text-slate-600 ring-slate-300 hover:bg-slate-100'}`}>{p || 'ทุกแพลตฟอร์ม'}</button>
           ))}
+          {(shops ?? []).some((x) => !isModern(x)) && (
+            <button onClick={() => { if (window.confirm(`เปลี่ยน Lazada / TikTok ทุกร้านในรอบ ${weekLabel(week)} เป็นตารางแบบใหม่?\nLazada เหลือ 7 ตัวชี้วัด (คะแนนเดิมที่ตรงกันคงไว้) · TikTok แทนที่ด้วยตารางตาม Seller Center`)) patch((l) => l.map((x) => (isModern(x) ? x : x.platform === 'Lazada' ? convertLazada(x) : modern(x)))); }}
+              className="rounded border border-emerald-700 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100">เปลี่ยนรอบนี้เป็นตารางแบบใหม่ทั้งหมด</button>
+          )}
           <button onClick={addShop} className="ml-auto inline-flex items-center gap-0.5 rounded border border-dashed border-slate-400 bg-white px-2 py-0.5 text-xs font-bold text-slate-600 hover:border-emerald-600 hover:text-emerald-700"><Plus size={12} />เพิ่มร้าน</button>
         </div>
       )}
