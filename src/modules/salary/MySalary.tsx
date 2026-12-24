@@ -64,7 +64,7 @@ export function MySalary() {
           )}
 
           <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr]">
-            <Panel eyebrow="แตะวันเพื่อดูเวลา" title="ปฏิทินทำงานของฉัน"><PayCalendar ym={ym} days={pay.days} /></Panel>
+            <Panel eyebrow="แตะวันเพื่อดูเวลา" title="ปฏิทินทำงานของฉัน"><PayCalendar ym={ym} days={pay.days} drawn={pay.drawn} /></Panel>
             <Panel eyebrow={pay.payType === 'daily' ? `วันละ ${baht(pay.baseRate)} · ชม.ละ ${baht(pay.hourly, 2)}` : `เดือนละ ${baht(pay.baseRate)}`} title="ที่มาของยอด">
               <Breakdown rows={payRows(pay)} net={pay.net} />
             </Panel>

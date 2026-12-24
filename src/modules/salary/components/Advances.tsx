@@ -48,7 +48,7 @@ export function Advances() {
   // Installments are made on approval: staff may not insert them (RLS), and rejected requests never need them.
   const approve = async (a: Adv) => {
     await supabase.from('advances').update({ status: 'approved', approved_by: user?.id, approved_at: new Date().toISOString() }).eq('id', a.id);
-    if (!inst[a.id]?.length) await supabase.from('advance_installments').insert(installmentRows('advance_id', a.id, a.user_id, Number(a.amount), a.installment_count || 1));
+    if (!inst[a.id]?.length) await supabase.from('advance_installments').insert(installmentRows('advance_id', a.id, a.user_id, Number(a.amount), a.installment_count || 1, a.date));
     load();
   };
   const reject = (id: string) => act(supabase.from('advances').update({ status: 'rejected' }).eq('id', id));
@@ -170,6 +170,9 @@ function AdvanceForm({ canApprove, isAdmin, me, profiles, onClose, onSaved }: {
   const [amount, setAmount] = useState('');
   const [count, setCount] = useState(1);
   const [reason, setReason] = useState('');
+  // owner / super admin recording money already given: the real draw day, and which month the first deduction falls in
+  const [drawDate, setDrawDate] = useState(() => toBangkokDate(new Date()));
+  const [sameMonth, setSameMonth] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -196,11 +199,11 @@ function AdvanceForm({ canApprove, isAdmin, me, profiles, onClose, onSaved }: {
     setSaving(true); setError('');
     const auto = isAdmin && target.id !== user.id;
     const base = { user_id: target.id, reason: reason.trim(), installment_count: count, status: auto ? 'approved' : 'pending', approved_by: auto ? user.id : null, approved_at: auto ? new Date().toISOString() : null };
-    const rows = daily ? [...picked].sort().map((d) => ({ ...base, date: d, amount: earned.get(d) ?? 0 })) : [{ ...base, date: toBangkokDate(new Date()), amount: total }];
-    const { data, error: e } = await supabase.from('advances').insert(rows).select('id, user_id, amount');
+    const rows = daily ? [...picked].sort().map((d) => ({ ...base, date: d, amount: earned.get(d) ?? 0 })) : [{ ...base, date: drawDate || toBangkokDate(new Date()), amount: total }];
+    const { data, error: e } = await supabase.from('advances').insert(rows).select('id, user_id, amount, date');
     if (e || !data) { setSaving(false); return setError(e?.message ?? 'บันทึกไม่สำเร็จ'); }
     if (auto) {
-      const insts = (data as { id: string; user_id: string; amount: number }[]).flatMap((a) => installmentRows('advance_id', a.id, a.user_id, Number(a.amount), count));
+      const insts = (data as { id: string; user_id: string; amount: number; date: string }[]).flatMap((a) => installmentRows('advance_id', a.id, a.user_id, Number(a.amount), count, a.date, sameMonth));
       const { error: e2 } = await supabase.from('advance_installments').insert(insts);
       if (e2) { setSaving(false); return setError(`บันทึกคำขอแล้ว แต่สร้างงวดไม่สำเร็จ: ${e2.message}`); }
     }
@@ -208,10 +211,10 @@ function AdvanceForm({ canApprove, isAdmin, me, profiles, onClose, onSaved }: {
     onSaved();
   };
 
-  const firstDue = new Date(); firstDue.setMonth(firstDue.getMonth() + 1);
+  const firstDue = new Date(`${(daily ? [...picked].sort()[0] : drawDate) || toBangkokDate(new Date())}T12:00:00`); firstDue.setDate(1); firstDue.setMonth(firstDue.getMonth() + (sameMonth ? 0 : 1));
   return (
     <Modal open onClose={onClose} title="ขอเบิกเงินล่วงหน้า" icon={<HandCoins size={20} />} size={daily ? 'lg' : 'md'}
-      footer={<><Button variant="tertiary" onClick={onClose}>ยกเลิก</Button><Button onClick={submit} loading={saving}>ส่งคำขอ · {baht(total)}</Button></>}>
+      footer={<><Button variant="tertiary" onClick={onClose}>ยกเลิก</Button><Button onClick={submit} loading={saving}>{canApprove && who && who !== user?.id ? 'บันทึกการเบิก' : 'ส่งคำขอ'} · {baht(total)}</Button></>}>
       <div className="space-y-4">
         {canApprove && (
           <label className="block">
@@ -246,6 +249,24 @@ function AdvanceForm({ canApprove, isAdmin, me, profiles, onClose, onSaved }: {
 
         {target && (
           <>
+            {canApprove && who && (
+              <div className="grid gap-3 rounded-2xl bg-amber-400/10 p-3 ring-1 ring-inset ring-amber-400/40 sm:grid-cols-2">
+                {!daily && (
+                  <label className="block">
+                    <span className="text-sm font-semibold text-[var(--ink-2)]">วันที่เบิกจริง</span>
+                    <input type="date" value={drawDate} max={toBangkokDate(new Date())} onChange={(e) => setDrawDate(e.target.value)} className="input-field mt-1" />
+                  </label>
+                )}
+                <label className="block">
+                  <span className="text-sm font-semibold text-[var(--ink-2)]">เริ่มหักงวดแรก</span>
+                  <select value={sameMonth ? 'same' : 'next'} onChange={(e) => setSameMonth(e.target.value === 'same')} className="input-field mt-1">
+                    <option value="next">เดือนถัดจากวันที่เบิก</option>
+                    <option value="same">เดือนเดียวกับที่เบิก</option>
+                  </select>
+                </label>
+                <p className="text-xs text-[var(--ink-3)] sm:col-span-2">หัวหน้าบันทึกเงินที่เบิกไปแล้วได้ ระบบอนุมัติให้ทันที และปฏิทินเงินเดือนของพนักงานจะขึ้นป้าย “เบิก” ในวันที่เบิก</p>
+              </div>
+            )}
             <div>
               <span className="text-sm font-semibold text-[var(--ink-2)]">ผ่อนหักกี่เดือน</span>
               <div className="mt-1 flex flex-wrap gap-2">

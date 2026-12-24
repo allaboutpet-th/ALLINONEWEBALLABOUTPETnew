@@ -124,8 +124,8 @@ const toneOf = (d?: PayDay): Tone => !d ? 'off' : d.otPending > 0 ? 'wait' : d.a
  * Month grid of one person's work days with pay per day. Tap a day for its times.
  * With `pick`, days become toggles (used to choose days for an advance).
  */
-export function PayCalendar({ ym, days, pick }: {
-  ym: string; days: PayDay[];
+export function PayCalendar({ ym, days, pick, drawn }: {
+  ym: string; days: PayDay[]; drawn?: Record<string, { amount: number; pending: boolean }>;
   pick?: { selected: Set<string>; blocked: Set<string>; onToggle: (date: string) => void };
 }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -135,6 +135,7 @@ export function PayCalendar({ ym, days, pick }: {
   const count = new Date(y, m, 0).getDate();
   const cells = [...Array(first).fill(null), ...Array.from({ length: count }, (_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`)];
   const sel = open ? byDate.get(open) : undefined;
+  const selDrawn = open ? drawn?.[open] : undefined;
 
   return (
     <div>
@@ -146,8 +147,9 @@ export function PayCalendar({ ym, days, pick }: {
           const tone = toneOf(d);
           const picked = pick?.selected.has(date);
           const blocked = pick?.blocked.has(date);
+          const dr = drawn?.[date];
           return (
-            <motion.button key={date} type="button" disabled={!!blocked || (!pick && !d)}
+            <motion.button key={date} type="button" disabled={!!blocked || (!pick && !d && !dr)}
               initial={{ opacity: 0, scale: 0.6, rotateX: -60 }} animate={{ opacity: 1, scale: 1, rotateX: 0 }}
               transition={{ delay: Math.min(i * 0.012, 0.4), duration: 0.35, ease }}
               whileHover={d || pick ? { y: -2, scale: 1.04 } : undefined} whileTap={{ scale: 0.94 }}
@@ -158,6 +160,7 @@ export function PayCalendar({ ym, days, pick }: {
               <span className="num font-bold leading-none">{Number(date.slice(8))}</span>
               {d && <span className="num mt-0.5 hidden text-[10px] font-semibold leading-none opacity-80 sm:block">{d.base > 0 ? baht(d.base) : `${d.hours.toFixed(1)}ชม.`}</span>}
               {d && <span className="absolute bottom-1 h-1 w-1 rounded-full bg-current sm:hidden" />}
+              {dr && !pick && <span title={`เบิกแล้ว ${baht(dr.amount)}`} className={`absolute right-0.5 top-0.5 rounded px-1 text-[9px] font-black leading-tight ${dr.pending ? 'bg-slate-300 text-slate-700' : 'bg-amber-400 text-amber-950'}`}>เบิก</span>}
             </motion.button>
           );
         })}
@@ -170,11 +173,12 @@ export function PayCalendar({ ym, days, pick }: {
       </div>
 
       <AnimatePresence>
-        {sel && !pick && (
-          <motion.div key={sel.date} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+        {(sel || selDrawn) && !pick && (
+          <motion.div key={open} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
             <div className="mt-3 rounded-2xl bg-[var(--bg)] p-4 ring-1 ring-inset ring-[var(--line)]">
-              <p className="font-bold text-[var(--ink)]">{new Date(`${sel.date}T00:00:00`).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+              <p className="font-bold text-[var(--ink)]">{new Date(`${open}T00:00:00`).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+              {selDrawn && <p className="mt-2 rounded-xl bg-amber-400/20 px-3 py-2 text-sm font-bold text-amber-900 dark:text-amber-200">เบิกไปแล้วในวันนี้ {baht(selDrawn.amount, 2)}{selDrawn.pending ? ' (รออนุมัติ)' : ' · ถูกหักตามงวดที่ตั้งไว้'}</p>}
+              {sel && <><div className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                 <Fact icon={<LogIn size={14} />} label="เข้า" value={formatBangkokTime(sel.att.check_in_at!)} />
                 <Fact icon={<LogOut size={14} />} label="ออก" value={sel.att.check_out_at ? formatBangkokTime(sel.att.check_out_at) : 'ไม่ได้เช็คเอาท์'} />
                 <Fact icon={<Clock size={14} />} label="ชั่วโมง" value={`${sel.hours.toFixed(2)} ชม.`} />
@@ -185,7 +189,7 @@ export function PayCalendar({ ym, days, pick }: {
                 {sel.att.early_leave_minutes > 0 && <span className="rounded-full bg-slate-500/10 px-2.5 py-1 text-[var(--ink-2)]">ออกก่อน {formatDuration(sel.att.early_leave_minutes)} · ไม่หักเงิน</span>}
                 {sel.ot > 0 && <span className="rounded-full bg-[var(--brand-50)] px-2.5 py-1 text-[var(--brand)]">OT {formatDuration(sel.att.ot_minutes)} · +{baht(sel.ot, 2)}</span>}
                 {sel.otPending > 0 && <span className="rounded-full bg-violet-500/12 px-2.5 py-1 text-violet-700 dark:text-violet-300">OT รออนุมัติ +{baht(sel.otPending, 2)} (ยังไม่นับ)</span>}
-              </div>
+              </div></>}
             </div>
           </motion.div>
         )}

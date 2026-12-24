@@ -76,7 +76,7 @@ export function SalaryDetailModal({ record: r, onClose, canEdit, onUpdated }: Pr
 
           <div className="rounded-2xl p-3 ring-1 ring-inset ring-[var(--line)] sm:p-4">
             <p className="mb-2 font-bold text-[var(--ink)]">ปฏิทินการทำงาน</p>
-            <PayCalendar ym={ym} days={pay?.days ?? []} />
+            <PayCalendar ym={ym} days={pay?.days ?? []} drawn={pay?.drawn} />
           </div>
           {pay && (
             <div className="rounded-2xl p-3 ring-1 ring-inset ring-[var(--line)] sm:p-4">

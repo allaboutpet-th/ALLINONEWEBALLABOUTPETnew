@@ -57,6 +57,8 @@ export interface PayResult extends Rates {
   loanIds: string[];
   advanceItems: Installment[];
   loanItems: Installment[];
+  /** advances taken out on each day (date → amount), for the calendar */
+  drawn?: Record<string, { amount: number; pending: boolean }>;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

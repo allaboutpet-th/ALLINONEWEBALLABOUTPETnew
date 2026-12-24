@@ -141,7 +141,7 @@ export function CalculateSalary({ periodMonth, profiles, onClose, onCalculated }
                 </div>
                 {sel.locked && <span className="flex items-center gap-1 rounded-full bg-slate-500/10 px-3 py-1 text-xs font-bold text-[var(--ink-2)]"><Lock size={12} />ล็อกแล้ว ไม่บันทึกทับ</span>}
               </div>
-              <div className="rounded-2xl p-3 ring-1 ring-inset ring-[var(--line)] sm:p-4"><PayCalendar ym={periodMonth} days={sel.pay.days} /></div>
+              <div className="rounded-2xl p-3 ring-1 ring-inset ring-[var(--line)] sm:p-4"><PayCalendar ym={periodMonth} days={sel.pay.days} drawn={sel.pay.drawn} /></div>
               {sel.pay.otPending > 0 && <p className="rounded-2xl bg-violet-500/10 p-3 text-sm text-violet-700 dark:text-violet-300">มี OT รออนุมัติ {baht(sel.pay.otPending, 2)} ยังไม่รวมในยอด อนุมัติในหน้าเข้างานก่อนแล้วคำนวณใหม่</p>}
               <div className="rounded-2xl p-4 ring-1 ring-inset ring-[var(--line)]"><Breakdown rows={payRows(sel.pay)} net={sel.pay.net} /></div>
               <div className="rounded-2xl p-4 ring-1 ring-inset ring-[var(--line)]"><p className="mb-2 font-bold text-[var(--ink)]">รายการที่โดนหัก</p><DeductionList pay={sel.pay} /></div>
