@@ -10,6 +10,7 @@ import { saveSalesRecord } from '@/modules/sales/saveSalesRecord';
 import type { SalesRecord } from '@/lib/types';
 import { baht, isoDate, useSalesBranch, weekDays } from './lib';
 import { PosImportCard } from './PosImportCard';
+import { MissingReminder } from './MissingReminder';
 import { isBuddy } from '@/lib/branchKind';
 
 type Who = { full_name: string | null } | null;
@@ -107,6 +108,7 @@ export function SalesRecordPage() {
       </motion.button>
 
       {/* Record form */}
+      <MissingReminder />
       <SaleForm branchId={branchId || null} canEdit={access.sales === 'full'} onSaved={() => setReload((r) => r + 1)} />
       {access.sales === 'full' && <PosImportCard fallbackBranch={branchId || null} onSaved={() => setReload((r) => r + 1)} />}
 

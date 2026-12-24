@@ -23,7 +23,7 @@ export interface PosUndo {
 const UNDO = 'posimport:';
 const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 /** coupon web's branch id / loose name match (f4 / jh in its code) */
-const brId = (name: string) => 'br-' + name.trim().toLowerCase().replace(/\s+/g, '-');
+export const brId = (name: string) => 'br-' + name.trim().toLowerCase().replace(/\s+/g, '-');
 export const loose = (s: string) => s.toLowerCase().replace(/[ัิ-ฺ็-๎\s.\-_]/g, '');
 
 async function getRec(store: string, key: string): Promise<Json | null> {
