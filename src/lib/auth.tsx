@@ -56,8 +56,8 @@ const ADMIN_ONLY: ModuleKey[] = ['salary', 'user_management', 'system_settings']
 function computeAccess(isActive: boolean, isAdmin: boolean, isTop = false): Record<ModuleKey, AccessLevel> {
   const result = {} as Record<ModuleKey, AccessLevel>;
   for (const key of ALL_MODULE_KEYS) result[key] = !isActive ? 'none' : ADMIN_ONLY.includes(key) && !isAdmin ? 'none' : 'full';
-  // Pay data: only owner / super admin see everybody's; an admin sees just their own ("view" opens the personal page).
-  if (isActive && isAdmin && !isTop) result.salary = 'view';
+  // Pay data: only owner / super admin see everybody's; everyone else ("view") opens just their own pay, advances and loans.
+  if (isActive) result.salary = isTop ? 'full' : 'view';
   return result;
 }
 

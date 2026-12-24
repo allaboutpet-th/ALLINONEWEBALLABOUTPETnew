@@ -8,6 +8,7 @@ import { useNav } from '@/components/mobile/Layout';
 import { isoDate, weekDays } from './lib';
 import { SalaryCard } from './SalaryCard';
 import { MissingReminder } from './MissingReminder';
+import { Notices } from './Notices';
 import { setHash } from '@/lib/hash';
 
 const DAY = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
@@ -101,7 +102,7 @@ export function HomePage() {
       {/* My salary so far this month, hidden until the owner taps the eye */}
       <div className="relative z-10 -mt-[72px] px-4">
         <SalaryCard onOpen={() => go('salary')} />
-        <div className="mt-3"><MissingReminder /></div>
+        <div className="mt-3 space-y-3"><Notices /><MissingReminder /></div>
       </div>
 
       <div className="lg:mt-2 lg:grid lg:grid-cols-[1.35fr_1fr] lg:items-start lg:gap-5">
