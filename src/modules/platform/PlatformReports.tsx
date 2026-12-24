@@ -23,13 +23,73 @@ const TH_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค
 const weekLabel = (d: string) => `${Number(d.slice(8))} ${TH_SHORT[Number(d.slice(5, 7)) - 1]} ${String(Number(d.slice(0, 4)) + 543).slice(2)}`;
 const addDays = (ymd: string, n: number) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const isPass = (c: string) => c.includes('ผ่านเกณฑ์');
-const isScore = (c: string) => /คะแนน|ที่ได้|ขาดอีก|เสนอแนว|ผ่านเกณฑ์/.test(c) && !/^คะแนนร้านค้า$/.test(c);
+const isScore = (c: string) => /คะแนน|ที่ได้|ผลล่าสุด|ขาดอีก|เสนอแนว|ผ่านเกณฑ์/.test(c) && !/^คะแนนร้านค้า$/.test(c);
 const LS = 'aap:platform';
 const missingTable = (m: string) => /platform_reports|does not exist|schema cache/i.test(m);
 const friendly = (m: string) => /failed to fetch/i.test(m) ? 'เชื่อมต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง' : missingTable(m) ? 'ยังไม่มีตาราง — ให้แอดมินรัน SQL ไฟล์ 20261213140000_platform_reports.sql ก่อน' : m;
 
+/**
+ * Current criteria of each platform's seller centre. Lazada keeps only the 7 indicators it grades; TikTok follows the
+ * seller-centre pages (overall score, the three score groups, then the delivery / service indicators with their targets).
+ * New weeks and new shops of these platforms start from these tables.
+ */
+const LAZADA: Section[] = [{
+  title: 'เกณฑ์การประเมิน', cols: ['หัวข้อตัวชี้วัด', 'เป้าหมาย', 'คะแนนรอบปัจจุบัน', 'ผ่านเกณฑ์', 'รอบการประเมิน'],
+  rows: [
+    ['อัตราการจัดส่งเร็ว', '≥70%', '', '', '4 สัปดาห์'],
+    ['คะแนนผู้ขาย (8 สัปดาห์ที่ผ่านมา)', '≥92%', '', '', '6 สัปดาห์'],
+    ['คะแนนคุณภาพสินค้า (8 สัปดาห์ที่ผ่านมา)', '≥4/5', '', '', '1 สัปดาห์'],
+    ['อัตราตอบกลับภายในวัน (30 วันที่ผ่านมา)', '≥85%', '', '', '4 สัปดาห์'],
+    ['คะแนนการเปลี่ยนนโยบาย (90 วันที่ผ่านมา)', '≤12', '', '', '4 สัปดาห์'],
+    ['จำนวนคำสั่งซื้อ (30 วันที่ผ่านมา)', '≥1', '', '', '5 สัปดาห์'],
+    ['อัตราการยกเลิก', '≤1%', '', '', '8 สัปดาห์'],
+  ],
+}];
+const TIKTOK: Section[] = [
+  { title: 'ภาพรวมคะแนนร้านค้า (เต็ม 5)', cols: ['ด้านคะแนน', 'น้ำหนัก', 'คะแนนที่ได้'], rows: [['คะแนนรวม', '', ''], ['ความพอใจในสินค้า', '70%', ''], ['โลจิสติกส์และการบริการการจัดส่ง', '15%', ''], ['บริการลูกค้า', '15%', '']] },
+  { title: 'ตัวชี้วัดหลักของแต่ละด้านคะแนน', cols: ['ด้านคะแนน', 'ตัวชี้วัด', 'ผลล่าสุด', 'เทียบเดือนก่อน'], rows: [
+    ['ความพอใจในสินค้า', 'อัตรารีวิวเชิงลบที่เกี่ยวข้องกับผู้ขาย (60 วัน)', '', ''],
+    ['', 'อัตราการคืนสินค้าและคืนเงินจากความผิดของผู้ขาย (60 วัน)', '', ''],
+    ['โลจิสติกส์และการจัดส่ง', 'อัตราการจัดส่งเร็ว (30 วัน)', '', ''],
+    ['', 'อัตราการยกเลิกที่เกิดจากความผิดของผู้ขาย (30 วัน)', '', ''],
+    ['บริการลูกค้า', 'เวลาจัดการหลังการขายของผู้ขาย (30 วัน)', '', ''],
+    ['', 'อัตราการตอบกลับภายใน 12 ชั่วโมง (30 วัน)', '', ''],
+  ] },
+  { title: 'ประสิทธิภาพตามตัวชี้วัด — การบริหารการจัดส่ง', cols: ['ตัวชี้วัด', 'ผลล่าสุด', 'เป้าหมาย', 'ผ่านเกณฑ์'], rows: [
+    ['อัตราการจัดส่งล่าช้าของการจัดส่งวันเดียวกัน', '', '≤5%', ''],
+    ['อัตราการยกเลิกจากความผิดของผู้ขาย', '', '≤7%', ''],
+    ['อัตราการจัดส่งล่าช้า', '', '≤4%', ''],
+    ['อัตราการจัดส่งเร็ว', '', '≥90%', ''],
+    ['อัตราการจัดส่งวันถัดไป', '', '≥90%', ''],
+  ] },
+  { title: 'ประสิทธิภาพตามตัวชี้วัด — การบริการ', cols: ['ตัวชี้วัด', 'ผลล่าสุด', 'เป้าหมาย', 'ผ่านเกณฑ์'], rows: [
+    ['อัตรารีวิวเชิงลบที่เกี่ยวข้องกับผู้ขาย', '', '≤0.5%', ''],
+    ['อัตรารีวิวเชิงลบที่เกี่ยวข้องกับบริการ', '', '≤0.5%', ''],
+    ['อัตราการคืนสินค้าและคืนเงิน (R&R) จากความผิดของผู้ขาย', '', '≤1.5%', ''],
+    ['อัตราการตอบกลับภายใน 12 ชั่วโมง', '', '≥85%', ''],
+    ['เวลาโต้ตอบโดยเฉลี่ย', '', '<1 ชั่วโมง', ''],
+    ['อัตราความพึงพอใจในการแชท', '', '≥70%', ''],
+  ] },
+];
+const clone = (z: Section[]): Section[] => z.map((x) => ({ ...x, cols: [...x.cols], rows: x.rows.map((r) => [...r]) }));
+/** Lazada / TikTok shops get the current criteria tables; other platforms are left as they are. */
+const modern = (s: Shop): Shop => (s.platform === 'Lazada' ? { ...s, sections: clone(LAZADA) } : s.platform === 'TikTok' ? { ...s, sections: clone(TIKTOK) } : s);
+const isModern = (s: Shop) => (s.platform === 'Lazada' ? s.sections.length === 1 && s.sections[0].rows.length === LAZADA[0].rows.length && s.sections[0].rows[0]?.[0] === LAZADA[0].rows[0][0]
+  : s.platform === 'TikTok' ? s.sections[0]?.title === TIKTOK[0].title : true);
+/** this week's Lazada numbers carried over to the new table where the indicator is the same (matched by keyword) */
+const LZ_KEYS = ['จัดส่งเร็ว', 'คะแนนร้านค้า|คะแนนผู้ขาย', 'คุณภาพ', 'ตอบกลับ', 'นโยบาย', 'จำนวนคำสั่งซื้อ', 'ยกเลิก'];
+const convertLazada = (s: Shop): Shop => {
+  const old = s.sections[0]?.rows ?? [];
+  const next = clone(LAZADA);
+  next[0].rows = next[0].rows.map((r, i) => {
+    const hit = old.find((o) => new RegExp(LZ_KEYS[i]).test(o[0] ?? '') && !/พรีออเดอร์|ตรงเวลา|ภายในวัน$/.test(i === 0 ? (o[0] ?? '') : ''));
+    return hit ? [r[0], r[1], hit[2] ?? '', hit[3] ?? '', r[4]] : r;
+  });
+  return { ...s, sections: next };
+};
+
 /** the same shops for a new week: structure and targets stay, this week's numbers / ticks / notes are emptied */
-const cleared = (shops: Shop[]): Shop[] => shops.map((s) => ({
+const cleared = (shops: Shop[]): Shop[] => shops.map((s0) => modern(s0)).map((s) => ({
   ...s, id: uid('s'),
   sections: s.sections.map((z) => z.title.includes('สรุป')
     ? { ...z, rows: [z.cols.map(() => '')] }
@@ -170,7 +230,7 @@ export function PlatformReports() {
     const name = platform ? (window.prompt('ชื่อร้าน') ?? '').trim() : '';
     if (!name) return;
     const like = (shops ?? []).find((s) => s.platform.toLowerCase() === platform.toLowerCase());
-    patch((l) => [...l, like ? cleared([{ ...like, name }])[0] : { id: uid('s'), platform, name, sections: [{ title: 'เกณฑ์การประเมิน', cols: ['หัวข้อหลัก', 'ตัวชี้วัด', 'เป้าหมาย', 'คะแนนรอบปัจจุบัน', 'ผ่านเกณฑ์'], rows: [['', '', '', '', '']] }] }]);
+    patch((l) => [...l, like ? cleared([{ ...like, name }])[0] : modern({ id: uid('s'), platform, name, sections: [{ title: 'เกณฑ์การประเมิน', cols: ['หัวข้อหลัก', 'ตัวชี้วัด', 'เป้าหมาย', 'คะแนนรอบปัจจุบัน', 'ผ่านเกณฑ์'], rows: [['', '', '', '', '']] }] })]);
     setFilter('');
   };
 
@@ -247,6 +307,7 @@ export function PlatformReports() {
                 <span className="rounded bg-white/70 px-1.5 text-xs font-black">{s.platform}</span>
                 <span className="text-[15px] font-black">ร้าน <Cell v={s.name} on={(t) => t && setShop(s.id, (x) => ({ ...x, name: t }))} /></span>
                 <span className={`rounded px-2 py-0.5 text-xs font-black ${bad ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'}`}>{bad ? `ไม่ผ่าน ${bad} ข้อ` : 'ผ่านครบ'}</span>
+                {!isModern(s) && <button onClick={() => { if (window.confirm(`เปลี่ยนตารางของร้าน ${s.name} เป็นแบบใหม่ของ ${s.platform}?\n${s.platform === 'Lazada' ? 'เหลือ 7 ตัวชี้วัด (คะแนนเดิมที่ตรงกันจะคงไว้)' : 'ตารางเดิมจะถูกแทนที่ด้วยข้อมูลตามหน้า Seller Center'}`)) setShop(s.id, (x) => (x.platform === 'Lazada' ? convertLazada(x) : modern(x))); }} className="rounded bg-white/80 px-2 py-0.5 text-xs font-bold text-emerald-800 ring-1 ring-emerald-700 hover:bg-white">ใช้ตารางแบบใหม่</button>}
                 <button title="ลบร้านนี้ออกจากรอบนี้" aria-label="ลบร้านนี้" onClick={() => { if (window.confirm(`ลบร้าน ${s.name} ออกจากรอบ ${weekLabel(week)}?`)) patch((l) => l.filter((x) => x.id !== s.id)); }} className="ml-auto rounded p-1 text-slate-600 hover:bg-white/60 hover:text-red-600"><Trash2 size={14} /></button>
               </header>
               <div className="flex flex-wrap items-start gap-x-6 gap-y-3 p-2 sm:p-3">
