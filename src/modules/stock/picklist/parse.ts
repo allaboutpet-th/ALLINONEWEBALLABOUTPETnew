@@ -407,42 +407,125 @@ function tiktokHeader(line: Line): Table | undefined {
   return expected.every((x, i) => h.includes(x) && (i === 0 || h.indexOf(x) > h.indexOf(expected[i - 1]))) ? table : undefined;
 }
 
-function parseTikTok(lines: Line[], table: Table, headerIndex: number) {
+const LONG_ID = [18, 19, 17, 20, 16];
+/**
+ * Order numbers out of the text of one product, whatever way the PDF breaks it up: one per line, several on a line, split by commas,
+ * or one number cut in two by the edge of its column. `lines` = the order text of each line, top to bottom. Empty = could not be read with certainty.
+ */
+export function readOrderIds(lines: string[]): string[] {
+  const uniq = (a: string[]) => [...new Set(a)];
+  const tokens = lines.flatMap((l) => l.split(/\D+/)).filter(Boolean);
+  if (!tokens.length) return [];
+  if (tokens.every((t) => t.length >= 16 && t.length <= 20 && t.length === tokens[0].length)) return uniq(tokens);
+  // Glue the lines together: only a separator such as a comma surely ends a number, a new line does not.
+  const parts = lines.join('').replace(/\s+/g, '').split(/\D+/).filter(Boolean);
+  for (const n of LONG_ID) if (parts.every((t) => t.length % n === 0)) return uniq(parts.flatMap((t) => t.match(new RegExp(`\\d{${n}}`, 'g'))!));
+  return tokens.every((t) => t.length >= 10 && t.length <= 25) ? uniq(tokens) : [];
+}
+
+/** Quantity and order numbers of one product, from the text of its quantity and order columns (long order text can spill over into the quantity column). */
+export function readQtyOrders(lines: { qty: string; order: string }[]): { qty: number; ids: string[]; per?: Map<string, number> } {
+  const nums: { n: number; line: number }[] = [], orders: string[] = [], marked = new Map<string, number>();
+  lines.forEach((l, line) => {
+    const m = l.qty.match(/^\s*(?:[x×]\s*)?(\d{1,3}(?:,\d{3})+|\d{1,4})(?!\d)(?:\s*(?:ชิ้น|pcs?\.?|units?))?/i);
+    if (m) nums.push({ n: Number(m[1].replace(/,/g, '')), line });
+    const text = `${m ? l.qty.slice(m[0].length) : l.qty} ${l.order}`;
+    // "5831234… x2" / "5831234… (2)": quantity written next to its order
+    orders.push(text.replace(/(\d{16,20})\s*(?:[x×*]\s*(\d{1,3})(?!\d)|\(\s*[x×]?\s*(\d{1,3})\s*\))/gi, (_all, id: string, q1?: string, q2?: string) => { marked.set(id, Number(q1 ?? q2)); return `${id},`; }));
+  });
+  const ids = readOrderIds(orders);
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+  const all = nums.map((x) => x.n);
+  if (ids.length && marked.size === ids.length && ids.every((id) => marked.has(id))) {
+    const total = sum([...marked.values()]);
+    if (!all.length || (all.length === 1 && all[0] === total)) return { qty: total, ids, per: marked };
+  }
+  if (all.length === 1) return { qty: all[0], ids };
+  // First number = total, the rest = one per order
+  if (all.length === ids.length + 1 && all[0] === sum(all.slice(1))) return { qty: all[0], ids, per: new Map(ids.map((id, i) => [id, all[i + 1]])) };
+  // One quantity per order of the same option, each on the line where its order starts
+  if (all.length > 1 && all.length === ids.length && nums.every((x, i) => ids[i].startsWith((orders[x.line].match(/\d+/)?.[0] ?? '-').slice(0, ids[i].length)))) return { qty: sum(all), ids, per: new Map(ids.map((id, i) => [id, all[i]])) };
+  return { qty: 0, ids };
+}
+
+interface TikTokPage { rows: RawRow[]; issues: string[]; anchors: (Anchor | undefined)[]; seen: number; bad: number }
+
+function readTikTok(lines: Line[], table: Table, headerIndex: number, next: Line[], split: 'top' | 'middle'): TikTokPage {
   const rows: RawRow[] = [], issues: string[] = [], anchors: (Anchor | undefined)[] = [];
   const numCol = table.fields.find((f) => f.heading === 'no'), nameCol = table.fields.find((f) => f.field === 'name');
   const column = imageColumn(table) || (numCol && nameCol ? ([numCol.end + 7, nameCol.x - 3] as [number, number]) : undefined);
-  let block: Cells[] | undefined, seen = 0;
-  const caption = lines.slice(0, Math.max(0, headerIndex)).flatMap((l) => l.items.map((i) => i.raw)).join(' ');
-  const expected: Record<string, number> = {};
-  for (const m of caption.matchAll(/\b(order|product|item)\s+quantity\s*[:：]\s*([\d,]+)/gi)) expected[m[1].toLowerCase()] = Number(m[2].replace(/,/g, ''));
-  const join = (b: Cells[], k: string) => clean(b.map((c) => c[k]).filter(Boolean).reduce((v, n) => (v ? v + wordGap(v, n) + n : n), ''));
-  const finish = () => {
-    if (!block) return;
-    const name = join(block, 'name');
-    const sku = clean(block.map((c) => c.sellerSku).filter(Boolean).join('')).replace(dash, '');
-    const variant = join(block, 'sku');
-    const variation = /^(?:ค่าเริ่มต้น|default(?: title)?)$/i.test(variant) ? '' : variant;
-    const nameBounds = block.map((c) => c.nameBounds as Bounds | undefined).reduce(combineBounds, undefined), pictureAnchor0 = block[0].pictureAnchor as Anchor | undefined;
-    const qs = block.map((c) => c.qty).filter(Boolean);
-    const qty = qs.length === 1 && /^\d[\d,]*$/.test(qs[0]) ? Number(qs[0].replace(/,/g, '')) : 0;
-    const ids = [...new Set(block.flatMap((c) => (c.order || '').split(/[\s,;]+/).filter(Boolean)))];
-    if (!name || !Number.isSafeInteger(qty) || qty < 1 || !ids.length || ids.some((id) => !/^\d{10,25}$/.test(id)) || qty < ids.length) issues.push(`ข้ามแถว ${block[0].number} เพราะอ่านชื่อ จำนวน หรือเลขออเดอร์ของ TikTok ได้ไม่ครบ`);
-    else if (ids.length === 1) rows.push({ name, sku, variation, qty, order: ids[0], parcel: '1', nameBounds, pictureAnchor: pictureAnchor0 });
-    else if (qty === ids.length) rows.push(...ids.map((order) => ({ name, sku, variation, qty: 1, order, parcel: '1', nameBounds, pictureAnchor: pictureAnchor0 })));
-    else rows.push({ name, sku, variation, qty, orderIds: ids.sort(), parcel: '1', nameBounds, pictureAnchor: pictureAnchor0 });
-    block = undefined;
-  };
-  for (const line of lines.slice(headerIndex + 1)) {
-    const text = clean(line.items.map((i) => i.raw).join(' '));
-    if (/^(?:tik\s*tok(?:\s+shop)?|page\s+\d+(?:\s*\/\s*\d+)?)$/i.test(text)) { finish(); continue; }
-    const cells = marketCells(line, table.fields, 3);
-    if (/^\d+$/.test(cells.number || '')) { finish(); cells.pictureAnchor = pictureAnchor(line, column); anchors.push(cells.pictureAnchor); block = [cells]; seen++; }
-    else if (block && !cells.number) block.push(cells);
+  const furniture = /^(?:tik\s*tok(?:\s+shop)?|(?:page\s+)?\d+\s*\/\s*\d+|page\s+\d+)$/i;
+  const read = (ls: Line[]) => ls.filter((l) => !furniture.test(clean(l.items.map((i) => i.raw).join(' ')))).map((line) => ({ line, cells: marketCells(line, table.fields, 3) }));
+  const starts = (c: Cells) => /^\d{1,4}$/.test(c.number || '');
+  const body = read(lines.slice(headerIndex + 1));
+  const heads = body.filter((x) => starts(x.cells));
+  const blocks: (typeof body)[] = heads.map(() => []);
+  for (const x of body) {
+    // 'top': a product runs from its number down. 'middle': the number sits half-way down the row, so a line belongs to the nearest number.
+    const at = split === 'top' ? lastIdx(heads.map((h) => h.line.y), (y) => x.line.y <= y)
+      : heads.reduce((best, h, i) => (Math.abs(h.line.y - x.line.y) < Math.abs(heads[best].line.y - x.line.y) ? i : best), 0);
+    if (at >= 0 && blocks[at]) blocks[at].push(x);
   }
-  finish();
-  if (!seen) issues.push('ไม่พบแถวที่มีเลขลำดับสินค้าใน TikTok Picking List');
-  assignPictureBounds(rows, anchors);
-  return { rows, issues, expected, seen };
+  // The last product can go on at the top of the next page.
+  if (split === 'top' && blocks.length) for (const x of read(next)) { if (starts(x.cells)) break; blocks[blocks.length - 1].push({ line: x.line, cells: { ...x.cells, nameBounds: undefined } }); }
+  let bad = 0;
+  blocks.forEach((b, i) => {
+    const joined = (list: Cells[], k: string) => clean(list.map((c) => c[k]).filter(Boolean).reduce((v, n) => (v ? v + wordGap(v, n) + n : n), ''));
+    const all = b.map((x) => x.cells), name = joined(all, 'name'), no = heads[i].cells.number;
+    const nameBounds = all.map((c) => c.nameBounds as Bounds | undefined).reduce(combineBounds, undefined);
+    const anchor = pictureAnchor(heads[i].line, column); anchors.push(anchor);
+    // One product can hold several options (flavour, size), each with its own SKU, quantity and orders: a line with a SKU and a quantity starts the next option.
+    const opens = (c: Cells) => /^\s*(?:[x×]\s*)?\d{1,4}(?!\d)/i.test(c.qty || '') && Boolean(c.sku || c.sellerSku);
+    const options: Cells[][] = [[]];
+    b.forEach((x, k) => {
+      const after = b[k + 1];
+      // Text of the option printed a hair above its own quantity line belongs to that option.
+      const early = !x.cells.qty && Boolean(x.cells.sku || x.cells.sellerSku) && after && opens(after.cells) && x.line.y - after.line.y < 5;
+      const current = options[options.length - 1];
+      if ((opens(x.cells) || early) && current.some((c) => c.qty)) options.push([x.cells]); else current.push(x.cells);
+    });
+    for (const cells of options) {
+      const sku = clean(cells.map((c) => c.sellerSku).filter(Boolean).join('')).replace(dash, '');
+      const variant = joined(cells, 'sku');
+      const variation = /^(?:ค่าเริ่มต้น|default(?: title)?)$/i.test(variant) ? '' : variant;
+      const { qty, ids, per } = readQtyOrders(cells.map((c) => ({ qty: c.qty || '', order: c.order || '' })));
+      const base = { name, sku, variation, parcel: '1', nameBounds, pictureAnchor: anchor };
+      const what = `${no} “${[(name || sku).slice(0, 60), variation].filter(Boolean).join(' · ')}”`;
+      const saw = `(ช่องจำนวน “${joined(cells, 'qty') || 'ว่าง'}” ช่องออเดอร์ “${cells.map((c) => c.order).filter(Boolean).join(' | ').slice(0, 160) || 'ว่าง'}”)`;
+      if (!name && !sku) { bad++; issues.push(`ข้ามแถว ${no} เพราะอ่านชื่อสินค้าไม่ได้ ${saw}`); }
+      else if (!qty) { bad++; issues.push(`ข้ามแถว ${what} เพราะอ่านจำนวนไม่ได้ ${saw}`); }
+      else if (!ids.length || qty < ids.length) {
+        // The quantity is known, so it is still picked; only the packing check per order is missing.
+        bad++; rows.push({ ...base, qty }); issues.push(`แถว ${what} อ่านเลขออเดอร์ได้ไม่ครบ ใส่ในใบหยิบแล้ว ${qty} ชิ้น แต่ต้องตรวจแพ็กเอง ${saw}`);
+      } else if (per) rows.push(...ids.map((order) => ({ ...base, qty: per.get(order)!, order })));
+      else if (ids.length === 1) rows.push({ ...base, qty, order: ids[0] });
+      else if (qty === ids.length) rows.push(...ids.map((order) => ({ ...base, qty: 1, order })));
+      else rows.push({ ...base, qty, orderIds: [...ids].sort() });
+    }
+  });
+  return { rows, issues, anchors, seen: blocks.length, bad };
+}
+
+/** What the heading of the document says it holds, e.g. "Order quantity: 6 Product quantity: 5 Item quantity: 19". */
+function tiktokTotals(lines: Line[], headerIndex: number): Record<string, number> {
+  const caption = lines.slice(0, Math.max(0, headerIndex)).flatMap((l) => l.items.map((i) => i.raw)).join(' ');
+  const out: Record<string, number> = {};
+  for (const m of caption.matchAll(/\b(order|product|item)\s+quantity\s*[:：]\s*([\d,]+)/gi)) out[m[1].toLowerCase()] = Number(m[2].replace(/,/g, ''));
+  return out;
+}
+const tiktokRead = (rows: RawRow[], seen: number): Record<string, number> => ({ order: new Set(rows.flatMap(refsOf)).size, product: seen, item: rows.reduce((s, x) => s + x.qty, 0) });
+
+function parseTikTok(lines: Line[], table: Table, headerIndex: number, next: Line[], totals?: Record<string, number>) {
+  const top = readTikTok(lines, table, headerIndex, next, 'top');
+  let best = top;
+  const off = (r: TikTokPage) => { const read = tiktokRead(r.rows, r.seen); return Object.entries(totals ?? {}).filter(([k, v]) => read[k] !== v).length; };
+  if (top.bad || off(top)) {
+    const mid = readTikTok(lines, table, headerIndex, [], 'middle');
+    if (mid.bad <= top.bad && off(mid) <= off(top) && mid.bad + off(mid) < top.bad + off(top)) best = mid;
+  }
+  if (!best.seen) best.issues.push('ไม่พบแถวที่มีเลขลำดับสินค้าใน TikTok Picking List');
+  assignPictureBounds(best.rows, best.anchors);
+  return best;
 }
 
 const refsOf = (r: RawRow) => r.orderIds ?? (r.order ? [r.order] : []);
@@ -458,6 +541,8 @@ export async function parsePickPdf(file: File): Promise<ParseResult> {
     let header: ShopeeHeader | undefined, market: Table | undefined, tiktok: Table | undefined;
     const platforms = new Set<Platform>();
     const rows: (RawRow & { platform: Platform | '' })[] = [];
+    let totals: Record<string, number> = {}, seen = 0;
+    const tiktokRows: RawRow[] = [];
     for (let p = 1; p <= doc.numPages; p++) {
       const page = await doc.getPage(p);
       const items = (await page.getTextContent({ disableNormalization: true })).items as Parameters<typeof pageLines>[0];
@@ -473,12 +558,18 @@ export async function parsePickPdf(file: File): Promise<ParseResult> {
       else if (isShopee) { const r = parseShopee(items, header); header = r.header ?? header; res = r; }
       else if (isTikTok) {
         tiktok = numbered ?? tiktok;
-        const r = parseTikTok(lines, tiktok!, hIdx);
-        if (doc.numPages === 1) {
-          const read: Record<string, number> = { order: new Set(r.rows.flatMap(refsOf)).size, product: r.seen, item: r.rows.reduce((s, x) => s + x.qty, 0) };
-          const label: Record<string, string> = { order: 'ออเดอร์', product: 'แถวสินค้า', item: 'ชิ้น' };
-          for (const [k, v] of Object.entries(r.expected)) if (read[k] !== v) r.issues.push(`ยอด${label[k]}ที่อ่านได้ ${read[k]} จาก ${v} ตามหัวเอกสาร กรุณาเทียบกับ PDF`);
+        const found = tiktokTotals(lines, hIdx);
+        if (!Object.keys(totals).length) totals = found;
+        let next: Line[] = [];
+        if (p < doc.numPages) {
+          const after = await doc.getPage(p + 1);
+          const ls = pageLines((await after.getTextContent({ disableNormalization: true })).items as Parameters<typeof pageLines>[0]);
+          const h = ls.findIndex((l) => tiktokHeader(l));
+          // A new heading with its own totals = another document in the same file
+          if (!(h >= 0 && Object.keys(tiktokTotals(ls, h)).length)) next = ls.slice(h + 1);
         }
+        const r = parseTikTok(lines, tiktok!, hIdx, next, doc.numPages === 1 ? totals : undefined);
+        seen += r.seen; tiktokRows.push(...r.rows);
         res = r;
       } else { const r = parseMarketplace(lines, market); market = r.table ?? market; res = r; }
       try { await capturePdfImages(page, res.rows); } catch { res.issues.push('ตัดรูปจากหน้านี้ไม่สำเร็จ ใช้ข้อความแทน'); }
@@ -487,6 +578,10 @@ export async function parsePickPdf(file: File): Promise<ParseResult> {
       rows.push(...res.rows.map((r) => ({ ...r, platform })));
       notices.push(...res.issues.map((i) => `${file.name} · หน้า ${p} · ${i}`));
       page.cleanup();
+    }
+    if (tiktokRows.length || seen) {
+      const read = tiktokRead(tiktokRows, seen), label: Record<string, string> = { order: 'ออเดอร์', product: 'แถวสินค้า', item: 'ชิ้น' };
+      for (const [k, v] of Object.entries(totals)) if (read[k] !== v) notices.push(`${file.name} · ยอด${label[k]}ที่อ่านได้ ${read[k]} จาก ${v} ตามหัวเอกสาร กรุณาเทียบกับ PDF`);
     }
     const fallback: Platform = platforms.size === 1 ? [...platforms][0] : 'unknown';
     if (rows.length && rows.some((r) => !r.platform && fallback === 'unknown')) notices.push(`${file.name} · อ่านตารางได้ แต่ในเอกสารไม่ระบุช่องทาง`);

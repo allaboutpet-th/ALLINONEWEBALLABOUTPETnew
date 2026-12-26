@@ -152,7 +152,6 @@ export function Picklist() {
               {draft.files.map((f) => { const ls = draft.lines.filter((l) => l.file === f); const pl = [...new Set(ls.map((l) => PLATFORM_LABEL[l.platform]))].join(', ');
                 return <li key={f} className="flex flex-wrap items-center justify-between gap-x-3"><span className="min-w-0 truncate font-semibold text-[var(--ink)]">{f}</span><span className="num shrink-0 text-xs text-[var(--ink-3)]">{pl} · {ls.length} แถว · {num(ls.reduce((s, l) => s + l.qty, 0))} ชิ้น</span></li>; })}
             </ul>
-            <p className="text-xs text-[var(--ink-3)]">จำนวนไม่ตรงกับ PDF? <button type="button" onClick={async () => { const t = (await Promise.all(kept.current.map(dumpPdf))).join('\n\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain;charset=utf-8' })); a.download = 'ข้อมูลวินิจฉัย-ใบหยิบ.txt'; a.click(); URL.revokeObjectURL(a.href); }} className="font-bold text-[var(--brand-600)] underline">ดาวน์โหลดไฟล์วินิจฉัย</button> (ข้อความและตำแหน่งในหน้า PDF ไม่มีรูป) ส่งให้ผมปรับตัวอ่านได้</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_auto_auto]">
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ชื่อรอบ (ไม่ใส่ก็ได้)" aria-label="ชื่อรอบ" className="col-span-2 h-11 min-w-0 w-full rounded-xl bg-[var(--bg)] px-3 text-base ring-1 ring-inset ring-[var(--line)] sm:col-span-1" />
               <select value={rbranch} onChange={(e) => setRbranch(e.target.value)} aria-label="สาขา" className="col-span-2 h-11 min-w-0 w-full rounded-xl bg-[var(--bg)] px-3 text-base ring-1 ring-inset ring-[var(--line)] sm:col-span-1">
@@ -162,6 +161,10 @@ export function Picklist() {
               <button onClick={() => { setDraft({ lines: [], notices: [], files: [] }); seen.current.clear(); kept.current = []; }} disabled={busy} className="min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold text-[var(--ink-3)] hover:bg-[var(--bg)] disabled:opacity-50">ล้าง</button>
             </div>
           </div>
+        )}
+        {/* Also offered when nothing at all could be read: that is when the text dump is needed most. */}
+        {(draft.lines.length > 0 || (draft.notices.length > 0 && kept.current.length > 0)) && (
+            <p className="mt-3 text-xs text-[var(--ink-3)]">จำนวนไม่ตรงกับ PDF? <button type="button" onClick={async () => { const t = (await Promise.all(kept.current.map(dumpPdf))).join('\n\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain;charset=utf-8' })); a.download = 'ข้อมูลวินิจฉัย-ใบหยิบ.txt'; a.click(); URL.revokeObjectURL(a.href); }} className="font-bold text-[var(--brand-600)] underline">ดาวน์โหลดไฟล์วินิจฉัย</button> (ข้อความและตำแหน่งในหน้า PDF ไม่มีรูป) ส่งให้ผมปรับตัวอ่านได้</p>
         )}
         {draft.notices.length > 0 && (
           <ul className="mt-3 space-y-1 rounded-xl bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-100">
