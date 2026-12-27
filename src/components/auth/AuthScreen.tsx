@@ -32,6 +32,7 @@ export function AuthScreen() {
         m.includes('invalid login') ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
         : m.includes('already registered') ? 'อีเมลนี้ลงทะเบียนแล้ว'
         : m.includes('not confirmed') ? 'ยังไม่ได้ยืนยันอีเมล — เปิดอีเมลแล้วกดลิงก์ยืนยัน หรือให้ผู้ดูแลยืนยันให้'
+        : m.includes('restricted') || m.includes('egress') || m.includes('quota') ? 'ระบบฐานข้อมูลถูกระงับชั่วคราว (โควตาข้อมูลของ Supabase เต็ม) — แจ้งเจ้าของระบบให้อัปเกรดแพ็กเกจ Supabase'
         : m.includes('rate limit') || m.includes('too many') || m.includes('security purposes') ? 'ลองบ่อยเกินไป รอสักครู่แล้วลองใหม่'
         : m.includes('banned') || m.includes('disabled') ? 'บัญชีนี้ถูกระงับ ติดต่อผู้ดูแล'
         : m.includes('fetch') || m.includes('network') || m.includes('timeout') || m.includes('load failed') ? 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ตรวจอินเทอร์เน็ต หรือฐานข้อมูลอาจหยุดทำงานชั่วคราว'
