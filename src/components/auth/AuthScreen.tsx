@@ -27,7 +27,16 @@ export function AuthScreen() {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Something went wrong';
-      setError(message.toLowerCase().includes('invalid login') ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' : message.toLowerCase().includes('already registered') ? 'อีเมลนี้ลงทะเบียนแล้ว' : 'เกิดข้อผิดพลาด กรุณาลองอีกครั้ง');
+      const m = message.toLowerCase();
+      setError(
+        m.includes('invalid login') ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
+        : m.includes('already registered') ? 'อีเมลนี้ลงทะเบียนแล้ว'
+        : m.includes('not confirmed') ? 'ยังไม่ได้ยืนยันอีเมล — เปิดอีเมลแล้วกดลิงก์ยืนยัน หรือให้ผู้ดูแลยืนยันให้'
+        : m.includes('rate limit') || m.includes('too many') || m.includes('security purposes') ? 'ลองบ่อยเกินไป รอสักครู่แล้วลองใหม่'
+        : m.includes('banned') || m.includes('disabled') ? 'บัญชีนี้ถูกระงับ ติดต่อผู้ดูแล'
+        : m.includes('fetch') || m.includes('network') || m.includes('timeout') || m.includes('load failed') ? 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ตรวจอินเทอร์เน็ต หรือฐานข้อมูลอาจหยุดทำงานชั่วคราว'
+        : `เกิดข้อผิดพลาด: ${message}`,
+      );
     } finally {
       setLoading(false);
     }
