@@ -14,7 +14,8 @@ const OWN = {
   _seq: "insert into _seq (name, n) select value->>'name', value->>'n'",
 };
 /** The free plan writes 100,000 rows a day for the whole account, the shop site included: the copy stops short of that and goes on after midnight UTC. */
-const DAY_LIMIT = 70000;
+const DAY_LIMIT = 85000;
+const enc = new TextEncoder();
 const done = (env) => env.DB.prepare("select v from _state where k = 'imported'").first('v');
 
 /** POST /import/rows?t=products&n=3 with a JSON array of rows */
@@ -23,7 +24,7 @@ export async function stage(req, env, url, { json }) {
   if (await done(env) === '1') throw new Bad(409, 'done', 'already imported');
   const t = url.searchParams.get('t'), n = Number(url.searchParams.get('n')), body = await req.text();
   if (!(t in OWN || t === '_count' || Object.hasOwn(META, t)) || !Number.isInteger(n)) throw new Bad(400, 'bad', `unknown table ${t}`);
-  if (body.length > 1.9e6) throw new Bad(413, 'big', 'too big');
+  if (enc.encode(body).length > 1.95e6) throw new Bad(413, 'big', 'too big');
   await env.DB.prepare('insert into _import (t, n, body) values (?, ?, ?) on conflict(t, n) do update set body = excluded.body').bind(t, n, body).run();
   return json({ ok: true });
 }

@@ -263,7 +263,7 @@ CREATE TABLE "book_cells" (
   "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
   PRIMARY KEY ("book", "sheet", "r", "c"),
   FOREIGN KEY ("book") REFERENCES "book_sheets"("book") ON UPDATE CASCADE ON DELETE CASCADE
-);
+) WITHOUT ROWID;
 CREATE TABLE "campaigns" (
   "id" TEXT NOT NULL DEFAULT (lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-'||substr('89ab',1+(abs(random())%4),1)||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))),
   "name" TEXT NOT NULL,
@@ -491,7 +491,7 @@ CREATE TABLE "lots" (
   FOREIGN KEY ("branch_id") REFERENCES "branches"("id") ON DELETE SET NULL,
   FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE CASCADE,
   FOREIGN KEY ("variant_id") REFERENCES "product_variants"("id") ON DELETE CASCADE
-);
+) WITHOUT ROWID;
 CREATE TABLE "partners" (
   "id" TEXT NOT NULL DEFAULT (lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-'||substr('89ab',1+(abs(random())%4),1)||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))),
   "name" TEXT NOT NULL,

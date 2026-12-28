@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase';
+import { ON_CLOUDFLARE, supabase } from '@/lib/supabase';
 import type { SItem } from '../data';
 import { PLATFORM_LABEL, type PickLine, type Platform } from './parse';
 
@@ -94,9 +94,16 @@ const clean = <T,>(v: T): T => {
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) as T;
   return v;
 };
+/** The Cloudflare backup holds at most 2 MB a row: a round with more pictures than that is saved without them (names first, then photos). */
+function fitted(lines: PickLine[]): PickLine[] {
+  const big = (l: PickLine[]) => ON_CLOUDFLARE && new Blob([JSON.stringify(l)]).size > 1_600_000;
+  if (!big(lines)) return lines;
+  const noNames = lines.map((l) => ({ ...l, nameImg: undefined }));
+  return big(noNames) ? noNames.map((l) => ({ ...l, photo: undefined })) : noNames;
+}
 export async function createRound(r: { name: string; branch_id: string | null; lines: PickLine[]; by: string; uid: string | null }): Promise<Round> {
   const meta = { total: r.lines.reduce((s, l) => s + l.qty, 0) };
-  const { data, error } = await supabase.from('picklist_rounds').insert({ name: clean(r.name), branch_id: r.branch_id, lines: clean(slimImages(r.lines)), meta, created_by: r.uid, created_by_name: r.by }).select('*').single();
+  const { data, error } = await supabase.from('picklist_rounds').insert({ name: clean(r.name), branch_id: r.branch_id, lines: fitted(clean(slimImages(r.lines))), meta, created_by: r.uid, created_by_name: r.by }).select('*').single();
   if (error) throw new Error(error.message);
   return data as Round;
 }
