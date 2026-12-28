@@ -14,7 +14,8 @@ const OWN = {
   _seq: "insert into _seq (name, n) select value->>'name', value->>'n'",
 };
 /** The free plan writes 100,000 rows a day for the whole account, the shop site included: the copy stops short of that and goes on after midnight UTC. */
-const DAY_LIMIT = 70000;
+const DAY_LIMIT = 85000;
+const enc = new TextEncoder();
 const done = (env) => env.DB.prepare("select v from _state where k = 'imported'").first('v');
 
 /** POST /import/rows?t=products&n=3 with a JSON array of rows */
@@ -22,30 +23,32 @@ export async function stage(req, env, url, { json }) {
   await door(req, env);
   if (await done(env) === '1') throw new Bad(409, 'done', 'already imported');
   const t = url.searchParams.get('t'), n = Number(url.searchParams.get('n')), body = await req.text();
-  if (!(t in OWN || t === '_count' || Object.hasOwn(META, t)) || !Number.isInteger(n)) throw new Bad(400, 'bad', `unknown table ${t}`);
-  if (body.length > 1.9e6) throw new Bad(413, 'big', 'too big');
+  if (!/^\w+$/.test(t || '') || !Number.isInteger(n)) throw new Bad(400, 'bad', `unknown table ${t}`);
+  if (enc.encode(body).length > 1.95e6) throw new Bad(413, 'big', 'too big');
   await env.DB.prepare('insert into _import (t, n, body) values (?, ?, ?) on conflict(t, n) do update set body = excluded.body').bind(t, n, body).run();
   return json({ ok: true });
 }
 export async function importStatus(req, env, url, { json }) {
   await door(req, env);
-  return json({ done: await done(env), state: Object.fromEntries((await env.DB.prepare('select k, v from _state').all()).results.map((x) => [x.k, x.v])), waiting: (await env.DB.prepare('select t, count(*) chunks, sum(length(body)) size, sum(json_array_length(body)) rows from _import group by t').all()).results });
+  return json({ done: await done(env), state: Object.fromEntries((await env.DB.prepare('select k, v from _state').all()).results.map((x) => [x.k, x.v])), waiting: (await env.DB.prepare("select t, count(*) chunks, sum(length(body)) size, sum(case when t <> '_schema' then json_array_length(body) end) rows from _import group by t").all()).results });
 }
 /** Runs every minute until everything is in place: a few waiting chunks per run, and only once the database has said how many there are. */
 export async function finish(env, origin) {
-  const last = await env.DB.prepare("select (select v from _state where k = 'imported') done, (select body from _import where t = '_count') want, (select count(*) from _import where t <> '_count') waiting, (select v from _state where k = 'chunks') started, (select v from _state where k = 'writes') writes, (select v from _state where k = 'import_note') note").first();
+  // Tables this backup does not know stay in _import and are thrown away at the end; the old database keeps them.
+  const last = await env.DB.prepare("select (select v from _state where k = 'imported') done, (select body from _import where t = '_count') want, (select count(*) from _import where t <> '_count') waiting, (select v from _state where k = 'chunks') started, (select v from _state where k = 'writes') writes, (select v from _state where k = 'import_note') note, (select v from _state where k = 'go') go").first();
   if (last.done === '1' || !last.want) return { idle: true };
+  if (last.go !== '1') return { waiting_for: 'go' }; // set by hand in _state once what came has been looked over (_schema: the old columns and policies)
   if (last.note && !last.waiting) return { stopped: 'counts differ', note: last.note }; // counting again every minute would use up the day's reads
   const today = new Date().toISOString().slice(0, 10), [day, used] = (last.writes || '').split(' ');
   let spent = day === today ? Number(used) : 0;
   if (spent >= DAY_LIMIT) return { resting: spent };
   const want = JSON.parse(last.want), chunks = want.reduce((s, x) => s + x.chunks, 0), say = [];
   if (!last.started) {
-    if (last.waiting < chunks) return { waiting: last.waiting, of: chunks };
+    if (last.waiting < chunks + 1) return { waiting: last.waiting, of: chunks };
     await env.DB.prepare("insert into _state values ('chunks', ?)").bind(String(chunks)).run();
   }
   const order = [...Object.keys(OWN), ...Object.keys(META)];
-  const waiting = (await env.DB.prepare("select t, n from _import where t <> '_count'").all()).results.sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t) || a.n - b.n);
+  const waiting = (await env.DB.prepare("select t, n from _import where t <> '_count'").all()).results.filter((x) => order.includes(x.t)).sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t) || a.n - b.n);
   let placed = 0;
   for (const { t, n } of waiting.slice(0, 6)) {
     if (spent >= DAY_LIMIT) break;
