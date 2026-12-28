@@ -29,16 +29,23 @@ export function Advances() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    let q = supabase.from('advances').select(`*, profile:profiles(${PROFILE_COLS})`).order('created_at', { ascending: false }).limit(100);
+    // no embedded join: advances has two links to profiles (the person and the approver), which makes the embed ambiguous and the list empty
+    let q = supabase.from('advances').select('*').order('created_at', { ascending: false }).limit(100);
     if (!canApprove) q = q.eq('user_id', user?.id ?? '');
-    const { data } = await q;
+    const { data, error: loadErr } = await q;
+    if (loadErr) setMsg({ ok: false, text: `โหลดรายการเบิกไม่สำเร็จ: ${loadErr.message}` });
     const advs = (data ?? []) as Adv[];
+    if (advs.length) {
+      const { data: people } = await supabase.from('profiles').select('*').in('id', [...new Set(advs.map((a) => a.user_id))]);
+      const byId = new Map(((people ?? []) as Profile[]).map((p) => [p.id, p]));
+      for (const a of advs) a.profile = byId.get(a.user_id);
+    }
     const { data: rows } = advs.length ? await supabase.from('advance_installments').select('*').in('advance_id', advs.map((a) => a.id)).order('installment_number') : { data: [] };
     const map: Record<string, AdvanceInstallment[]> = {};
     for (const r of (rows ?? []) as AdvanceInstallment[]) (map[r.advance_id] ??= []).push(r);
     setList(advs); setInst(map);
     if (canApprove) {
-      const { data: p } = await supabase.from('profiles').select(PROFILE_COLS).eq('status', 'active').order('full_name');
+      const { data: p } = await supabase.from('profiles').select('*').eq('status', 'active').order('full_name');
       setProfiles((p ?? []) as Profile[]);
     }
     setLoading(false);
