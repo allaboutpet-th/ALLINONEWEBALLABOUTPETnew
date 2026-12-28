@@ -9,12 +9,12 @@ async function door(req, env) {
   if (!env.IMPORT_HASH || await sha(code) !== env.IMPORT_HASH) throw new Bad(404, 'not_found', 'not found');
 }
 /** the parts that are not ordinary tables: accounts, and the running numbers of orders */
-const OWN = {
+export const OWN = {
   _users: "insert into _users (id, email, salt, pw, meta, created_at) select value->>'id', lower(value->>'email'), value->>'salt', value->>'pw', coalesce(value->'meta','{}'), strftime('%Y-%m-%dT%H:%M:%f+00:00', value->>'created_at')",
   _seq: "insert into _seq (name, n) select value->>'name', value->>'n'",
 };
 /** The free plan writes 100,000 rows a day for the whole account, the shop site included: the copy stops short of that and goes on after midnight UTC. */
-const DAY_LIMIT = (day) => day === '2026-12-28' ? 85000 : 70000; // from the second day on people are working in it too
+export const DAY_LIMIT = () => 85000;
 /** long and not needed to start working: these come last, the newest part first */
 const late = ({ t, n }) => t === 'stock_movements' ? (n >= 28 ? 1 : 3) : t === 'book_cells' ? 2 : 0;
 const enc = new TextEncoder();

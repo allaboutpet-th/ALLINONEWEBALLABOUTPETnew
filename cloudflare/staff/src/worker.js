@@ -3,6 +3,7 @@
 import { Bad, access, insert, remove, select, table, update } from './rest.js';
 import META from './meta.js';
 import { rpc } from './rpc.js';
+import { copy } from './copy.js';
 import { finish, importStatus, stage } from './import.js';
 export { Live } from './live.js';
 
@@ -221,8 +222,8 @@ async function storage(req, env, url, u) {
     const f = await env.FILES.getWithMetadata(k, { type: 'stream', cacheTtl: 86400 });
     if (f.value) return new Response(f.value, { headers: { ...h, 'content-type': f.metadata?.type || 'application/octet-stream' } });
     // not copied yet: fetch it once from the old project and keep it
-    if (env.OLD_FILES && BUCKETS.includes(k.split('/')[0])) {
-      const old = await fetch(`${env.OLD_FILES}/storage/v1/object/public/${k.split('/').map(encodeURIComponent).join('/')}`).catch(() => null);
+    for (const from of BUCKETS.includes(k.split('/')[0]) ? [env.COPY_FROM, env.OLD_FILES].filter(Boolean) : []) {
+      const old = await fetch(`${from}/storage/v1/object/public/${k.split('/').map(encodeURIComponent).join('/')}`).catch(() => null);
       const type = old?.headers.get('content-type') || '';
       if (old?.ok && type.startsWith('image/')) { const data = await old.arrayBuffer(); await env.FILES.put(k, data, { metadata: { type } }).catch(() => {}); return new Response(data, { headers: { ...h, 'content-type': type } }); }
     }
@@ -255,7 +256,11 @@ async function storage(req, env, url, u) {
 }
 
 export default {
-  async scheduled(ev, env) { if (env.IMPORT_HASH) console.log(JSON.stringify(await finish(env, env.SELF_URL))); },
+  async scheduled(ev, env) {
+    const c = await copy(env, env.SELF_URL).catch((e) => ({ copy: 'error', message: String(e?.message ?? e).slice(0, 300) }));
+    if (!c.idle) console.log(JSON.stringify(c));
+    if (env.IMPORT_HASH && !c.begun && !c.running) console.log(JSON.stringify(await finish(env, env.SELF_URL)));
+  },
   async fetch(req, env, ctx) {
     const url = new URL(req.url), p = url.pathname;
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });

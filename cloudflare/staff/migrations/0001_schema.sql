@@ -2189,8 +2189,8 @@ CREATE TABLE _tries (who TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX _tries_who ON _tries (who, at);
 CREATE TABLE _state (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE _import (t TEXT NOT NULL, n INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (t, n));
-CREATE TRIGGER salary_lock_update BEFORE UPDATE ON salary_records WHEN OLD.is_locked = 1 BEGIN SELECT RAISE(ABORT, 'P0001:Salary record is locked and cannot be modified'); END;
-CREATE TRIGGER salary_lock_delete BEFORE DELETE ON salary_records WHEN OLD.is_locked = 1 BEGIN SELECT RAISE(ABORT, 'P0001:Salary record is locked and cannot be modified'); END;
+CREATE TRIGGER salary_lock_update BEFORE UPDATE ON salary_records WHEN OLD.is_locked = 1 AND (SELECT uid FROM _ctx) IS NOT NULL BEGIN SELECT RAISE(ABORT, 'P0001:Salary record is locked and cannot be modified'); END;
+CREATE TRIGGER salary_lock_delete BEFORE DELETE ON salary_records WHEN OLD.is_locked = 1 AND (SELECT uid FROM _ctx) IS NOT NULL BEGIN SELECT RAISE(ABORT, 'P0001:Salary record is locked and cannot be modified'); END;
 CREATE TRIGGER lots_max_ten BEFORE INSERT ON lots WHEN NEW.is_active = 1 AND NEW.product_id IS NOT NULL AND (SELECT uid FROM _ctx) IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM lots WHERE id = NEW.id)
   AND (SELECT count(*) FROM lots WHERE product_id = NEW.product_id AND branch_id = coalesce(NEW.branch_id, branch_id) AND is_active = 1) >= 10
@@ -2205,7 +2205,7 @@ CREATE TRIGGER advance_requested AFTER INSERT ON advances WHEN NEW.status = 'pen
     coalesce((SELECT coalesce(nullif(nickname, ''), full_name) FROM profiles WHERE id = NEW.user_id), 'พนักงาน') || ' ขอเบิก ฿' || printf('%,d', round(NEW.amount)) || coalesce(' · ' || nullif(NEW.reason, ''), ''), 'salary:advances'
   FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id WHERE ro.key IN ('owner', 'super_admin') AND ur.user_id <> NEW.user_id;
 END;
-CREATE TRIGGER advance_answered AFTER UPDATE ON advances WHEN NEW.status IS NOT OLD.status AND NEW.status IN ('approved', 'rejected') BEGIN
+CREATE TRIGGER advance_answered AFTER UPDATE ON advances WHEN NEW.status IS NOT OLD.status AND NEW.status IN ('approved', 'rejected') AND (SELECT uid FROM _ctx) IS NOT NULL BEGIN
   INSERT INTO notifications (user_id, entity_type, entity_id, event_type, title, body, link)
   VALUES (NEW.user_id, 'advance', NEW.id, 'advance_' || NEW.status, CASE WHEN NEW.status = 'approved' THEN 'อนุมัติเบิกเงินล่วงหน้าแล้ว' ELSE 'ไม่อนุมัติเบิกเงินล่วงหน้า' END, '฿' || printf('%,d', round(NEW.amount)), 'salary:advances');
 END;

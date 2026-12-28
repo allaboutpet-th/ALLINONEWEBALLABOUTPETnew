@@ -8,6 +8,9 @@ keep_vars = true # IMPORT_HASH is set by hand while data is being copied
 [vars]
 SELF_URL = "https://aap-staff.allaboutpet.workers.dev"
 OLD_FILES = "https://qtkxnczgdodnlrwowqaq.supabase.co"
+# the main database, copied from every night (src/copy.js); COPY_KEY is the public key that its web page carries too, COPY_CODE is a secret
+COPY_FROM = "https://mgrwskfcykcpyvxhildr.supabase.co"
+COPY_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1ncndza2ZjeWtjcHl2eGhpbGRyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MDk2MzYsImV4cCI6MjExMzk4NTYzNn0.wpl3l2dhxVf9JdCMQwUagU7lB9AjsDQ0PM8ncGvH5vo"
 
 [observability]
 enabled = true

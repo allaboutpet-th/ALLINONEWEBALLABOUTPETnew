@@ -156,7 +156,7 @@ export function select(t, url, u, { count, head }) {
 }
 
 /** how a value from the JSON body `value` becomes a column */
-function incoming(name, k, src) {
+export function incoming(name, k, src) {
   const at = `'$."${name}"'`, v = `json_extract(${src},${at})`;
   if (k === 'json') return `nullif(${src}->${at},'null')`;
   if (k === 'num') return `nullif(${v},'')`;
@@ -192,8 +192,8 @@ export function insert(t, url, u, body, { merge, ignore, sel, anyway }) {
     const on = url.searchParams.get('on_conflict') ? parts(url.searchParams.get('on_conflict')).map(unquote) : m.pk;
     on.forEach((c) => column(t, c));
     const set = new Map(names.filter((c) => !on.includes(c)).map((c) => [c, `excluded.${q(c)}`]));
-    if (merge) extras(t, set, (c) => set.has(c) ? `excluded.${q(c)}` : null);
-    conflict = ` on conflict(${on.map(q)}) do ${merge && set.size ? 'update set ' + [...set].map(([c, v]) => `${q(c)}=${v}`).join(',') : 'nothing'}`;
+    if (merge && !u?.service) extras(t, set, (c) => set.has(c) ? `excluded.${q(c)}` : null);
+    conflict = ` on conflict(${on.map(q)}) do ${merge && set.size ? 'update set ' + [...set].map(([c, v]) => `${q(c)}=${v}`).join(',') + (u?.service ? ` where (${[...set.keys()].map((c) => `${q(t)}.${q(c)}`)}) is not (${[...set.keys()].map((c) => `excluded.${q(c)}`)})` : '') : 'nothing'}`; // the copy leaves equal rows alone: writes are what the free plan counts
     if (merge && !anyway) list.push({ sql: refuse(`not coalesce(${policy(t, 'U', u)},0)`, t, `from ${q(t)} join ${src} on ${on.map((c) => `${q(t)}.${q(c)}=${val.get(c) ?? 'null'}`).join(' and ')}`), args: [body] });
   }
   const what = names.length ? `(${names.map(q)}) select ${[...val.values()]} from ${src} where 1` : ' default values';
