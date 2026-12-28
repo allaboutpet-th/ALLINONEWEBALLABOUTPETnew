@@ -25,10 +25,15 @@ export function Loans() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    let q = supabase.from('loans').select('*, profile:profiles(id, full_name)').order('created_at', { ascending: false }).limit(100);
+    let q = supabase.from('loans').select('*').order('created_at', { ascending: false }).limit(100);
     if (!canApprove) q = q.eq('user_id', user?.id ?? '');
     const { data } = await q;
     const list = (data ?? []) as L[];
+    if (list.length) {
+      const { data: people } = await supabase.from('profiles').select('id, full_name').in('id', [...new Set(list.map((l) => l.user_id))]);
+      const byId = new Map(((people ?? []) as Profile[]).map((p) => [p.id, p]));
+      for (const l of list) l.profile = byId.get(l.user_id);
+    }
     const { data: rows } = list.length ? await supabase.from('loan_installments').select('*').in('loan_id', list.map((l) => l.id)).order('installment_number') : { data: [] };
     const map: Record<string, LoanInstallment[]> = {};
     for (const r of (rows ?? []) as LoanInstallment[]) (map[r.loan_id] ??= []).push(r);
