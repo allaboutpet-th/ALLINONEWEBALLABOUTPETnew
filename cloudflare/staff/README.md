@@ -1,6 +1,9 @@
-# หลังบ้านของเว็บพนักงานบน Cloudflare (แพ็กเกจฟรี)
+# เว็บพนักงานสำรองบน Cloudflare (แพ็กเกจฟรี)
 
-ใช้แทน Supabase ได้เลย เพราะตอบที่อยู่แบบเดียวกัน เว็บเปลี่ยนแค่ `VITE_SUPABASE_URL` กับ `VITE_SUPABASE_ANON_KEY` บน Vercel
+Supabase + Vercel เป็นตัวหลัก ชุดนี้ใช้ตอนตัวหลักใช้ไม่ได้ ที่ https://aap-staff.allaboutpet.workers.dev
+ห้ามบันทึกงานสองที่พร้อมกัน: ระหว่างใช้ตัวสำรอง ต้องเอาข้อมูลกลับไปตัวหลักก่อน แล้วค่อยกลับไปใช้ลิงก์เดิม
+
+ใช้แทน Supabase ได้เลย เพราะตอบที่อยู่แบบเดียวกัน `npm run build:cloudflare` สร้างหน้าเว็บที่ชี้มาที่นี่
 แยกจาก `aap-fallback` / `aap-db` ของเว็บหน้าร้านทั้งหมด
 
 | ไฟล์ | ทำอะไร |
@@ -14,6 +17,8 @@
 | `extra.sql` | ตารางและกฎที่เขียนเพิ่มเอง |
 
 ค่าที่ต้องตั้งใน Worker: `JWT_SECRET` (ลับ), `SELF_URL` และระหว่างย้ายข้อมูล `IMPORT_HASH` (sha256 ของรหัสใช้ครั้งเดียว), `OLD_FILES` (ที่อยู่ Supabase เดิม ใช้ดึงรูปเก่า)
+
+**ขึ้นเว็บ:** Worker `aap-staff` ต่อกับ GitHub (Settings → Build) branch `main`, build `npm run build:cloudflare`, deploy `npx wrangler deploy -c cloudflare/staff/wrangler.toml`
 
 **เพิ่มตารางหรือคอลัมน์:** ไฟล์ใน `supabase/migrations` ไม่มีผลที่นี่ ต้องแก้ D1 ด้วยไฟล์ใหม่ใน `migrations/` และให้ `src/meta.js` ตรงกัน
 

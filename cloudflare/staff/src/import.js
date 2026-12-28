@@ -13,6 +13,8 @@ const OWN = {
   _users: "insert into _users (id, email, salt, pw, meta, created_at) select value->>'id', lower(value->>'email'), value->>'salt', value->>'pw', coalesce(value->'meta','{}'), strftime('%Y-%m-%dT%H:%M:%f+00:00', value->>'created_at')",
   _seq: "insert into _seq (name, n) select value->>'name', value->>'n'",
 };
+/** The free plan writes 100,000 rows a day for the whole account, the shop site included: the copy stops short of that and goes on after midnight UTC. */
+const DAY_LIMIT = 70000;
 const done = (env) => env.DB.prepare("select v from _state where k = 'imported'").first('v');
 
 /** POST /import/rows?t=products&n=3 with a JSON array of rows */
@@ -27,12 +29,16 @@ export async function stage(req, env, url, { json }) {
 }
 export async function importStatus(req, env, url, { json }) {
   await door(req, env);
-  return json({ done: await done(env), waiting: (await env.DB.prepare('select t, count(*) chunks from _import group by t').all()).results });
+  return json({ done: await done(env), state: Object.fromEntries((await env.DB.prepare('select k, v from _state').all()).results.map((x) => [x.k, x.v])), waiting: (await env.DB.prepare('select t, count(*) chunks, sum(length(body)) size, sum(json_array_length(body)) rows from _import group by t').all()).results });
 }
 /** Runs every minute until everything is in place: a few waiting chunks per run, and only once the database has said how many there are. */
 export async function finish(env, origin) {
-  const last = await env.DB.prepare("select (select v from _state where k = 'imported') done, (select body from _import where t = '_count') want, (select count(*) from _import where t <> '_count') waiting, (select v from _state where k = 'chunks') started").first();
+  const last = await env.DB.prepare("select (select v from _state where k = 'imported') done, (select body from _import where t = '_count') want, (select count(*) from _import where t <> '_count') waiting, (select v from _state where k = 'chunks') started, (select v from _state where k = 'writes') writes, (select v from _state where k = 'import_note') note").first();
   if (last.done === '1' || !last.want) return { idle: true };
+  if (last.note && !last.waiting) return { stopped: 'counts differ', note: last.note }; // counting again every minute would use up the day's reads
+  const today = new Date().toISOString().slice(0, 10), [day, used] = (last.writes || '').split(' ');
+  let spent = day === today ? Number(used) : 0;
+  if (spent >= DAY_LIMIT) return { resting: spent };
   const want = JSON.parse(last.want), chunks = want.reduce((s, x) => s + x.chunks, 0), say = [];
   if (!last.started) {
     if (last.waiting < chunks) return { waiting: last.waiting, of: chunks };
@@ -40,7 +46,9 @@ export async function finish(env, origin) {
   }
   const order = [...Object.keys(OWN), ...Object.keys(META)];
   const waiting = (await env.DB.prepare("select t, n from _import where t <> '_count'").all()).results.sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t) || a.n - b.n);
+  let placed = 0;
   for (const { t, n } of waiting.slice(0, 6)) {
+    if (spent >= DAY_LIMIT) break;
     const from = '(select r.value from _import i, json_each(i.body) r where i.t = ?1 and i.n = ?2)';
     let sql;
     if (t in OWN) sql = `${OWN[t]} from ${from} where 1 on conflict do nothing`;
@@ -51,13 +59,15 @@ export async function finish(env, origin) {
       const u = new URL('https://x/?'); u.searchParams.set('columns', known.map((c) => `"${c}"`).join(',')); u.searchParams.set('on_conflict', META[t].pk.join(','));
       sql = insert(t, u, { service: true }, '[]', { ignore: true, sel: META[t].pk.join(','), anyway: true }).at(-1).sql.replace('json_each(?1) jr', from + ' jr').replace(/ returning .*$/s, '');
     }
-    await write(env, null, [{ sql: 'pragma defer_foreign_keys = on' },
+    const did = await write(env, null, [{ sql: 'pragma defer_foreign_keys = on' },
       ...(env.OLD_FILES && origin ? [{ sql: 'update _import set body = replace(body, ?3, ?4) where t = ?1 and n = ?2 and instr(body, ?3)', args: [t, n, `${env.OLD_FILES}/storage/`, `${origin}/storage/`] }] : []),
       { sql, args: [t, n] }, { sql: 'delete from _import where t = ? and n = ?', args: [t, n] }]);
+    spent += did.reduce((s, x) => s + (x.meta?.rows_written || 0), 0); placed++;
+    await env.DB.prepare("insert or replace into _state values ('writes', ?)").bind(`${today} ${spent}`).run();
   }
   const note = (o) => env.DB.prepare("insert or replace into _state values ('import_note', ?)").bind(JSON.stringify(o)).run();
   if (say.length) await env.DB.prepare("insert into _state values ('import_lost', ?1) on conflict(k) do update set v = v || ' / ' || ?1").bind(say.join(' / ')).run();
-  if (waiting.length > 6) return { left: waiting.length - 6 };
+  if (waiting.length > placed) return { left: waiting.length - placed, spent };
   // the old database's own counts, table by table, against what is here now
   const known = want.filter((x) => x.t in OWN || Object.hasOwn(META, x.t)), here = {};
   for (let i = 0; i < known.length; i += 50) Object.assign(here, await env.DB.prepare(`select ${known.slice(i, i + 50).map((x) => `(select count(*) from "${x.t}") "${x.t}"`)}`).first());

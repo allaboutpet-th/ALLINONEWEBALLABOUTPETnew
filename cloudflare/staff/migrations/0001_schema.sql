@@ -536,7 +536,7 @@ CREATE TABLE "stock_movements" (
   FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE CASCADE,
   FOREIGN KEY ("to_branch_id") REFERENCES "branches"("id") ON DELETE SET NULL,
   FOREIGN KEY ("variant_id") REFERENCES "product_variants"("id") ON DELETE SET NULL
-);
+) WITHOUT ROWID;
 CREATE TABLE "cs_pending_bills" (
   "id" TEXT NOT NULL DEFAULT (lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-'||substr('89ab',1+(abs(random())%4),1)||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))),
   "product_name" TEXT NOT NULL,
@@ -1480,7 +1480,7 @@ CREATE INDEX idx_sales_records_date ON "sales_records" (date);
 CREATE INDEX idx_shift_assignments_date ON "shift_assignments" (assignment_date);
 CREATE INDEX idx_shift_assignments_user_date ON "shift_assignments" (user_id, assignment_date);
 CREATE INDEX idx_stock_movements_created ON "stock_movements" (created_at DESC);
-CREATE INDEX idx_stock_movements_partner_id ON "stock_movements" (partner_id);
+CREATE INDEX idx_stock_movements_partner_id ON "stock_movements" (partner_id) WHERE partner_id IS NOT NULL;
 CREATE INDEX idx_stock_movements_product ON "stock_movements" (product_id);
 CREATE INDEX idx_stock_notes_exp ON "stock_notes" (exp);
 CREATE INDEX idx_stock_snapshots_date ON "stock_value_snapshots" (snapshot_date);
@@ -2216,5 +2216,5 @@ CREATE TRIGGER profile_guard BEFORE UPDATE ON profiles WHEN (SELECT uid IS NOT N
     OR NEW.base_salary_rate IS NOT OLD.base_salary_rate OR NEW.employment_type IS NOT OLD.employment_type OR NEW.status IS NOT OLD.status OR NEW.track_attendance IS NOT OLD.track_attendance;
   SELECT RAISE(ABORT, '42501:ชื่อในตารางงานตั้งแล้ว ให้หัวหน้าเป็นคนแก้') WHERE NEW.nickname IS NOT OLD.nickname AND (OLD.nickname IS NOT NULL OR NEW.id <> (SELECT uid FROM _ctx));
 END;
-CREATE INDEX stock_movements_wtype_created ON stock_movements (withdraw_type, created_at);
+CREATE INDEX stock_movements_wtype_created ON stock_movements (withdraw_type, created_at) WHERE withdraw_type IS NOT NULL;
 CREATE INDEX coupon_records_updated ON coupon_records (updated_at);

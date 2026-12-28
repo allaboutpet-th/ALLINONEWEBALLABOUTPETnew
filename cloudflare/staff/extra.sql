@@ -34,5 +34,5 @@ CREATE TRIGGER profile_guard BEFORE UPDATE ON profiles WHEN (SELECT uid IS NOT N
     OR NEW.base_salary_rate IS NOT OLD.base_salary_rate OR NEW.employment_type IS NOT OLD.employment_type OR NEW.status IS NOT OLD.status OR NEW.track_attendance IS NOT OLD.track_attendance;
   SELECT RAISE(ABORT, '42501:ชื่อในตารางงานตั้งแล้ว ให้หัวหน้าเป็นคนแก้') WHERE NEW.nickname IS NOT OLD.nickname AND (OLD.nickname IS NOT NULL OR NEW.id <> (SELECT uid FROM _ctx));
 END;
-CREATE INDEX stock_movements_wtype_created ON stock_movements (withdraw_type, created_at);
+CREATE INDEX stock_movements_wtype_created ON stock_movements (withdraw_type, created_at) WHERE withdraw_type IS NOT NULL;
 CREATE INDEX coupon_records_updated ON coupon_records (updated_at);
