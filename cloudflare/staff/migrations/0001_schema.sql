@@ -222,7 +222,7 @@ CREATE TABLE "attendance" (
   FOREIGN KEY ("ot_request_id") REFERENCES "ot_requests"("id") ON DELETE SET NULL,
   FOREIGN KEY ("shift_id") REFERENCES "shifts"("id") ON DELETE SET NULL,
   FOREIGN KEY ("user_id") REFERENCES "profiles"("id") ON DELETE CASCADE
-);
+) WITHOUT ROWID;
 CREATE TABLE "audit_logs" (
   "id" TEXT NOT NULL DEFAULT (lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-'||substr('89ab',1+(abs(random())%4),1)||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))),
   "actor_id" TEXT,
@@ -376,7 +376,7 @@ CREATE TABLE "products" (
   CHECK ((status IN ('active', 'inactive', 'discontinued'))),
   FOREIGN KEY ("branch_id") REFERENCES "branches"("id") ON DELETE SET NULL,
   FOREIGN KEY ("parent_id") REFERENCES "products"("id") ON DELETE CASCADE
-);
+) WITHOUT ROWID;
 CREATE TABLE "cs_claims" (
   "id" TEXT NOT NULL DEFAULT (lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-'||substr('89ab',1+(abs(random())%4),1)||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))),
   "customer_name" TEXT NOT NULL,
@@ -915,7 +915,7 @@ CREATE TABLE "partner_bills" (
   FOREIGN KEY ("branch_id") REFERENCES "branches"("id") ON DELETE SET NULL,
   FOREIGN KEY ("partner_id") REFERENCES "partners"("id") ON DELETE SET NULL,
   FOREIGN KEY ("product_id") REFERENCES "products"("id") ON DELETE SET NULL
-);
+) WITHOUT ROWID;
 CREATE TABLE "picklist_links" (
   "source_key" TEXT NOT NULL,
   "product_id" TEXT NOT NULL,
@@ -978,7 +978,7 @@ CREATE TABLE "price_items" (
   "updated_by" TEXT,
   "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
   PRIMARY KEY ("id")
-);
+) WITHOUT ROWID;
 CREATE TABLE "price_settings" (
   "key" TEXT NOT NULL,
   "value" TEXT NOT NULL,
@@ -1433,7 +1433,7 @@ CREATE TABLE "work_cells" (
   "updated_at" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
   PRIMARY KEY ("sheet", "r", "c"),
   FOREIGN KEY ("sheet") REFERENCES "work_sheets"("name") ON UPDATE CASCADE ON DELETE CASCADE
-);
+) WITHOUT ROWID;
 CREATE INDEX ad_plan_coupons_month_idx ON "ad_plan_coupons" (month, shop, pos);
 CREATE INDEX idx_advance_installments_advance ON "advance_installments" (advance_id);
 CREATE INDEX idx_advance_installments_user ON "advance_installments" (user_id);
@@ -1450,7 +1450,6 @@ CREATE INDEX idx_leave_requests_user ON "leave_requests" (user_id);
 CREATE INDEX idx_loan_installments_loan ON "loan_installments" (loan_id);
 CREATE INDEX idx_loan_installments_user ON "loan_installments" (user_id);
 CREATE INDEX idx_loans_user ON "loans" (user_id);
-CREATE INDEX idx_lots_expiry ON "lots" (expiry_date);
 CREATE INDEX idx_lots_product ON "lots" (product_id);
 CREATE INDEX idx_notifications_user_unread ON "notifications" (user_id, is_read, created_at DESC);
 CREATE INDEX idx_oc_daily_order_logs_date ON "oc_daily_order_logs" (log_date);
@@ -1462,7 +1461,6 @@ CREATE INDEX idx_online_order_items_order ON "online_order_items" (online_order_
 CREATE INDEX idx_online_order_items_product ON "online_order_items" (product_id);
 CREATE INDEX idx_online_orders_customer ON "online_orders" (customer_id);
 CREATE INDEX idx_ot_requests_user ON "ot_requests" (user_id);
-CREATE INDEX idx_partner_bills_partner_id ON "partner_bills" (partner_id);
 CREATE INDEX idx_partner_bills_partner_id_created ON "partner_bills" (partner_id, created_at, id);
 CREATE INDEX idx_picklist_rounds_created ON "picklist_rounds" (created_at DESC);
 CREATE INDEX idx_po_items_po ON "purchase_order_items" (purchase_order_id);
@@ -2216,5 +2214,4 @@ CREATE TRIGGER profile_guard BEFORE UPDATE ON profiles WHEN (SELECT uid IS NOT N
     OR NEW.base_salary_rate IS NOT OLD.base_salary_rate OR NEW.employment_type IS NOT OLD.employment_type OR NEW.status IS NOT OLD.status OR NEW.track_attendance IS NOT OLD.track_attendance;
   SELECT RAISE(ABORT, '42501:ชื่อในตารางงานตั้งแล้ว ให้หัวหน้าเป็นคนแก้') WHERE NEW.nickname IS NOT OLD.nickname AND (OLD.nickname IS NOT NULL OR NEW.id <> (SELECT uid FROM _ctx));
 END;
-CREATE INDEX stock_movements_wtype_created ON stock_movements (withdraw_type, created_at) WHERE withdraw_type IS NOT NULL;
 CREATE INDEX coupon_records_updated ON coupon_records (updated_at);

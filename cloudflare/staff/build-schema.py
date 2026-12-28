@@ -104,13 +104,14 @@ for t in order:
     # A new product gets an empty lot with cost 0, so the old "cost above 0" rule cannot have been in force.
     lines += [f"UNIQUE ({', '.join(map(q, u))})" for u in x['uniq']] + [f'CHECK {c}' for c in x['checks'] if 'cost_price' not in c]
     lines += [f"FOREIGN KEY ({q(c)}) REFERENCES {q(rt)}({q(rc)}) {a}".strip() for _, c, rt, rc, a in x['fks']]
-    out.append(f"CREATE TABLE {q(t)} (\n  " + ',\n  '.join(lines) + ('\n) WITHOUT ROWID;' if t in ('stock_movements', 'lots', 'book_cells') else '\n);'))  # the longest tables: fewer writes a row
+    out.append(f"CREATE TABLE {q(t)} (\n  " + ',\n  '.join(lines) + ('\n) WITHOUT ROWID;' if t in ('stock_movements', 'lots', 'book_cells', 'work_cells', 'price_items', 'partner_bills', 'products', 'attendance') else '\n);'))  # the longest tables: fewer writes a row
 done = {(t, tuple(x['pk'])) for t, x in tables.items()} | {(t, tuple(u)) for t, x in tables.items() for u in x['uniq']}
 for uq, n, t, c, where in re.findall(r'^CREATE (UNIQUE )?INDEX (\w+) ON public\.(\w+) USING btree \((.*?)\)( WHERE .*)?;', src, re.M):
     cols = names(c); key = (t, tuple(x.split()[0] for x in cols))
     if key in done or t == 'audit_logs' and key[1] != ('created_at',): continue
     if not uq and (not WORTH.search(key[1][0]) or any(d[0] == t and d[1][:len(key[1])] == key[1] for d in done)): continue
     if (t, c) == ('stock_movements', 'partner_id'): where = ' WHERE partner_id IS NOT NULL'
+    if n in ('idx_lots_expiry', 'idx_partner_bills_partner_id'): continue  # not worth their writes
     done.add(key); out.append(f"CREATE {uq}INDEX {n} ON {q(t)} ({c}){where};")
 
 LABEL = ['title', 'name', 'full_name', 'product_name', 'order_number', 'case_code', 'log_date', 'check_date', 'case_date', 'damage_date', 'order_date']

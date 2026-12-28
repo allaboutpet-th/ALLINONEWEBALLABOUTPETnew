@@ -14,7 +14,9 @@ const OWN = {
   _seq: "insert into _seq (name, n) select value->>'name', value->>'n'",
 };
 /** The free plan writes 100,000 rows a day for the whole account, the shop site included: the copy stops short of that and goes on after midnight UTC. */
-const DAY_LIMIT = 85000;
+const DAY_LIMIT = (day) => day === '2026-12-28' ? 85000 : 70000; // from the second day on people are working in it too
+/** long and not needed to start working: these come last, the newest part first */
+const late = ({ t, n }) => t === 'stock_movements' ? (n >= 28 ? 1 : 3) : t === 'book_cells' ? 2 : 0;
 const enc = new TextEncoder();
 const done = (env) => env.DB.prepare("select v from _state where k = 'imported'").first('v');
 
@@ -41,17 +43,17 @@ export async function finish(env, origin) {
   if (last.note && !last.waiting) return { stopped: 'counts differ', note: last.note }; // counting again every minute would use up the day's reads
   const today = new Date().toISOString().slice(0, 10), [day, used] = (last.writes || '').split(' ');
   let spent = day === today ? Number(used) : 0;
-  if (spent >= DAY_LIMIT) return { resting: spent };
+  if (spent >= DAY_LIMIT(today)) return { resting: spent };
   const want = JSON.parse(last.want), chunks = want.reduce((s, x) => s + x.chunks, 0), say = [];
   if (!last.started) {
     if (last.waiting < chunks + 1) return { waiting: last.waiting, of: chunks };
     await env.DB.prepare("insert into _state values ('chunks', ?)").bind(String(chunks)).run();
   }
   const order = [...Object.keys(OWN), ...Object.keys(META)];
-  const waiting = (await env.DB.prepare("select t, n from _import where t <> '_count'").all()).results.filter((x) => order.includes(x.t)).sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t) || a.n - b.n);
+  const waiting = (await env.DB.prepare("select t, n from _import where t <> '_count'").all()).results.filter((x) => order.includes(x.t)).sort((a, b) => late(a) - late(b) || order.indexOf(a.t) - order.indexOf(b.t) || (late(a) ? b.n - a.n : a.n - b.n));
   let placed = 0;
   for (const { t, n } of waiting.slice(0, 6)) {
-    if (spent >= DAY_LIMIT) break;
+    if (spent >= DAY_LIMIT(today)) break;
     const from = '(select r.value from _import i, json_each(i.body) r where i.t = ?1 and i.n = ?2)';
     let sql;
     if (t in OWN) sql = `${OWN[t]} from ${from} where 1 on conflict do nothing`;
@@ -74,7 +76,7 @@ export async function finish(env, origin) {
   // the old database's own counts, table by table, against what is here now
   const known = want.filter((x) => x.t in OWN || Object.hasOwn(META, x.t)), here = {};
   for (let i = 0; i < known.length; i += 50) Object.assign(here, await env.DB.prepare(`select ${known.slice(i, i + 50).map((x) => `(select count(*) from "${x.t}") "${x.t}"`)}`).first());
-  const wrong = known.filter((x) => here[x.t] !== x.n).map((x) => ({ t: x.t, old: x.n, new: here[x.t] }));
+  const wrong = known.filter((x) => !(here[x.t] >= x.n)).map((x) => ({ t: x.t, old: x.n, new: here[x.t] }));
   await note({ tables: known.length, rows: known.reduce((s, x) => s + x.n, 0), wrong });
   if (!wrong.length) await env.DB.batch([env.DB.prepare("insert or replace into _state values ('imported', '1')"), env.DB.prepare('delete from _import'), env.DB.prepare('pragma optimize')]);
   return { left: 0, wrong };
