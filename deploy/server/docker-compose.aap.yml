@@ -1,0 +1,16 @@
+# Our additions on top of the official Supabase compose file.
+services:
+  # Database ports stay on the server itself: Docker opens published ports past the firewall otherwise.
+  supavisor:
+    ports: !override
+      - 127.0.0.1:5432:5432
+      - 127.0.0.1:6543:6543
+  # Cloudflare Tunnel: the web reaches this server through Cloudflare, no port is open to the internet.
+  cloudflared:
+    container_name: aap-cloudflared
+    image: cloudflare/cloudflared:2026.9.3
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}

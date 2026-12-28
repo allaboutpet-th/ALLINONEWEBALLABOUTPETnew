@@ -1,0 +1,39 @@
+name = "aap-staff"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+keep_vars = true # IMPORT_HASH is set by hand while data is being copied
+
+[vars]
+SELF_URL = "https://aap-staff.allaboutpet.workers.dev"
+OLD_FILES = "https://qtkxnczgdodnlrwowqaq.supabase.co"
+
+[observability]
+enabled = true
+
+# the web itself; everything else goes to the Worker
+[assets]
+directory = "../../dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/rest/*", "/auth/*", "/storage/*", "/functions/*", "/realtime/*", "/import/*"]
+
+[triggers]
+crons = ["* * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aap-staff"
+database_id = "d8c6014b-5af1-460a-b54d-63d538650e00"
+
+[[kv_namespaces]]
+binding = "FILES"
+id = "2a8dc3733b4d4969bf48f57a8b8543e3"
+
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "Live"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Live"]
