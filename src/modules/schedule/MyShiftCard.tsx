@@ -23,7 +23,9 @@ export function MyShiftCard({ children, onOpenSchedule }: { children: ReactNode;
   const ym = thisMonth();
   const today = bangkokToday();
   const cur = useSchedule(ym);
-  const next = useSchedule(shiftMonth(ym, 1)); // the week strip can cross into next month's tab
+  // the week strip crosses into next month's tab only in the last 6 days of a month: load it only then
+  const crosses = new Date(`${today}T12:00:00`).getDate() + 6 > new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)), 0).getDate();
+  const next = useSchedule(shiftMonth(ym, 1), crosses);
   const { me, claim, all } = useMe(cur.data);
   const [att, setAtt] = useState<AttendanceRecord[]>([]);
 

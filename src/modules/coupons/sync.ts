@@ -72,10 +72,24 @@ async function pushRows(rows: Rec[], userId: string | null) {
 }
 
 /** Before the coupon app opens: make this browser's copy equal the shared one (or, the very first time, upload what is here). */
+const FP_KEY = 'aap:coupon:fp';
+/** one tiny request: how many rows and when the newest changed — if it is the same as at the last download, nothing needs downloading */
+async function fingerprint(): Promise<string> {
+  const { data, count, error } = await supabase.from('coupon_records').select('updated_at', { count: 'exact' }).order('updated_at', { ascending: false }).limit(1);
+  if (error) throw new Error(error.message);
+  return `${count ?? 0}|${(data?.[0] as { updated_at?: string } | undefined)?.updated_at ?? ''}`;
+}
+
 export async function pullShared(userId: string | null): Promise<'pulled' | 'uploaded' | 'empty'> {
+  // Downloading every coupon row is the heaviest request of the app (megabytes): only do it when the shared data changed.
+  const fp = await fingerprint();
+  const db0 = await openLocal();
+  let haveLocal = false;
+  try { haveLocal = (await req(db0.transaction('datasets').objectStore('datasets').count())) > 0; } finally { db0.close(); }
+  try { if (haveLocal && localStorage.getItem(FP_KEY) === fp) return 'pulled'; } catch { /* private mode: just download */ }
   const [db, remote] = await Promise.all([openLocal(), fetchRemote()]);
   try {
-    if (remote.length) { await replaceLocal(db, remote); return 'pulled'; }
+    if (remote.length) { await replaceLocal(db, remote); try { localStorage.setItem(FP_KEY, fp); } catch { /* ignore */ } return 'pulled'; }
     const local = await readLocal(db);
     if (local.length) { await pushRows(local, userId); return 'uploaded'; }
     return 'empty';
