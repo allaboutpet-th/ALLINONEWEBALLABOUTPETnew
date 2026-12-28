@@ -72,7 +72,7 @@ for t, kw, c in re.findall(r'ALTER TABLE ONLY public\.(\w+)\n    ADD CONSTRAINT 
     if kw == 'UNIQUE': tables[t]['uniq'].append(names(c))
     else: tables[t]['pk'] = names(c)
 for t, n, c, sch, rt, rc, act in re.findall(r'ALTER TABLE ONLY public\.(\w+)\n    ADD CONSTRAINT (\w+) FOREIGN KEY \((.*?)\) REFERENCES (\w+)\.(\w+)\((.*?)\)(.*?);', src):
-    if sch == 'public': tables[t]['fks'].append([n, names(c)[0], rt, names(rc)[0], act.strip().replace(' NOT VALID', '')])
+    if sch == 'public': tables[t]['fks'].append([n, names(c)[0], rt, names(rc)[0], act.strip().replace(' NOT VALID', ''), names(c), names(rc)])
 for n, t, body in re.findall(r'^CREATE TRIGGER (\w+) .*? ON public\.(\w+) (.*?);$', src, re.M):
     if 'updated_at()' in body: tables[t]['touch'] = True
     if 'log_activity()' in body: tables[t]['log'] = True
@@ -103,7 +103,7 @@ for t in order:
     lines.append(f"PRIMARY KEY ({', '.join(map(q, x['pk']))})")
     # A new product gets an empty lot with cost 0, so the old "cost above 0" rule cannot have been in force.
     lines += [f"UNIQUE ({', '.join(map(q, u))})" for u in x['uniq']] + [f'CHECK {c}' for c in x['checks'] if 'cost_price' not in c]
-    lines += [f"FOREIGN KEY ({q(c)}) REFERENCES {q(rt)}({q(rc)}) {a}".strip() for _, c, rt, rc, a in x['fks']]
+    lines += [f"FOREIGN KEY ({', '.join(map(q, c))}) REFERENCES {q(rt)}({', '.join(map(q, rc))}) {a}".strip() for _, _, rt, _, a, c, rc in x['fks']]
     out.append(f"CREATE TABLE {q(t)} (\n  " + ',\n  '.join(lines) + ('\n) WITHOUT ROWID;' if t in ('stock_movements', 'lots', 'book_cells', 'work_cells', 'price_items', 'partner_bills', 'products', 'attendance') else '\n);'))  # the longest tables: fewer writes a row
 done = {(t, tuple(x['pk'])) for t, x in tables.items()} | {(t, tuple(u)) for t, x in tables.items() for u in x['uniq']}
 for uq, n, t, c, where in re.findall(r'^CREATE (UNIQUE )?INDEX (\w+) ON public\.(\w+) USING btree \((.*?)\)( WHERE .*)?;', src, re.M):
