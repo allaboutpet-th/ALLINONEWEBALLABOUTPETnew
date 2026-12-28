@@ -2,6 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowLeft, Eye, EyeOff, LockKeyhole, Mail, User } from 'lucide-react';
 import { supabase, REMEMBER_KEY } from '@/lib/supabase';
 
+const NEW_SITE = 'https://allaboutpet-th.bolt.host';
+/** shown only on the old address, so everyone who opens the old link is told where to go */
+const MOVED = typeof window !== 'undefined' && !/bolt\.host$|localhost|127\.0\.0\.1/.test(window.location.hostname);
+
 export function AuthScreen() {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [fullName, setFullName] = useState('');
@@ -69,6 +73,12 @@ export function AuthScreen() {
           </div>
         </div>
 
+        {MOVED && (
+          <a href={NEW_SITE} className="mb-4 block rounded-2xl bg-amber-100 p-3.5 text-sm text-amber-900 ring-1 ring-amber-300">
+            <b className="block text-[15px]">📢 ระบบย้ายไปใช้ลิงก์ใหม่แล้ว</b>
+            กรุณาเปลี่ยนมาเข้าที่ <u className="font-bold">{NEW_SITE.replace('https://', '')}</u> (แตะที่นี่) แล้วบันทึกลิงก์ใหม่แทนลิงก์เดิม ใช้อีเมลและรหัสผ่านเดิม
+          </a>
+        )}
         {error && (
           <p role="alert" className="mb-4 flex items-start gap-2 rounded-2xl bg-red-50 p-3 text-sm text-[var(--danger)]">
             <AlertCircle size={18} className="mt-0.5 shrink-0" /> {error}
