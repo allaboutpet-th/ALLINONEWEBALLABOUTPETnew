@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useSchedule } from '@/modules/schedule/useSchedule';
 import { thisMonth } from '@/modules/salary/payData';
 import { useAuth } from '@/lib/auth';
-import { supabase } from '@/lib/supabase';
+import { ON_CLOUDFLARE, passwordProof, supabase } from '@/lib/supabase';
 import { Button, Avatar } from '@/components/ui';
 import type { Role } from '@/lib/types';
 
@@ -62,6 +62,9 @@ export function BulkCreate({ canEdit, roles }: Props) {
       const token = session?.access_token;
       if (!token) throw new Error('ไม่พบข้อมูล session กรุณาเข้าสู่ระบบใหม่');
 
+      const data: { results: ResultRow[] } = { results: [] };
+      // a few people per request: the free Cloudflare plan limits the work one request may do
+      for (let i = 0; i < validRows.length; i += 8) {
       const response = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-user`,
         {
@@ -72,15 +75,15 @@ export function BulkCreate({ canEdit, roles }: Props) {
             'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
           },
           body: JSON.stringify({
-            users: validRows.map((r) => ({
+            users: await Promise.all(validRows.slice(i, i + 8).map(async (r) => ({
               full_name: r.full_name,
               email: r.email,
-              password: r.password,
+              ...(ON_CLOUDFLARE ? { proof: await passwordProof(r.password) } : { password: r.password }),
               phone: r.phone,
               roles: r.roles,
               employment_type: r.employment_type,
               default_branch_id: activeBranch?.id ?? null,
-            })),
+            }))),
           }),
         },
       );
@@ -90,7 +93,8 @@ export function BulkCreate({ canEdit, roles }: Props) {
         throw new Error(errData.error ?? `เกิดข้อผิดพลาด (${response.status})`);
       }
 
-      const data = await response.json() as { results: ResultRow[] };
+      data.results.push(...((await response.json() as { results?: ResultRow[] }).results ?? []));
+      }
       // The create-user function does not know these fields; set them on the new profiles by email.
       for (const r of validRows) {
         if (!data.results?.some((x) => x.email === r.email && x.success)) continue;
