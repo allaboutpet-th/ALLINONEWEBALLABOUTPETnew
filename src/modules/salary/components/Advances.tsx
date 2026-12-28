@@ -11,7 +11,6 @@ import { installmentRows, loadPay, monthRange, thisMonth } from '../payData';
 import { MonthStepper, NetHero, PayCalendar, Skeleton, StatusPill, baht } from '../ui';
 
 type Adv = Advance & { profile?: Profile };
-const PROFILE_COLS = 'id, full_name, employment_type, salary_pay_type, base_salary_rate, salary_ot_type, salary_ot_value, status';
 const dmy = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
 
 export function Advances() {
