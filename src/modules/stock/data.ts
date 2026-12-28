@@ -212,11 +212,61 @@ async function all<T>(table: string, cols: string, f: (q: any) => any = (q) => q
 
 interface LotRow { id: string; product_id: string; branch_id: string | null; lot_number: string | null; quantity: number; cost_price: number; sell_price: number; price_storefront: number | null; price_shopee: number | null; price_tiktok: number | null; price_lazada: number | null; price_line: number | null; expiry_date: string | null; created_at: string }
 
+interface ProductRow { id: string; name: string; brand: string | null; category: string | null; sku: string | null; barcode: string | null; image_url: string | null; base_unit: string; min_stock_alert: number; status: string; updated_at: string }
+type LotFull = LotRow & { is_active: boolean; updated_at: string };
+interface StockRows { v: 1; db: string; fullAt: number; products: ProductRow[]; lots: LotFull[] }
+const P_COLS = 'id, name, brand, category, sku, barcode, image_url, base_unit, min_stock_alert, status, updated_at';
+const L_COLS = 'id, product_id, branch_id, lot_number, quantity, cost_price, sell_price, price_storefront, price_shopee, price_tiktok, price_lazada, price_line, expiry_date, created_at, is_active, updated_at';
+const FULL_EVERY = 12 * 3600_000, OVERLAP = 5 * 60_000;
+const allProducts = () => all<ProductRow>('products', P_COLS, (q) => q.neq('status', 'inactive').order('name').order('id'));
+
+/** Rows from the last load on this device (memory first, then IndexedDB), so a reload only fetches what changed since. */
+let held: StockRows | null = null;
+
+/** Changed since the newest row held, with an overlap because a slow save carries the time it started. */
+const since = (rows: { updated_at: string }[]) => new Date(Math.max(...rows.map((r) => Date.parse(r.updated_at))) - OVERLAP).toISOString();
+
+async function countOf(table: string, f: (q: any) => any): Promise<number> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const { count, error } = await f(supabase.from(table).select('id', { count: 'exact', head: true }));
+  if (error || count == null) throw new Error(error?.message ?? 'count');
+  return count;
+}
+
+/** The held rows brought up to date, or null when a full load is needed (nothing held, too old, or the row counts disagree, e.g. rows were deleted). */
+async function refreshRows(o: StockRows): Promise<StockRows | null> {
+  if (Date.now() - o.fullAt > FULL_EVERY || !o.products.length || !o.lots.length) return null;
+  const [dp, dl, np, nl] = await Promise.all([
+    all<ProductRow>('products', P_COLS, (q) => q.gte('updated_at', since(o.products)).order('id')),
+    all<LotFull>('lots', L_COLS, (q) => q.gte('updated_at', since(o.lots)).order('id')),
+    countOf('products', (q) => q.neq('status', 'inactive')),
+    countOf('lots', (q) => q.eq('is_active', true)),
+  ]);
+  const pm = new Map(o.products.map((r) => [r.id, r])), lm = new Map(o.lots.map((r) => [r.id, r]));
+  // A new or renamed product changes the list order, which the database decides: fetch the (small) product list again.
+  const reorder = dp.some((r) => r.status !== 'inactive' && pm.get(r.id)?.name !== r.name);
+  for (const r of dp) if (r.status === 'inactive') pm.delete(r.id); else pm.set(r.id, r);
+  for (const r of dl) if (r.is_active) lm.set(r.id, r); else lm.delete(r.id);
+  const products = reorder ? await allProducts() : [...pm.values()];
+  if (products.length !== np || lm.size !== nl) return null;
+  return { ...o, products, lots: [...lm.values()] };
+}
+
+async function stockRows(): Promise<StockRows> {
+  const db = String(import.meta.env.VITE_SUPABASE_URL);
+  const o = held ?? (await readRows());
+  let next: StockRows | null = null;
+  if (o?.v === 1 && o.db === db) { try { next = await refreshRows(o); } catch { next = null; } }
+  if (!next) {
+    const [products, lots] = await Promise.all([allProducts(), all<LotFull>('lots', L_COLS, (q) => q.eq('is_active', true).order('id'))]);
+    next = { v: 1, db, fullAt: Date.now(), products, lots };
+  }
+  held = next; writeRows(next);
+  return next;
+}
+
 export async function loadStock(): Promise<SItem[]> {
-  const [products, lots, images] = await Promise.all([
-    all<{ id: string; name: string; brand: string | null; category: string | null; sku: string | null; barcode: string | null; image_url: string | null; base_unit: string; min_stock_alert: number }>(
-      'products', 'id, name, brand, category, sku, barcode, image_url, base_unit, min_stock_alert', (q) => q.neq('status', 'inactive').order('name').order('id')),
-    all<LotRow>('lots', 'id, product_id, branch_id, lot_number, quantity, cost_price, sell_price, price_storefront, price_shopee, price_tiktok, price_lazada, price_line, expiry_date, created_at', (q) => q.eq('is_active', true).order('id')),
+  const [{ products, lots }, images] = await Promise.all([
+    stockRows(),
     all<{ product_id: string; url: string }>('product_images', 'product_id, url', (q) => q.order('sort_order')),
   ]);
   const byProduct = new Map<string, SLot[]>();
@@ -346,4 +396,10 @@ export async function readStockCache(): Promise<SItem[] | null> {
 }
 export async function writeStockCache(items: SItem[]): Promise<void> {
   try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').put(items, KEY); } catch { /* private mode / full */ }
+}
+async function readRows(): Promise<StockRows | null> {
+  try { const db = await idb(); return await new Promise((ok) => { const g = db.transaction('kv').objectStore('kv').get('rows'); g.onsuccess = () => ok((g.result as StockRows | undefined) ?? null); g.onerror = () => ok(null); }); } catch { return null; }
+}
+async function writeRows(r: StockRows): Promise<void> {
+  try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').put(r, 'rows'); } catch { /* private mode / full */ }
 }
