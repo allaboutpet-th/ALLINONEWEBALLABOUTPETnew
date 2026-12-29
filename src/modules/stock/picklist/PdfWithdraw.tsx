@@ -16,13 +16,14 @@ import { take, unitPrice } from '../scan/scanDb';
  * Order numbers and the file name go into the movement's reason, so the same order is flagged if it is withdrawn twice.
  */
 interface Row { id: string; sku: string; name: string; variation: string; qty: number; orders: string[]; item: string; skip: boolean; dup: string[] }
-interface FileSet { name: string; platform: Platform; date: string; channel: string; branch: string; rows: Row[]; notices: string[]; sameFile: boolean }
+interface FileSet { grp: 'all' | 'bd'; name: string; platform: Platform; date: string; channel: string; branch: string; rows: Row[]; notices: string[]; sameFile: boolean }
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
 const CH_OF: Record<Platform, string> = { shopee: 'Shopee', lazada: 'Lazada', tiktok: 'Tiktok', unknown: '' };
 const bkk = (d = new Date()) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
 const yesterday = () => bkk(new Date(Date.now() - 86400e3));
 let seq = 0;
 /** The channel follows the file name: "ส่งด่วน … food" / "ส่งด่วน … spx" are the express channels, every other file is its marketplace. */
+const isBd = (file: string) => /(^|[\s_-])bd([\s_.\d-]|$)/i.test(file);
 const channelFor = (file: string, platform: Platform) => {
   if (/ส่งด่วน/.test(file)) { if (/food/i.test(file)) return 'ส่งด่วน_FOOD'; if (/spx/i.test(file)) return 'ส่งด่วน_SPX'; }
   return CH_OF[platform];
@@ -67,12 +68,13 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
   const [saving, setSaving] = useState('');
   const [err, setErr] = useState('');
   const [result, setResult] = useState<string[] | null>(null);
+  const [done, setDone] = useState<string[]>([]);
   const seen = useRef(new Set<string>());
   const by = userName.replace(/^เว็บ:/, '');
   const [bulkDate, setBulkDate] = useState('');
   const buddy = branchList.find((b) => /บัดดี้|buddy/i.test(b.name))?.id;
   // a file named "… bd …" is Buddy's: its stock comes off the Buddy location, the others off the branch chosen on the page
-  const branchFor = (file: string) => (/(^|[\s_-])bd([\s_.\d-]|$)/i.test(file) && buddy ? buddy : branch ?? branchList[0]?.id ?? '');
+  const branchFor = (file: string) => (isBd(file) && buddy ? buddy : branch ?? branchList[0]?.id ?? '');
 
   const match = (sku: string): string => {
     const m = norm(sku);
@@ -98,7 +100,7 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
         const platform = r.lines[0]?.platform ?? 'unknown';
         // the same file name withdrawn before?
         const { count } = await supabase.from('stock_movements').select('id', { count: 'exact', head: true }).ilike('reason', `%[PDF ${f.name}]%`);
-        out.push({ name: f.name, platform, date: yesterday(), channel: channelFor(f.name, platform), branch: branchFor(f.name), rows: [...merged.values()], notices: r.notices, sameFile: !!count });
+        out.push({ grp: isBd(f.name) ? 'bd' : 'all', name: f.name, platform, date: yesterday(), channel: channelFor(f.name, platform), branch: branchFor(f.name), rows: [...merged.values()], notices: r.notices, sameFile: !!count });
       } catch { setErr(`${f.name} อ่านไฟล์ไม่สำเร็จ`); }
     }
     // orders already withdrawn (by this tool): flagged per row
@@ -119,18 +121,22 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
   const setRow = (si: number, ri: number, patch: Partial<Row>) => setSets((all) => all.map((s, i) => (i === si ? { ...s, rows: s.rows.map((r, j) => (j === ri ? { ...r, ...patch } : r)) } : s)));
   const setSet = (si: number, patch: Partial<FileSet>) => setSets((all) => all.map((s, i) => (i === si ? { ...s, ...patch } : s)));
 
-  const todo = sets.flatMap((s, si) => s.rows.map((r, ri) => ({ s, si, r, ri })).filter((x) => !x.r.skip && x.r.qty > 0));
-  const missing = todo.filter((x) => !x.r.item).length;
-  const noChannel = sets.filter((s) => !s.channel).length;
-  const pieces = todo.reduce((t, x) => t + x.r.qty, 0);
+  // the two companies are listed and confirmed apart: all (ออลอะเบาท์) and bd (บัดดี้)
+  const stat = (g: 'all' | 'bd') => {
+    const mine = sets.filter((x) => x.grp === g);
+    const todo = mine.flatMap((x) => x.rows.filter((r) => !r.skip && r.qty > 0));
+    return { files: mine.length, rows: todo.length, pieces: todo.reduce((t, r) => t + r.qty, 0), missing: todo.filter((r) => !r.item).length, noChannel: mine.filter((x) => !x.channel).length };
+  };
+  const GROUPS = [{ key: 'all' as const, label: 'ออลอะเบาท์ (all)' }, { key: 'bd' as const, label: 'บัดดี้ (bd)' }];
 
-  const confirm = async () => {
-    if (!user || missing || noChannel || !todo.length) return;
-    if (!window.confirm(`เบิกออก ${todo.length} รายการ รวม ${pieces} ชิ้น ตาม PDF ${sets.length} ไฟล์?\nสต๊อกจะถูกหักทันที และบันทึกย้อนหลังตามวันที่ที่เลือก`)) return;
+  const confirm = async (g: 'all' | 'bd') => {
+    const st = stat(g);
+    if (!user || st.missing || st.noChannel || !st.rows) return;
+    if (!window.confirm(`เบิกออก ${GROUPS.find((x) => x.key === g)?.label} ${st.rows} รายการ รวม ${st.pieces} ชิ้น ตาม PDF ${st.files} ไฟล์?\nสต๊อกจะถูกหักทันที และบันทึกย้อนหลังตามวันที่ที่เลือก`)) return;
     setSaving('กำลังเบิกออก…'); setErr('');
     const log: string[] = [];
     try {
-      for (const s of sets) {
+      for (const s of sets.filter((x) => x.grp === g)) {
         const ch = OUT_CHANNELS.find((c) => c.name === s.channel) as Channel;
         for (const r of s.rows) {
           if (r.skip || r.qty <= 0) continue;
@@ -142,7 +148,9 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
         }
         log.push(`${s.name}: เบิกออก ${s.rows.filter((r) => !r.skip && r.qty > 0).length} รายการ ลงวันที่ ${s.date}`);
       }
-      setResult(log); onDone();
+      const left = sets.filter((x) => x.grp !== g);
+      setDone((d) => [...d, ...log]); setSets(left); onDone();
+      if (!left.length) setResult([...done, ...log]);
     } catch (e) {
       setErr(`หยุดกลางทาง: ${e instanceof Error ? e.message : String(e)} — รายการที่เบิกไปแล้วจะซ้ำถ้ากดยืนยันอีกครั้ง ตรวจประวัติการเบิกก่อน`);
     }
@@ -179,7 +187,10 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
             )}
             {err && <p className="flex items-start gap-2 rounded-xl bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-700"><TriangleAlert size={16} className="mt-0.5 shrink-0" />{err}</p>}
 
-            {sets.map((s, si) => (
+            {GROUPS.map((g) => ({ g, list: sets.map((s, si) => ({ s, si })).filter((x) => x.s.grp === g.key) })).filter((x) => x.list.length).map(({ g, list }) => (
+              <div key={g.key} className="space-y-3">
+                <p className="flex items-center gap-2 rounded-xl bg-[var(--brand)] px-3 py-2 text-base font-extrabold text-white">{g.label}<span className="ml-auto text-sm font-semibold text-white/85">{stat(g.key).files} ไฟล์ · {stat(g.key).rows} รายการ · {num(stat(g.key).pieces)} ชิ้น</span></p>
+            {list.map(({ s, si }) => (
               <section key={s.name + si} className="rounded-2xl bg-[var(--surface)] ring-1 ring-[var(--line)]">
                 <header className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] p-3">
                   <p className="min-w-0 flex-1 truncate font-bold text-[var(--ink)]">{s.name} <span className="ml-1 rounded-full bg-[var(--bg)] px-2 py-0.5 text-xs font-semibold text-[var(--ink-3)]">{PLATFORM_LABEL[s.platform]}</span></p>
@@ -211,14 +222,24 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
                 </div>
               </section>
             ))}
+              </div>
+            ))}
+            {done.length > 0 && <div className="rounded-xl bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">{done.map((l) => <p key={l}>✓ {l}</p>)}</div>}
             {!sets.length && !reading && <p className="py-10 text-center text-sm text-[var(--ink-3)]">เลือกไฟล์ PDF ใบหยิบของวันที่ต้องการ ระบบจะอ่านรายการและให้ตรวจ/เปลี่ยนสินค้าก่อนเบิกออกจริง</p>}
           </>
         )}
       </div>
       {!result && sets.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] bg-[var(--surface)] p-3">
-          <p className="min-w-0 flex-1 text-sm text-[var(--ink-2)]"><b className="num text-[var(--ink)]">{todo.length}</b> รายการ · <b className="num text-[var(--ink)]">{num(pieces)}</b> ชิ้น{missing > 0 && <span className="ml-2 font-bold text-red-600">ยังไม่ได้เลือกสินค้า {missing} แถว</span>}{noChannel > 0 && <span className="ml-2 font-bold text-red-600">ยังไม่ได้เลือกช่องทาง</span>}</p>
-          <button onClick={() => void confirm()} disabled={!!saving || !!missing || !!noChannel || !todo.length} className="h-12 min-w-[10rem] rounded-xl bg-[var(--brand)] px-5 font-bold text-white disabled:opacity-40">{saving ? <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" />{saving}</span> : 'ยืนยันเบิกออก'}</button>
+        <div className="space-y-2 border-t border-[var(--line)] bg-[var(--surface)] p-3">
+          {GROUPS.filter((g) => stat(g.key).files).map((g) => {
+            const st = stat(g.key);
+            return (
+              <div key={g.key} className="flex flex-wrap items-center gap-3">
+                <p className="min-w-0 flex-1 text-sm text-[var(--ink-2)]"><b className="text-[var(--ink)]">{g.label}</b> · <b className="num text-[var(--ink)]">{st.rows}</b> รายการ · <b className="num text-[var(--ink)]">{num(st.pieces)}</b> ชิ้น{st.missing > 0 && <span className="ml-2 font-bold text-red-600">ยังไม่ได้เลือกสินค้า {st.missing} แถว</span>}{st.noChannel > 0 && <span className="ml-2 font-bold text-red-600">ยังไม่ได้เลือกช่องทาง</span>}</p>
+                <button onClick={() => void confirm(g.key)} disabled={!!saving || !!st.missing || !!st.noChannel || !st.rows} className="h-11 min-w-[10rem] rounded-xl bg-[var(--brand)] px-5 font-bold text-white disabled:opacity-40">{saving ? <span className="inline-flex items-center gap-2"><Loader2 size={16} className="animate-spin" />{saving}</span> : `ยืนยันเบิกออก ${g.key === 'bd' ? 'บัดดี้' : 'ออลอะเบาท์'}`}</button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
