@@ -22,6 +22,11 @@ const CH_OF: Record<Platform, string> = { shopee: 'Shopee', lazada: 'Lazada', ti
 const bkk = (d = new Date()) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
 const yesterday = () => bkk(new Date(Date.now() - 86400e3));
 let seq = 0;
+/** The channel follows the file name: "ส่งด่วน … food" / "ส่งด่วน … spx" are the express channels, every other file is its marketplace. */
+const channelFor = (file: string, platform: Platform) => {
+  if (/ส่งด่วน/.test(file)) { if (/food/i.test(file)) return 'ส่งด่วน_FOOD'; if (/spx/i.test(file)) return 'ส่งด่วน_SPX'; }
+  return CH_OF[platform];
+};
 
 /** pick a product from the stock list by typing part of its name / SKU */
 function ProductPick({ items, value, onPick }: { items: SItem[]; value: string; onPick: (id: string) => void }) {
@@ -64,6 +69,10 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
   const [result, setResult] = useState<string[] | null>(null);
   const seen = useRef(new Set<string>());
   const by = userName.replace(/^เว็บ:/, '');
+  const [bulkDate, setBulkDate] = useState('');
+  const buddy = branchList.find((b) => /บัดดี้|buddy/i.test(b.name))?.id;
+  // a file named "… bd …" is Buddy's: its stock comes off the Buddy location, the others off the branch chosen on the page
+  const branchFor = (file: string) => (/(^|[\s_-])bd([\s_.\d-]|$)/i.test(file) && buddy ? buddy : branch ?? branchList[0]?.id ?? '');
 
   const match = (sku: string): string => {
     const m = norm(sku);
@@ -89,7 +98,7 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
         const platform = r.lines[0]?.platform ?? 'unknown';
         // the same file name withdrawn before?
         const { count } = await supabase.from('stock_movements').select('id', { count: 'exact', head: true }).ilike('reason', `%[PDF ${f.name}]%`);
-        out.push({ name: f.name, platform, date: yesterday(), channel: CH_OF[platform], branch: branch ?? branchList[0]?.id ?? '', rows: [...merged.values()], notices: r.notices, sameFile: !!count });
+        out.push({ name: f.name, platform, date: yesterday(), channel: channelFor(f.name, platform), branch: branchFor(f.name), rows: [...merged.values()], notices: r.notices, sameFile: !!count });
       } catch { setErr(`${f.name} อ่านไฟล์ไม่สำเร็จ`); }
     }
     // orders already withdrawn (by this tool): flagged per row
@@ -161,6 +170,13 @@ export function PdfWithdraw({ onClose, onDone }: { onClose: () => void; onDone: 
               <input type="file" accept=".pdf,application/pdf" multiple disabled={reading} className="absolute inset-0 cursor-pointer opacity-0"
                 onChange={(e) => { const f = Array.from(e.currentTarget.files ?? []); e.currentTarget.value = ''; void readFiles(f); }} />
             </label>
+            {sets.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--surface)] p-3 ring-1 ring-[var(--line)]">
+                <span className="text-sm font-semibold text-[var(--ink-2)]">ตั้งวันที่เบิกให้ทุกไฟล์</span>
+                <input type="date" value={bulkDate} max={bkk()} onChange={(e) => { setBulkDate(e.target.value); if (e.target.value) setSets((all) => all.map((x) => ({ ...x, date: e.target.value }))); }} className="h-9 rounded-lg bg-[var(--bg)] px-2 text-sm ring-1 ring-inset ring-[var(--line)]" />
+                <span className="text-xs text-[var(--ink-3)]">ช่องทางและสาขาเดาจากชื่อไฟล์ (ส่งด่วน food/spx = ช่องส่งด่วน, bd = สต๊อกบัดดี้) แก้ได้ในแต่ละไฟล์</span>
+              </div>
+            )}
             {err && <p className="flex items-start gap-2 rounded-xl bg-red-500/10 px-3 py-2 text-sm font-semibold text-red-700"><TriangleAlert size={16} className="mt-0.5 shrink-0" />{err}</p>}
 
             {sets.map((s, si) => (
