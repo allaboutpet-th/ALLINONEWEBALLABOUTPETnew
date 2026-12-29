@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Copy, ExternalLink, TriangleAlert } from 'lucide-react';
 import { NEG_SQL } from './scanDb';
+import { SUPABASE_URL } from '@/lib/supabase';
 
-const ref = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.match(/https:\/\/([^.]+)\./)?.[1];
+const ref = SUPABASE_URL.match(/https:\/\/([^.]+)\./)?.[1];
 
 /** One-time fix when the database still refuses negative stock: copy the SQL, run it in Supabase. */
 export function NegCallout({ onClose }: { onClose: () => void }) {

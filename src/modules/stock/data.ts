@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { bangkokToday } from '@/lib/timezone';
 import type { WithdrawType } from '@/lib/types';
+import { SUPABASE_URL } from '@/lib/supabase';
 
 /** Online platforms, each with its own price. */
 export type Plat = 'shopee' | 'tiktok' | 'lazada' | 'line';
@@ -252,7 +253,7 @@ async function refreshRows(o: StockRows): Promise<StockRows | null> {
 }
 
 async function stockRows(): Promise<StockRows> {
-  const db = String(import.meta.env.VITE_SUPABASE_URL);
+  const db = SUPABASE_URL;
   const o = held ?? (await readRows());
   let next: StockRows | null = null;
   if (o?.v === 1 && o.db === db) { try { next = await refreshRows(o); } catch { next = null; } }

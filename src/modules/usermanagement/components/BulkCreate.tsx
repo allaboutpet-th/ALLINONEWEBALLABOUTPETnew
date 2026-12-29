@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { ON_CLOUDFLARE, passwordProof, supabase } from '@/lib/supabase';
 import { Button, Avatar } from '@/components/ui';
 import type { Role } from '@/lib/types';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '@/lib/supabase';
 
 interface Props {
   canEdit: boolean;
@@ -66,13 +67,13 @@ export function BulkCreate({ canEdit, roles }: Props) {
       // a few people per request: the free Cloudflare plan limits the work one request may do
       for (let i = 0; i < validRows.length; i += 8) {
       const response = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-user`,
+        `${SUPABASE_URL}/functions/v1/create-user`,
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`,
-            'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+            'apikey': SUPABASE_ANON_KEY,
           },
           body: JSON.stringify({
             users: await Promise.all(validRows.slice(i, i + 8).map(async (r) => ({

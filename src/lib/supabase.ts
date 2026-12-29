@@ -1,9 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+// The project URL and the publishable (anon) key are public by design: they are also in .env.example and sent to every browser.
+// The fallback keeps the app working where no .env can be set (e.g. a fresh Bolt import).
+export const SUPABASE_URL = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) || 'https://qtkxnczgdodnlrwowqaq.supabase.co');
+export const SUPABASE_ANON_KEY = ((import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || 'sb_publishable_qC-OmIFUE2-WME5MclsbiQ_wMBWQefy');
 
-if (!supabaseUrl || !supabaseAnonKey) {
+if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   throw new Error('Missing Supabase environment variables. Check .env for VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
 }
 
@@ -33,13 +35,13 @@ const adaptiveStorage = {
 };
 
 /** Our own backend on Cloudflare (cloudflare/staff) instead of Supabase. */
-export const ON_CLOUDFLARE = !/\.supabase\.co\/?$/.test(supabaseUrl);
+export const ON_CLOUDFLARE = !/\.supabase\.co\/?$/.test(SUPABASE_URL);
 
 /** On Cloudflare the browser does the slow password hashing and the password itself never leaves it (see "signing in" in cloudflare/staff/src/worker.js). */
 export async function passwordProof(password: string, email?: string): Promise<string> {
   const { default: bcrypt } = await import('bcryptjs');
   if (email === undefined) return bcrypt.hash(password, 10);
-  const r = await fetch(`${supabaseUrl}/auth/v1/salt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/salt`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
   const { salt } = await r.json() as { salt?: string };
   return salt ? bcrypt.hash(password, salt) : '';
 }
@@ -55,7 +57,7 @@ const cloudflareFetch: typeof fetch = async (input, init) => {
   return fetch(input, init);
 };
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   ...(ON_CLOUDFLARE && { global: { fetch: cloudflareFetch } }),
   auth: {
     persistSession: true,
