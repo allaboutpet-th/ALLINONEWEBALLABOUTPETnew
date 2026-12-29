@@ -7,7 +7,8 @@ import { toBangkokDate } from '@/lib/timezone';
 import { Button, Modal } from '@/components/ui';
 import type { Advance, AdvanceInstallment, Profile } from '@/lib/types';
 import { ratesOf, type PayDay } from '../payRules';
-import { installmentRows, loadPay, monthRange, thisMonth } from '../payData';
+import { loadPay, monthRange, thisMonth } from '../payData';
+import { approveAdvance, rejectAdvance } from '../advanceActions';
 import { MonthStepper, NetHero, PayCalendar, Skeleton, StatusPill, baht } from '../ui';
 
 type Adv = Advance & { profile?: Profile };
@@ -21,7 +22,8 @@ export function Advances() {
   const [inst, setInst] = useState<Record<string, AdvanceInstallment[]>>({});
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<'all' | 'pending'>('all');
+  const [filter, setFilter] = useState<'all' | 'pending' | 'done'>('all');
+  const [who, setWho] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -35,7 +37,8 @@ export function Advances() {
     if (loadErr) setMsg({ ok: false, text: `โหลดรายการเบิกไม่สำเร็จ: ${loadErr.message}` });
     const advs = (data ?? []) as Adv[];
     if (advs.length) {
-      const { data: people } = await supabase.from('profiles').select('*').in('id', [...new Set(advs.map((a) => a.user_id))]);
+      const { data: people } = await supabase.from('profiles').select('*').in('id', [...new Set(advs.flatMap((a) => [a.user_id, a.approved_by].filter(Boolean) as string[]))]);
+      setWho(Object.fromEntries(((people ?? []) as Profile[]).map((p) => [p.id, p.full_name])));
       const byId = new Map(((people ?? []) as Profile[]).map((p) => [p.id, p]));
       for (const a of advs) a.profile = byId.get(a.user_id);
     }
@@ -58,16 +61,15 @@ export function Advances() {
   };
   // Installments are made on approval: staff may not insert them (RLS), and rejected requests never need them.
   const approve = async (a: Adv) => {
-    const up = await supabase.from('advances').update({ status: 'approved', approved_by: user?.id, approved_at: new Date().toISOString() }).eq('id', a.id);
-    if (up.error) { setMsg({ ok: false, text: `อนุมัติไม่สำเร็จ: ${up.error.message}` }); return; }
-    if (!inst[a.id]?.length) {
-      const ins = await supabase.from('advance_installments').insert(installmentRows('advance_id', a.id, a.user_id, Number(a.amount), a.installment_count || 1, a.date));
-      if (ins.error) { setMsg({ ok: false, text: `อนุมัติแล้ว แต่สร้างงวดหักไม่สำเร็จ: ${ins.error.message}` }); load(); return; }
-    }
-    setMsg({ ok: true, text: `อนุมัติแล้ว ${baht(Number(a.amount))} · ${a.profile?.full_name ?? ''}` });
+    const err = await approveAdvance(a, user?.id ?? '');
+    setMsg(err ? { ok: false, text: err } : { ok: true, text: `อนุมัติแล้ว ${baht(Number(a.amount))} · ${a.profile?.full_name ?? ''}` });
     load();
   };
-  const reject = (id: string) => act(supabase.from('advances').update({ status: 'rejected' }).eq('id', id));
+  const reject = async (id: string) => {
+    const err = await rejectAdvance(id, user?.id ?? '');
+    setMsg(err ? { ok: false, text: err } : { ok: true, text: 'ไม่อนุมัติรายการนี้แล้ว' });
+    load();
+  };
   const remove = (id: string) => confirm('ลบคำขอเบิกนี้?') && act(supabase.from('advances').delete().eq('id', id));
   const markPaid = (id: string, undo: boolean) => act(supabase.from('advance_installments').update(undo
     ? { is_paid: false, paid_undo_by: user?.id, paid_undo_at: new Date().toISOString() }
@@ -89,13 +91,13 @@ export function Advances() {
     }
     return [...byM.values()].sort((x, y) => y.ym.localeCompare(x.ym));
   }, [all, list]);
-  const shown = filter === 'pending' ? list.filter((a) => a.status === 'pending') : list;
+  const shown = filter === 'pending' ? list.filter((a) => a.status === 'pending') : filter === 'done' ? list.filter((a) => a.status !== 'pending').sort((x, y) => String(y.approved_at ?? '').localeCompare(String(x.approved_at ?? ''))) : list;
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-1 rounded-full bg-[var(--surface)] p-1 shadow-[inset_0_0_0_1px_var(--line)]">
-          {([['all', 'ทั้งหมด'], ['pending', `รออนุมัติ${pendingCount ? ` (${pendingCount})` : ''}`]] as const).map(([k, l]) => (
+          {([['all', 'ทั้งหมด'], ['pending', `รออนุมัติ${pendingCount ? ` (${pendingCount})` : ''}`], ['done', 'ประวัติอนุมัติ']] as const).map(([k, l]) => (
             <button key={k} onClick={() => setFilter(k)} className={`min-h-[40px] rounded-full px-4 text-sm font-semibold transition ${filter === k ? 'bg-[var(--brand-50)] text-[var(--brand)]' : 'text-[var(--ink-3)]'}`}>{l}</button>
           ))}
         </div>
@@ -139,7 +141,7 @@ export function Advances() {
           {shown.length === 0 ? (
             <div className="m-card py-12 text-center">
               <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[var(--brand-50)] text-[var(--brand)]"><HandCoins size={26} /></div>
-              <p className="mt-3 font-bold text-[var(--ink)]">{filter === 'pending' ? 'ไม่มีคำขอรออนุมัติ' : 'ยังไม่มีคำขอเบิก'}</p>
+              <p className="mt-3 font-bold text-[var(--ink)]">{filter === 'pending' ? 'ไม่มีคำขอรออนุมัติ' : filter === 'done' ? 'ยังไม่มีประวัติการอนุมัติ' : 'ยังไม่มีคำขอเบิก'}</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -157,6 +159,7 @@ export function Advances() {
                           <StatusPill status={a.status} />
                         </span>
                         <span className="block text-sm text-[var(--ink-3)]">{canApprove && `${a.profile?.full_name ?? '—'} · `}{dmy(a.date)} · {a.installment_count} งวด{a.reason ? ` · ${a.reason}` : ''}</span>
+                        {a.status !== 'pending' && a.approved_at && <span className="block text-xs text-[var(--ink-3)]">{a.status === 'rejected' ? 'ไม่อนุมัติ' : 'อนุมัติ'}โดย {who[a.approved_by ?? ''] ?? '—'} · {dmy(a.approved_at)}</span>}
                         {rows.length > 0 && (
                           <span className="mt-2 flex gap-1">{rows.map((r) => <span key={r.id} className={`h-1.5 flex-1 rounded-full ${r.is_paid || r.status === 'deducted' ? 'bg-[var(--success)]' : 'bg-[var(--line)]'}`} />)}</span>
                         )}
