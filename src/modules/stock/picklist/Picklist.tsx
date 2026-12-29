@@ -7,6 +7,7 @@ import { usePickEnv } from './env';
 import { dumpPdf, parsePickPdf, PLATFORM_LABEL, type PickLine } from './parse';
 import { build, createRound, deleteRound, getRound, lineId, listRounds, metaGet, trialRound, type Round, type Who } from './model';
 import { RoundView } from './RoundView';
+import { PdfWithdraw } from './PdfWithdraw';
 
 /** Pick list: read marketplace pick-list PDFs, pick everything by SKU, check packing per order. Never touches stock. */
 export function Picklist() {
@@ -19,6 +20,7 @@ export function Picklist() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [needSql, setNeedSql] = useState(false);
+  const [pdfOut, setPdfOut] = useState(false);
 
   const reload = useCallback(async () => {
     if (demo) return;
@@ -138,6 +140,9 @@ export function Picklist() {
               demo ? 'เลือกไฟล์ได้เมื่อเปิดใช้ข้อมูลสต๊อกจริง' : 'เลือกได้หลายไฟล์ หรือวางไฟล์ลงในกรอบนี้บนคอมพิวเตอร์'}
           </p>
         </div>
+        {canEdit && !demo && (
+          <button type="button" onClick={() => setPdfOut(true)} className="mt-3 mr-2 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[var(--bg)] px-3 py-2 text-center text-sm font-bold text-[var(--ink)] ring-1 ring-inset ring-[var(--line)] sm:w-auto">เบิกออกตาม PDF (ย้อนหลัง · ตรวจและเปลี่ยนสินค้าได้)</button>
+        )}
         <button type="button" onClick={() => setActive(trialRound(items, rbranch || null))} disabled={!items.length}
           className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[var(--bg)] px-3 py-2 text-center text-sm font-bold text-[var(--brand-600)] ring-1 ring-inset ring-[var(--brand)]/40 disabled:opacity-40 sm:w-auto">ทดลองใช้ด้วยข้อมูลตัวอย่าง (ไม่บันทึก ไม่ต้องมีไฟล์)</button>
 
@@ -196,6 +201,7 @@ export function Picklist() {
           </ul>
         )}
       </section>
+      {pdfOut && <PdfWithdraw onClose={() => setPdfOut(false)} onDone={() => void 0} />}
     </div>
   );
 }

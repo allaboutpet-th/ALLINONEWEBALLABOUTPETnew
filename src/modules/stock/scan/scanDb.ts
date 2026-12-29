@@ -46,7 +46,7 @@ async function newLotFor(item: SItem, branch: string, qty: number): Promise<SLot
   return { id: row.id, branch_id: branch, name, qty: 0, cost: p.cost, store: p.store, online: p.online, expiry: null, created_at: row.created_at };
 }
 
-export interface MoveMeta { type: 'withdraw' | 'receive' | 'adjust'; reason: string; wt?: string | null; unit?: number; partnerId?: string | null }
+export interface MoveMeta { type: 'withdraw' | 'receive' | 'adjust'; reason: string; wt?: string | null; unit?: number; partnerId?: string | null; /** ISO time to record the movement at (a withdrawal made later for an earlier day) */ at?: string }
 
 /**
  * Remove `qty` from a branch. Lots with stock go first (soonest expiry); whatever is left
@@ -89,6 +89,7 @@ async function move(item: SItem, branch: string, lotId: string, cost: number, qt
     product_id: item.id, lot_id: lotId, branch_id: branch, movement_type: m.type, quantity: qty, unit_cost: cost, reason: m.reason, created_by: userId,
     ...(m.type === 'withdraw' ? { withdraw_type: m.wt ?? 'adjust', unit_price: m.unit ?? 0, total_amount: (m.unit ?? 0) * qty } : {}),
     ...(m.partnerId ? { partner_id: m.partnerId } : {}),
+    ...(m.at ? { created_at: m.at } : {}),
   }).select('id').single();
   return (data as { id: string } | null)?.id ?? null;
 }
