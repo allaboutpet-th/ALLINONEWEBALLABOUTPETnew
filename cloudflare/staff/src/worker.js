@@ -3,7 +3,7 @@
 import { Bad, access, insert, remove, select, table, update } from './rest.js';
 import META from './meta.js';
 import { rpc } from './rpc.js';
-import { copy } from './copy.js';
+import { copy, roundsBack } from './copy.js';
 import { finish, importStatus, stage } from './import.js';
 export { Live } from './live.js';
 
@@ -258,6 +258,8 @@ async function storage(req, env, url, u) {
 export default {
   async scheduled(ev, env) {
     const c = await copy(env, env.SELF_URL).catch((e) => ({ copy: 'error', message: String(e?.message ?? e).slice(0, 300) }));
+    const back = await roundsBack(env).catch((e) => ({ rounds: 'error', message: String(e?.message ?? e).slice(0, 300) }));
+    if (back) console.log(JSON.stringify(back));
     if (!c.idle) console.log(JSON.stringify(c));
     if (env.IMPORT_HASH && !c.begun && !c.running) console.log(JSON.stringify(await finish(env, env.SELF_URL)));
   },

@@ -76,8 +76,8 @@ export const lineId = (l: PickLine) => JSON.stringify([l.platform, l.orderIds ??
 // ---------- database ----------
 const LIGHT = 'id, name, branch_id, picked, packed, meta, status, created_by, created_by_name, created_at, updated_at';
 /** The round list WITHOUT the lines (they carry the PDF pictures and can weigh megabytes per round): open a round with getRound. */
-export async function listRounds(): Promise<Round[]> {
-  const { data, error } = await supabase.from('picklist_rounds').select(LIGHT).order('created_at', { ascending: false }).limit(40);
+export async function listRounds(limit = 40): Promise<Round[]> {
+  const { data, error } = await supabase.from('picklist_rounds').select(LIGHT).order('created_at', { ascending: false }).limit(limit);
   if (error) throw new Error(error.message);
   return ((data ?? []) as Omit<Round, 'lines'>[]).map((r) => ({ ...r, lines: [] }));
 }

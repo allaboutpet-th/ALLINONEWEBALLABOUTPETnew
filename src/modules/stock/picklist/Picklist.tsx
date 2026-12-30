@@ -15,6 +15,7 @@ export function Picklist() {
   const { user } = useAuth();
   const me = userName.replace(/^เว็บ:/, '');
   const [rounds, setRounds] = useState<Round[]>([]);
+  const [show, setShow] = useState(40);
     const [active, setActive] = useState<Round | null>(null);
     const openRef = useRef(false); openRef.current = !!active;
   const [err, setErr] = useState('');
@@ -24,12 +25,12 @@ export function Picklist() {
 
   const reload = useCallback(async () => {
     if (demo) return;
-    try { setRounds(await listRounds()); setNeedSql(false); setErr(''); }
+    try { setRounds(await listRounds(show)); setNeedSql(false); setErr(''); }
     catch (e) {
       const m = e instanceof Error ? e.message : '';
       if (/picklist_|schema cache|does not exist/i.test(m)) setNeedSql(true); else setErr(m || 'โหลดใบหยิบไม่สำเร็จ');
     }
-  }, [demo]);
+  }, [demo, show]);
   useEffect(() => { reload(); }, [reload]);
   // A round made or changed by someone else shows up at once (live), and again whenever this screen comes back into view.
   useEffect(() => {
@@ -200,6 +201,7 @@ export function Picklist() {
             })}
           </ul>
         )}
+        {rounds.length >= show && <button onClick={() => setShow((n) => n + 40)} className="mt-2 min-h-[44px] w-full rounded-2xl text-sm font-bold text-[var(--brand)] ring-1 ring-[var(--line)] hover:bg-[var(--brand-50)]">ดูรอบเก่ากว่านี้</button>}
       </section>
       {pdfOut && <PdfWithdraw onClose={() => setPdfOut(false)} onDone={() => void 0} />}
     </div>

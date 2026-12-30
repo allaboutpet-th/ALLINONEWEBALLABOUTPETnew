@@ -1,6 +1,6 @@
 /* Every night the main database (COPY_FROM) is asked what changed since the night before; see copy-source.sql for its side.
    Rows are changed here only where they differ. The first time everything comes, over as many days as the free plan's daily writes need. */
-import { incoming, insert } from './rest.js';
+import { incoming, insert, select } from './rest.js';
 import META from './meta.js';
 import { DAY_LIMIT, OWN } from './import.js';
 import { write } from './worker.js';
@@ -17,8 +17,8 @@ function adopt(t) {
 }
 const SAME = { _users: ['id', ['email', 'salt', 'pw', 'meta', 'created_at']], _seq: ['name', ['n']] };
 
-async function ask(env, args) {
-  const r = await fetch(`${env.COPY_FROM}/rest/v1/rpc/aap_copy`, { method: 'POST', headers: { apikey: env.COPY_KEY, authorization: `Bearer ${env.COPY_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ p_code: env.COPY_CODE, ...args }) });
+async function ask(env, args, fn = 'aap_copy') {
+  const r = await fetch(`${env.COPY_FROM}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: env.COPY_KEY, authorization: `Bearer ${env.COPY_KEY}`, 'content-type': 'application/json' }, body: typeof args === 'string' ? args : JSON.stringify({ p_code: env.COPY_CODE, ...args }) });
   const body = await r.text();
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${body.slice(0, 200)}`), { missing: body.includes('PGRST202') });
   return body;
@@ -81,4 +81,22 @@ export async function copy(env, origin) {
   }
   if (ack.p_ack) await ask(env, { ...ack, p_next: false });
   return { running: true, did, spent, trouble };
+}
+
+/** Once: the pick rounds from before the move, which the main database did not get (rounds-back.sql is its side). A few a minute; ones it has are left alone. */
+export async function roundsBack(env) {
+  const at = await env.DB.prepare("select v from _state where k = 'rounds_back'").first('v');
+  if (at == null || at === 'done') return null;
+  const ids = (await env.DB.prepare("select id from picklist_rounds where created_at < '2026-12-27' and id > ? order by id limit 6").bind(at).all()).results.map((x) => x.id);
+  const put = (v) => env.DB.prepare("update _state set v = ? where k = 'rounds_back'").bind(v).run();
+  let added = 0;
+  for (const id of ids) {
+    const s = select('picklist_rounds', new URL(`https://x/?id=eq.${id}`), { service: true }, {}).list[0];
+    const row = await env.DB.prepare(s.sql).bind(...s.args).first('j');
+    try { added += Number(await ask(env, `{"p_code":${JSON.stringify(env.COPY_CODE)},"p_rows":[${row}]}`, 'aap_rounds_back')); }
+    catch (e) { if (e.missing) return { waiting_for: 'rounds-back.sql' }; throw e; }
+    await put(id);
+  }
+  if (ids.length < 6) await put('done');
+  return { rounds: ids.length, added };
 }
