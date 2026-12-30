@@ -2,8 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 
 // The project URL and the publishable (anon) key are public by design: they are also in .env.example and sent to every browser.
 // The fallback keeps the app working where no .env can be set (e.g. a fresh Bolt import).
-export const SUPABASE_URL = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) || 'https://qtkxnczgdodnlrwowqaq.supabase.co');
-export const SUPABASE_ANON_KEY = ((import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || 'sb_publishable_qC-OmIFUE2-WME5MclsbiQ_wMBWQefy');
+export const SUPABASE_URL = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) || 'https://mgrwskfcykcpyvxhildr.supabase.co');
+export const SUPABASE_ANON_KEY = ((import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1ncndza2ZjeWtjcHl2eGhpbGRyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MDk2MzYsImV4cCI6MjExMzk4NTYzNn0.wpl3l2dhxVf9JdCMQwUagU7lB9AjsDQ0PM8ncGvH5vo');
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   throw new Error('Missing Supabase environment variables. Check .env for VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
