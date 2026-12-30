@@ -7,6 +7,14 @@ import { write } from './worker.js';
 
 const HOUR = 2; // in Thailand
 const q = (s) => `"${s}"`;
+/** Tables whose rows both databases made for themselves, with ids of their own: a row with the same natural key takes over the main database's id first. */
+const TWIN = { modules: ['key', [['role_permissions', 'module_id']]], roles: ['key', [['role_permissions', 'role_id'], ['user_roles', 'role_id']]], role_permissions: ['role_id,module_id', []], user_roles: ['user_id,role_id', []] };
+function adopt(t) {
+  if (!TWIN[t]) return [];
+  const [key, children] = TWIN[t], same = key.split(',').map((c) => `r.value->>'${c}' = o.${c}`).join(' and ');
+  const pairs = `select o.id old, r.value->>'id' new from ${t} o join json_each(?1, '$.rows') r on ${same} where o.id <> r.value->>'id'`;
+  return [...children, [t, 'id']].map(([x, c]) => `with p as (${pairs}) update ${x} set ${c} = (select new from p where old = ${x}.${c}) where ${c} in (select old from p)`);
+}
 const SAME = { _users: ['id', ['email', 'salt', 'pw', 'meta', 'created_at']], _seq: ['name', ['n']] };
 
 async function ask(env, args) {
@@ -61,7 +69,7 @@ export async function copy(env, origin) {
     let ok = true;
     if (!body.includes('"rows":[]')) try {
       const cols = op === 'u' && !SAME[t] ? JSON.parse(await env.DB.prepare("select json_group_array(k.key) c from json_each(json_extract(?1, '$.rows[0]')) k").bind(body).first('c')) : [];
-      const r = await write(env, null, [{ sql: 'pragma defer_foreign_keys = on' }, { sql: placing(t, op, cols), args: [body] }]);
+      const r = await write(env, null, [{ sql: 'pragma defer_foreign_keys = on' }, ...(op === 'u' ? adopt(t) : []).map((sql) => ({ sql, args: [body] })), { sql: placing(t, op, cols), args: [body] }]);
       spent += 1 + r.reduce((s, x) => s + (x.meta?.rows_written || 0), 0);
     } catch (e) {
       const m = String(e?.message ?? e);
